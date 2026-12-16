@@ -163,7 +163,8 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Null(GameDataHooks.CachedNormalizedJson(Big('a', 1)));
                 Assert.Single(lines);
                 Assert.StartsWith("json normalize: " + a.Length + " chars in ", lines[0]);
-                Assert.EndsWith(" ms (0 large ones from the cache since the last line)", lines[0]);
+                Assert.Contains(" ms (0 large ones from the cache since the last line); thread '", lines[0]);
+                Assert.Contains("; the last profile save: none yet", lines[0]);
 
                 // Small inputs are never kept (and the result passes through).
                 Assert.Null(GameDataHooks.CachedNormalizedJson("{\"b\":1}"));
@@ -184,6 +185,37 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(5, GameDataHooks.NormalizeHits);
                 Assert.Contains("json normalize 5 large ones computed (", GameDataHooks.Describe());
                 Assert.Contains(", 5 from the cache; templates: ", GameDataHooks.Describe());
+            }
+            finally
+            {
+                GameDataHooks.Configure(null);
+                GameDataHooks.Reset();
+            }
+        }
+
+        /// <summary>
+        /// Build 33 review: the "json normalize:" lines have no count limit, so only the first
+        /// <see cref="GameDataHooks.NormalizeCallerLines"/> walk the stack for their callers; the later ones say so.
+        /// </summary>
+        [Fact]
+        public void OnlyTheFirstNormalizeLinesWalkTheStack()
+        {
+            GameDataHooks.Reset();
+            var lines = new List<string>();
+            GameDataHooks.Configure(lines.Add);
+            try
+            {
+                int total = GameDataHooks.NormalizeCallerLines + 2;
+                for (int i = 0; i < total; i++)
+                {
+                    string json = Big('a', i);
+                    Assert.Null(GameDataHooks.CachedNormalizedJson(json));
+                    GameDataHooks.RememberNormalizedJson("n", json);
+                }
+                Assert.Equal(total, lines.Count);
+                Assert.Equal(GameDataHooks.NormalizeCallerLines, lines.Count(l => l.Contains("; for ")));
+                Assert.Equal(2, lines.Count(l => l.Contains("; callers not walked (only for the first " + GameDataHooks.NormalizeCallerLines + " lines)")));
+                Assert.Contains("; the last profile save: none yet", lines[total - 1]);
             }
             finally
             {

@@ -212,7 +212,9 @@ namespace McvsOffline.Patcher.Pc
             "                        jsonnorm: no re-read of a design database for the same CRM cells, no second normalization\n" +
             "                        of the same profile text; since build 32 templates: the template reader finds a JSON\n" +
             "                        object's properties with a dictionary, and the writer, Copy and MergeWith check a\n" +
-            "                        TObject's names with a set)\n" +
+            "                        TObject's names with a set; since build 33 gsautosave: settings.json\n" +
+            "                        embedded.profile.gsMatchAutoSave can leave out the GS World's periodic profile autosave\n" +
+            "                        during a match, the default; the match end still saves)\n" +
             "  --dry-run             verify every patch site and print the SHA-256 of every file, write nothing\n" +
             "  --force               install on a build that is not the verified 6372049 (sites are still verified)\n" +
             "  --remove-data --yes   uninstall also deletes McvsOffline\\ (saves, settings, logs)\n\n" +

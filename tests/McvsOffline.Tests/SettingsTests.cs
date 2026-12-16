@@ -128,6 +128,127 @@ namespace McvsOffline.Tests
             Assert.Equal(Settings.BotNamesVersion, JsonPath.Get(MiniJson.ParseObject(File.ReadAllText(path)), Settings.BotNamesVersionKey));
         }
 
+        /// <summary>
+        /// Build 33 (issue #21): every settings.json before build 33 stored the then default <c>logging.fileLevel: "debug"</c> (every
+        /// request and response body in server.log, mid-match too). It becomes "info" once, with one line, and the marker is written;
+        /// debug chosen afterwards is kept, and other stored levels are never touched.
+        /// </summary>
+        [Fact]
+        public void AStoredDebugFileLevelBecomesInfoOnceAndALaterDebugIsKept()
+        {
+            using var dir = new TempDir();
+            string path = dir.Combine("settings.json");
+            File.WriteAllText(path, "{\"logging\":{\"fileLevel\":\"debug\",\"fileCount\":7},\"crm\":{\"botNamesVersion\":30}}");
+            var logs = new MemoryLogSink();
+            var logger = new Logger();
+            logger.AddSink(logs);
+            var s = Settings.Load(path, logger.For("settings"));
+            Assert.Equal(LogLevel.Info, s.FileLogLevel);
+            Assert.True(logs.Contains("logging.fileLevel changed once from debug to info"));
+            var written = MiniJson.ParseObject(File.ReadAllText(path));
+            Assert.Equal("info", JsonPath.Get(written, "logging.fileLevel"));
+            Assert.Equal(Settings.FileLevelVersion, JsonPath.Get(written, Settings.FileLevelVersionKey));
+            Assert.Equal(7L, JsonPath.Get(written, "logging.fileCount"));
+
+            // The player chooses debug again (the page's save path): kept at every later start, with no second line.
+            s.SetAndSave(new Dictionary<string, object> { { "logging.fileLevel", "debug" } });
+            var again = new MemoryLogSink();
+            var logger2 = new Logger();
+            logger2.AddSink(again);
+            Assert.Equal(LogLevel.Debug, Settings.Load(path, logger2.For("settings")).FileLogLevel);
+            Assert.Equal(LogLevel.Debug, Settings.Load(path, null).FileLogLevel);
+            Assert.False(again.Contains("fileLevel changed once"));
+
+            // A file without the marker that stored another level keeps it; one without the key gets the new default.
+            File.WriteAllText(path, "{\"logging\":{\"fileLevel\":\"warn\"}}");
+            Assert.Equal(LogLevel.Warn, Settings.Load(path, null).FileLogLevel);
+            Assert.Equal(Settings.FileLevelVersion, JsonPath.Get(MiniJson.ParseObject(File.ReadAllText(path)), Settings.FileLevelVersionKey));
+            File.WriteAllText(path, "{\"port\":51780}");
+            Assert.Equal(LogLevel.Info, Settings.Load(path, null).FileLogLevel);
+            // A new file is written with info and the marker.
+            File.Delete(path);
+            Assert.Equal(LogLevel.Info, Settings.Load(path, null).FileLogLevel);
+            var fresh = MiniJson.ParseObject(File.ReadAllText(path));
+            Assert.Equal("info", JsonPath.Get(fresh, "logging.fileLevel"));
+            Assert.Equal(Settings.FileLevelVersion, JsonPath.Get(fresh, Settings.FileLevelVersionKey));
+            Assert.Equal(Settings.BotNamesVersion, JsonPath.Get(fresh, Settings.BotNamesVersionKey));
+        }
+
+        /// <summary>
+        /// Build 33: the diagnostics mode runs for <see cref="Settings.DiagnosticsModeStarts"/> starts, counted in settings.json, then
+        /// turns its switch off; turning it on again starts a new run; off clears a leftover count.
+        /// </summary>
+        [Fact]
+        public void TheDiagnosticsModeCountsItsStartsThenTurnsItselfOff()
+        {
+            using var dir = new TempDir();
+            string path = dir.Combine("settings.json");
+            Assert.Equal(0, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
+            Assert.Null(JsonPath.Get(MiniJson.ParseObject(File.ReadAllText(path)), Settings.DiagnosticsModeStartsLeftKey));
+
+            Settings.Load(path, null).SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, true } });
+            var logs = new MemoryLogSink();
+            var logger = new Logger();
+            logger.AddSink(logs);
+            for (int start = 1; start <= Settings.DiagnosticsModeStarts; start++)
+            {
+                var s = Settings.Load(path, null);
+                Assert.True(s.GetBool(Settings.DiagnosticsModeKey, false));
+                Assert.Equal(start, s.BeginDiagnosticsModeStart(logger.For("settings")));
+                Assert.Equal(start, s.DiagnosticsModeStart);
+                var file = MiniJson.ParseObject(File.ReadAllText(path));
+                Assert.Equal((long)(Settings.DiagnosticsModeStarts - start), JsonPath.Get(file, Settings.DiagnosticsModeStartsLeftKey));
+                Assert.Equal(start < Settings.DiagnosticsModeStarts, JsonPath.Get(file, Settings.DiagnosticsModeKey));
+            }
+            Assert.True(logs.Contains("diagnostics mode, start 1 of 3"));
+            Assert.True(logs.Contains("diagnostics mode, start 3 of 3"));
+            Assert.True(logs.Contains("turns itself off for the next start"));
+            // The fourth start runs without it.
+            var after = Settings.Load(path, null);
+            Assert.Equal(0, after.BeginDiagnosticsModeStart(null));
+            Assert.False(after.GetBool(Settings.DiagnosticsModeKey, true));
+
+            // On again: a new run of 3. Turned off after one start: the count is cleared, so the next on starts at 1 again.
+            after.SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, true } });
+            Assert.Equal(1, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
+            Settings.Load(path, null).SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, false } });
+            Assert.Equal(0, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
+            Assert.Equal(0L, JsonPath.Get(MiniJson.ParseObject(File.ReadAllText(path)), Settings.DiagnosticsModeStartsLeftKey));
+            Settings.Load(path, null).SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, true } });
+            Assert.Equal(1, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
+
+            // Build 33 review: saving the switch unchanged (true) keeps the run going; turning it off and on again between two
+            // starts (no start that saw it off) still starts a new run of 3.
+            Settings.Load(path, null).SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, true } });
+            Assert.Equal(2L, JsonPath.Get(MiniJson.ParseObject(File.ReadAllText(path)), Settings.DiagnosticsModeStartsLeftKey));
+            Assert.Equal(2, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
+            var page = Settings.Load(path, null);
+            page.SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, false } });
+            Assert.Equal(0L, JsonPath.Get(MiniJson.ParseObject(File.ReadAllText(path)), Settings.DiagnosticsModeStartsLeftKey));
+            page.SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, true } });
+            Assert.Equal(1, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
+
+            // A count out of range (edited by hand) starts a full run; in-memory settings count without a file.
+            File.WriteAllText(path, "{\"diagnostics\":{\"mode\":true,\"modeStartsLeft\":99}}");
+            Assert.Equal(1, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
+            var memory = new Settings();
+            memory.Set(Settings.DiagnosticsModeKey, true);
+            Assert.Equal(1, memory.BeginDiagnosticsModeStart(null));
+        }
+
+        /// <summary>Build 33: a broken settings.json is never written, the diagnostics mode's count neither.</summary>
+        [Fact]
+        public void TheDiagnosticsModeLeavesABrokenFileAlone()
+        {
+            using var dir = new TempDir();
+            string path = dir.Combine("settings.json");
+            File.WriteAllText(path, "{ broken");
+            var s = Settings.Load(path, null);
+            Assert.True(s.IsFallback);
+            Assert.Equal(0, s.BeginDiagnosticsModeStart(null));
+            Assert.Equal("{ broken", File.ReadAllText(path));
+        }
+
         [Fact]
         public void OverridesWinButAreNeverSaved()
         {

@@ -67,6 +67,7 @@ namespace McvsOffline.Server.Core
         private long requests;
         private int quietReports;
         private int tsSessionMs = -1;
+        private volatile int gsLobbyConfigs;   // build 33: counts[GsLobbyKey], written under gate, read without it
 
         public BootTrace(Log log)
         {
@@ -183,19 +184,12 @@ namespace McvsOffline.Server.Core
 
         /// <summary>
         /// How many GS lobbyconfigs requests came so far (the "GS match: lobbyconfigs gs #n" milestones): above 0 once the first
-        /// match was being set up. The watchdog's hitch probe is armed from then on.
+        /// match was being set up. The watchdog's hitch probe is armed from then on. Build 33: a volatile copy, read without the
+        /// lock (the physics step hooks read it on every step, on the game thread, and must not wait for a request's milestone).
         /// </summary>
         public int GsLobbyConfigs
         {
-            get
-            {
-                lock (gate)
-                {
-                    int n;
-                    counts.TryGetValue(GsLobbyKey, out n);
-                    return n;
-                }
-            }
+            get { return gsLobbyConfigs; }
         }
 
         /// <summary>Every milestone so far (oldest first, at most 200).</summary>
@@ -245,6 +239,7 @@ namespace McvsOffline.Server.Core
                 int n;
                 counts.TryGetValue(key, out n);
                 counts[key] = ++n;
+                if (key == GsLobbyKey) gsLobbyConfigs = n;
                 return n;
             }
         }

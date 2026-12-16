@@ -42,6 +42,13 @@ namespace McvsOffline.Embedded.Diagnostics
     /// Until <see cref="HitchArmed"/> says so (the host: the first match), hitches are only counted: the loading blocks of a
     /// start would otherwise use up the snapshots and dumps before the match screens the probe is there for.
     /// </para>
+    /// <para>
+    /// Frame times (build 33, issue #21): every poll while the probe is on also reads the game's last frame time (the private
+    /// <c>time</c>, the dt UpdateWorlds added to <c>totalTime</c>) when the clock moved, a sample of about one frame per poll at no cost
+    /// on the game thread, and counts it in a histogram (over 10.0, 13.3, 20.0 and 40.0 ms: 1.2 times the frame time of 120, 90, 60
+    /// and 30 FPS, so that a steady 120 FPS, whose dt jitters around 8.3 ms, is not counted as late). The engine may clamp or
+    /// smooth that dt (not checked). The histogram restarts at every match (<see cref="MatchNumber"/>) with one "frames:" line for the one that ended.
+    /// </para>
     /// </summary>
     public sealed class GameThreadWatchdog
     {
@@ -85,6 +92,22 @@ namespace McvsOffline.Embedded.Diagnostics
         private int earlyLines;                // watchdog thread only
         private int managedHitchDumps;         // watchdog thread only
         private int lastManagedHitchDump;      // watchdog thread only: Environment.TickCount of the last one
+        private string hitchDumped;            // watchdog thread only: what the open hitch got ("dumped: a native thread dump", ...)
+        private FieldInfo timeField;
+        private static volatile int gameManagedThreadId;
+
+        // Frame-time samples (build 33): written by the watchdog thread only; Describe reads them unlocked (a status line).
+        // Build 33 review: 1.2 times each frame budget (120, 90, 60, 30 FPS). At the budget itself a steady 120 FPS counted about half
+        // its frames as late (dt jitters around 8.33 ms).
+        private static readonly double[] FrameLimitsMs = { 1.2 * 1000.0 / 120, 1.2 * 1000.0 / 90, 1.2 * 1000.0 / 60, 1.2 * 1000.0 / 30 };
+        private static readonly string[] FrameLimitNames = { "10.0", "13.3", "20.0", "40.0" };
+        private readonly int[] frameOver = new int[4];   // samples over FrameLimitsMs[i]
+        private int frameSamples;
+        private double frameSumMs;
+        private double frameMaxMs;
+        private int frameMatch = -1;                     // MatchNumber of the current histogram (-1: not read yet)
+        private int frameHitchBase;                      // hitches when the current histogram started
+        private int frameLines;
 
         /// <summary>
         /// The loop's period while <see cref="HitchMs"/> is on (at most the beat interval): a block of <see cref="HitchMs"/> plus
@@ -140,6 +163,25 @@ namespace McvsOffline.Embedded.Diagnostics
 
         /// <summary>Hitches seen so far (before and after arming).</summary>
         public int Hitches { get { return hitches; } }
+
+        /// <summary>
+        /// Build 33: the current match's number (the host: the GS lobbyconfigs requests so far; 0 before the first). When it changes,
+        /// the frame-time histogram of the one before gets its "frames:" line and starts again. Null: one histogram for the
+        /// whole start (no lines). Polled by the watchdog thread; must not block. Set before <see cref="Start"/>.
+        /// </summary>
+        public Func<int> MatchNumber { get; set; }
+
+        /// <summary>At most this many "frames:" lines per process (one per match).</summary>
+        public int FrameLineLimit { get; set; } = 200;
+
+        /// <summary>
+        /// Build 33: the managed thread id of the thread that ran the first heartbeat (the game thread), 0 until one ran. For the step
+        /// gate's counters, which tell the game thread's waits from the pool's. Process-wide (the last watchdog that saw a first beat).
+        /// </summary>
+        public static int GameManagedThreadId { get { return gameManagedThreadId; } }
+
+        /// <summary>Frame-time samples in the current histogram (tests).</summary>
+        public int FrameSamples { get { return frameSamples; } }
 
         /// <param name="serverState">e.g. the boot trace's Describe().</param>
         /// <param name="report">Where snapshots go (logcat + bootstrap.log).</param>
@@ -207,9 +249,11 @@ namespace McvsOffline.Embedded.Diagnostics
                   " ms or more (" + (early > 0 ? early.ToString(CultureInfo.InvariantCulture) + " before the probe was armed; " : "") +
                   "longest " + longestHitchMs.ToString(CultureInfo.InvariantCulture) + " ms)"
                 : "";
+            string frames = frameSamples > 0 ? "; frames " + (frameMatch > 0 ? "of match " + frameMatch.ToString(CultureInfo.InvariantCulture) : "so far") +
+                                                 ": " + DescribeFrames() : "";
             return "game thread tid " + gameTid.ToString(CultureInfo.InvariantCulture) + " ('" + (gameThreadName ?? "?") +
                    "'), last work item " + (Environment.TickCount - lastBeat).ToString(CultureInfo.InvariantCulture) + " ms ago, " +
-                   beats.ToString(CultureInfo.InvariantCulture) + " beats" + hitchText + paused;
+                   beats.ToString(CultureInfo.InvariantCulture) + " beats" + hitchText + paused + frames;
         }
 
         /// <summary>Treat the game thread as paused (not stalled) until now + ms; the latest call wins; 0 ends it. Thread-safe.</summary>
@@ -250,6 +294,8 @@ namespace McvsOffline.Embedded.Diagnostics
                 suspendField = gameApplication.GetField("suspendUpdateInBackground", BindingFlags.NonPublic | BindingFlags.Instance);
                 totalTimeField = gameApplication.GetField("totalTime", BindingFlags.NonPublic | BindingFlags.Instance);
                 interruptedProperty = gameApplication.GetProperty("Interrupted", BindingFlags.Public | BindingFlags.Instance);
+                timeField = gameApplication.GetField("time", BindingFlags.NonPublic | BindingFlags.Instance);
+                if (timeField != null && timeField.FieldType != typeof(double)) timeField = null;
                 return instanceProperty != null && contextProperty != null;
             }
             catch (Exception)
@@ -354,6 +400,7 @@ namespace McvsOffline.Embedded.Diagnostics
                         bool background = suspended || (interruptedProperty != null && (bool)interruptedProperty.GetValue(app, null));
                         if (background) hitchFrom = now;
                         CheckHitch(now, moved, background, hitchFrom);
+                        SampleFrame(app, moved && !background);
                     }
                     int lag = Environment.TickCount - lastBeat;
                     if (lag < ReportAtMs[0])
@@ -403,7 +450,9 @@ namespace McvsOffline.Embedded.Diagnostics
             int n = Interlocked.Increment(ref armedHitches);
             if (n <= HitchSnapshots)
                 Note(Snapshot(standing, standing, false, false, "HITCH: the game thread has not finished a frame for "));
-            if (HitchManagedDump != null && managedHitchDumps < HitchManagedDumps &&
+            // Build 33 review: only the first hitches of a start get a dump, managed and native counted together (the spacing
+            // alone let a later hitch take a managed dump that an earlier, closer hitch had left for it).
+            if (HitchManagedDump != null && n <= HitchManagedDumps && managedHitchDumps < HitchManagedDumps &&
                 (managedHitchDumps == 0 || unchecked(now - lastManagedHitchDump) >= HitchManagedDumpSpacingMs))
             {
                 managedHitchDumps++;
@@ -411,11 +460,19 @@ namespace McvsOffline.Embedded.Diagnostics
                 Note("[watchdog] hitch " + n.ToString(CultureInfo.InvariantCulture) + ": a managed thread dump (" +
                      managedHitchDumps.ToString(CultureInfo.InvariantCulture) + " of at most " + HitchManagedDumps.ToString(CultureInfo.InvariantCulture) +
                      " per start), off the game thread");
-                StartThreadDump(HitchManagedDump);
+                hitchDumped = StartThreadDump(HitchManagedDump) ? "dumped: a managed thread dump" : "not dumped (no game thread tid yet)";
             }
             else if (n <= HitchDumps)
             {
-                StartThreadDump(HitchDump ?? threadDump);
+                Action<int, string> dump = HitchDump ?? threadDump;
+                hitchDumped = dump == null ? "not dumped (no thread dump on this platform or with these settings)"
+                    : StartThreadDump(dump) ? "dumped: a native thread dump" : "not dumped (no game thread tid yet)";
+            }
+            else
+            {
+                int most = HitchDumps > HitchManagedDumps ? HitchDumps : HitchManagedDumps;
+                hitchDumped = most <= 0 ? "not dumped (hitch dumps are off)"
+                    : "not dumped (only the first " + most.ToString(CultureInfo.InvariantCulture) + " of a start)";
             }
         }
 
@@ -458,7 +515,9 @@ namespace McvsOffline.Embedded.Diagnostics
                 return;
             }
             Note("[watchdog] hitch over: " + (background ? "the game went to the background after " : "the game thread finished a frame again after about ") +
-                 stood.ToString(CultureInfo.InvariantCulture) + " ms (hitch " + armedHitches.ToString(CultureInfo.InvariantCulture) + " of this start)");
+                 stood.ToString(CultureInfo.InvariantCulture) + " ms (hitch " + armedHitches.ToString(CultureInfo.InvariantCulture) + " of this start); " +
+                 (hitchDumped ?? "not dumped"));
+            hitchDumped = null;
         }
 
         private void Note(string line)
@@ -474,10 +533,11 @@ namespace McvsOffline.Embedded.Diagnostics
             StartThreadDump(threadDump);
         }
 
-        private void StartThreadDump(Action<int, string> dump)
+        /// <summary>Starts <paramref name="dump"/> on a thread of its own; false when there is none or no game thread tid yet.</summary>
+        private bool StartThreadDump(Action<int, string> dump)
         {
             int tid = gameTid;
-            if (dump == null || tid == 0) return;
+            if (dump == null || tid == 0) return false;
             string comm = ThreadName(tid);
             var thread = new Thread(() =>
             {
@@ -493,6 +553,82 @@ namespace McvsOffline.Embedded.Diagnostics
             thread.IsBackground = true;
             thread.Name = "mcvs-threaddump";
             thread.Start();
+            return true;
+        }
+
+        /// <summary>
+        /// Build 33 (watchdog thread, every poll of the hitch probe): one frame-time sample when the frame clock moved since the last
+        /// poll (the game's last dt, read by reflection here, nothing on the game thread), and the per-match histogram's line when
+        /// <see cref="MatchNumber"/> changed.
+        /// </summary>
+        private void SampleFrame(object app, bool sample)
+        {
+            Func<int> match = MatchNumber;
+            if (match != null)
+            {
+                int current;
+                try
+                {
+                    current = match();
+                }
+                catch (Exception)
+                {
+                    current = frameMatch;
+                }
+                if (current != frameMatch)
+                {
+                    if (frameMatch >= 0 && frameSamples > 0 && frameLines < FrameLineLimit)
+                    {
+                        frameLines++;
+                        Note("[watchdog] frames: " + (frameMatch == 0 ? "before the first match" : "match " + frameMatch.ToString(CultureInfo.InvariantCulture) +
+                             " (from its GS lobbyconfigs to the next match's)") + ": " + DescribeFrames() + "; the next histogram starts now");
+                    }
+                    ResetFrames();
+                    frameMatch = current;
+                }
+            }
+            if (!sample || timeField == null) return;
+            double dtMs = (double)timeField.GetValue(app) * 1000.0;
+            if (dtMs <= 0 || double.IsNaN(dtMs) || double.IsInfinity(dtMs)) return;
+            frameSamples++;
+            frameSumMs += dtMs;
+            if (dtMs > frameMaxMs) frameMaxMs = dtMs;
+            for (int i = 0; i < FrameLimitsMs.Length; i++)
+            {
+                if (dtMs > FrameLimitsMs[i]) frameOver[i]++;
+            }
+        }
+
+        private void ResetFrames()
+        {
+            frameSamples = 0;
+            frameSumMs = 0;
+            frameMaxMs = 0;
+            for (int i = 0; i < frameOver.Length; i++) frameOver[i] = 0;
+            frameHitchBase = hitches;
+        }
+
+        /// <summary>"412 frame-time samples (...): mean 9.1 ms, longest 52.0 ms; over 10.0 ms 4.4% (18), ...; 1 hitch of 700 ms or more".</summary>
+        internal string DescribeFrames()
+        {
+            int n = frameSamples;
+            if (n <= 0) return "no frame-time samples";
+            var sb = new StringBuilder();
+            sb.Append(n.ToString(CultureInfo.InvariantCulture)).Append(" frame-time samples (the game's last frame, one per ")
+              .Append(HitchPollMs.ToString(CultureInfo.InvariantCulture)).Append(" ms poll): mean ")
+              .Append((frameSumMs / n).ToString("0.0", CultureInfo.InvariantCulture)).Append(" ms, longest ")
+              .Append(frameMaxMs.ToString("0.0", CultureInfo.InvariantCulture)).Append(" ms");
+            for (int i = 0; i < FrameLimitNames.Length; i++)
+            {
+                int over = frameOver[i];
+                sb.Append(i == 0 ? "; over " : ", over ").Append(FrameLimitNames[i]).Append(" ms ")
+                  .Append((over * 100.0 / n).ToString("0.0", CultureInfo.InvariantCulture)).Append("% (")
+                  .Append(over.ToString(CultureInfo.InvariantCulture)).Append(')');
+            }
+            int matchHitches = hitches - frameHitchBase;
+            sb.Append("; ").Append(matchHitches.ToString(CultureInfo.InvariantCulture)).Append(matchHitches == 1 ? " hitch" : " hitches")
+              .Append(" of ").Append(HitchMs.ToString(CultureInfo.InvariantCulture)).Append(" ms or more");
+            return sb.ToString();
         }
 
         /// <summary>Runs ON the game thread inside GameSynchronizationContext.ExecuteItems: must never throw.</summary>
@@ -507,6 +643,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 {
                     gameTid = tid;
                     gameThreadName = Thread.CurrentThread.Name;
+                    gameManagedThreadId = Thread.CurrentThread.ManagedThreadId;
                 }
                 else if (tid != 0 && tid != gameTid && otherBeatTid == 0)
                 {

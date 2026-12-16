@@ -16,7 +16,7 @@ namespace McvsOffline.Tests.Admin
         private static bool AndroidOnly(string key) =>
             key.StartsWith("hd.", StringComparison.Ordinal) || key.StartsWith("install.", StringComparison.Ordinal)
             || key.StartsWith("notifications.", StringComparison.Ordinal)
-            || key == "diagnostics.publicLogCopy" || key == "diagnostics.threadDump"
+            || key == "diagnostics.publicLogCopy" || key == "diagnostics.threadDump" || key == "diagnostics.hitchDumps"
             || key == SettingsSchema.AccountMenuHideDeadButtonsKey  // no effect on PC: no Facebook/Google/Restore entry
             // The Android PERFORMANCE page and its values: Steam keeps its own page (docs/design/settings-menu.md §1.1).
             // Build 23: ABOUT drawn on MORE GAMES' button (Steam's setup() hides MORE GAMES, and its ABOUT is centred already).
@@ -104,6 +104,25 @@ namespace McvsOffline.Tests.Admin
             Assert.Contains("1/60 s", key.Help);
             Assert.Contains("60 FPS limit", key.Help);
             Assert.Contains("'botmove' patch", key.Help);
+            Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key.Key);
+        }
+
+        /// <summary>Build 33 (patch 'gsautosave', issue #21): the GS World's autosave during a match, off by default, on both platforms.</summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheGsMatchAutoSaveSwitchIsAGameplayKeyOnBothPlatformsAndOffByDefault(string platform)
+        {
+            SettingDefinition key = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay").Keys.Single(k => k.Key == "embedded.profile.gsMatchAutoSave");
+            Assert.Same(SettingsSchema.Find(SettingsSchema.GsMatchAutoSaveKey), key);
+            Assert.Equal("Save the profile during a match", key.Label);
+            Assert.Equal(SettingsSchema.TypeBool, key.Type);
+            Assert.Equal(false, key.Default);
+            Assert.Equal(SettingsSchema.Restart, key.Apply);
+            Assert.True(key.Editable);
+            Assert.Contains("every 5 minutes", key.Help);
+            Assert.Contains("The end of the match, and leaving it, still save everything", key.Help);
+            Assert.Contains("'gsautosave' patch", key.Help);
             Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key.Key);
         }
 
@@ -255,7 +274,8 @@ namespace McvsOffline.Tests.Admin
             var groups = (List<object>)AdminTestClient.Json(client.Get("settings"))["groups"];
             string windows = MiniJson.Serialize(groups);
             foreach (string key in new[] { "\"hd.enabled\"", "\"install.manageInstaller\"", "\"notifications.request\"",
-                                           "\"diagnostics.publicLogCopy\"", "\"diagnostics.threadDump\"" })
+                                           "\"diagnostics.publicLogCopy\"", "\"diagnostics.threadDump\"",
+                                           "\"diagnostics.hitchDumps\"" })
                 Assert.DoesNotContain(key, windows);
             Assert.Contains("this PC", windows);
             Assert.Contains("\"graphics.pcFpsLimit\"", windows);

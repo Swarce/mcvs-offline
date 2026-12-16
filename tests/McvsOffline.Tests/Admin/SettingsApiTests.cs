@@ -374,7 +374,7 @@ namespace McvsOffline.Tests.Admin
         public void RestartKeysArePendingUntilTheNextStart()
         {
             using var rig = new Rig();
-            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["devMenu"] = true, ["logging.fileLevel"] = "info" }).StatusCode);
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["devMenu"] = true, ["logging.fileLevel"] = "warn" }).StatusCode);
             var pending = (List<object>)AdminTestClient.At(rig.Client.Get("settings"), "restartPending");
             Assert.Equal(new List<object> { "devMenu", "logging.fileLevel" }, pending.OrderBy(k => (string)k).ToList());
             Assert.Equal(2L, AdminTestClient.At(rig.Client.Get("status"), "settings.restartPending"));

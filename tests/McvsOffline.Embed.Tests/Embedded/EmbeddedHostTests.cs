@@ -8,6 +8,7 @@ using McvsOffline.Embed.Tests.Support;
 using McvsOffline.Embedded;
 using McvsOffline.Server;
 using McvsOffline.Server.Core;
+using McvsOffline.Server.Services.Admin;
 using Xunit;
 
 namespace McvsOffline.Embed.Tests.Embedded
@@ -381,6 +382,94 @@ namespace McvsOffline.Embed.Tests.Embedded
             {
                 host.Server?.Dispose();
             }
+        }
+
+        /// <summary>
+        /// Build 33 (issue #21): the settings page's diagnostics mode counts the start, puts server.log at debug detail without
+        /// changing logging.fileLevel, and says so in the status line; a build-32 settings.json's "debug" became "info".
+        /// </summary>
+        [Fact]
+        public void TheDiagnosticsModeCountsTheStartAndLogsAtDebugForIt()
+        {
+            string root = TestEnvironment.NewTempDir("diagmode");
+            Directory.CreateDirectory(Path.Combine(root, "McvsOffline"));
+            string settingsFile = Path.Combine(root, "McvsOffline", "settings.json");
+            File.WriteAllText(settingsFile, "{\"logging\": {\"fileLevel\": \"debug\"}, \"diagnostics\": {\"mode\": true}}");
+            EmbeddedHost host = EmbeddedHost.Start(new DirectoryPlatform(root, false),
+                                                   new EmbeddedHostOptions { Port = TestEnvironment.FreePort(), StatusIntervalMs = 0 });
+            try
+            {
+                Assert.True(host.WaitForServer(30000));
+                Assert.Equal(1, host.DiagnosticsModeStart);
+                Assert.Contains("diagnostics: mode on, start 1 of 3 (server.log at debug detail)", host.DescribeState());
+                var saved = McvsOffline.Server.Core.Json.MiniJson.ParseObject(File.ReadAllText(settingsFile));
+                Assert.Equal("info", McvsOffline.Server.Core.Json.JsonPath.Get(saved, "logging.fileLevel"));
+                Assert.Equal(2L, McvsOffline.Server.Core.Json.JsonPath.Get(saved, Settings.DiagnosticsModeStartsLeftKey));
+                Assert.Equal(true, McvsOffline.Server.Core.Json.JsonPath.Get(saved, Settings.DiagnosticsModeKey));
+                Assert.Equal("info", host.Server.Context.Settings.GetString("logging.fileLevel", null));
+                host.Server.Context.Logger.For("probe").Debug("a debug line in the diagnostics mode");
+                Assert.True(host.FlushLogs(10000));
+                Assert.Contains("a debug line in the diagnostics mode", File.ReadAllText(Path.Combine(root, "McvsOffline", "logs", "server.log")));
+                string bootstrap = File.ReadAllText(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"));
+                Assert.Contains("logging.fileLevel changed once from debug to info", bootstrap);
+                Assert.Contains("diagnostics mode, start 1 of 3", bootstrap);
+            }
+            finally
+            {
+                host.Server?.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Build 33 (issue #21): embedded.physics.stepGateMode is written as "always" and read at start; "auto" is an A/B run (a
+        /// warning says so) and an unknown value is "always" with a warning.
+        /// </summary>
+        [Theory]
+        [InlineData(null, "always", null)]
+        [InlineData("auto", "auto", "stepGateMode auto")]
+        [InlineData("sometimes", "always", "stepGateMode 'sometimes' is not always, auto or off: using always")]
+        public void TheStepGateModeIsWrittenAndRead(string stored, string inEffect, string warning)
+        {
+            string root = TestEnvironment.NewTempDir("gatemode");
+            Directory.CreateDirectory(Path.Combine(root, "McvsOffline"));
+            string settingsFile = Path.Combine(root, "McvsOffline", "settings.json");
+            if (stored != null) File.WriteAllText(settingsFile, "{\"embedded\": {\"physics\": {\"stepGateMode\": \"" + stored + "\"}}}");
+            EmbeddedHost host = EmbeddedHost.Start(new DirectoryPlatform(root, false),
+                                                   new EmbeddedHostOptions { Port = TestEnvironment.FreePort(), StatusIntervalMs = 0 });
+            try
+            {
+                Assert.True(host.WaitForServer(30000));
+                Assert.Equal(inEffect, GameHooks.StepGateMode);
+                var saved = McvsOffline.Server.Core.Json.MiniJson.ParseObject(File.ReadAllText(settingsFile));
+                Assert.Equal(stored ?? "always", McvsOffline.Server.Core.Json.JsonPath.Get(saved, GameHooks.StepGateModeKey));
+                Assert.Contains("step gate " + inEffect, host.DescribeState());
+                Assert.True(host.FlushLogs(10000));
+                string bootstrap = File.ReadAllText(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"));
+                if (warning == null) Assert.DoesNotContain("settings embedded.physics", bootstrap);
+                else Assert.Contains(warning, bootstrap);
+            }
+            finally
+            {
+                host.Server?.Dispose();
+                GameHooks.ConfigurePhysics(false, true, true, GameHooks.DefaultStepGateTimeoutMs);
+            }
+        }
+
+        /// <summary>Build 33: hitch dumps are off unless diagnostics.hitchDumps or the diagnostics mode asks for them.</summary>
+        [Fact]
+        public void HitchDumpsFollowTheSettingAndTheDiagnosticsMode()
+        {
+            var settings = new Settings();
+            Assert.Equal(0, EmbeddedHost.HitchDumpsFor(settings, false));
+            Assert.Equal(3, EmbeddedHost.HitchDumpsFor(settings, true));
+            settings.Set(SettingsSchema.HitchDumpsKey, 5L);
+            Assert.Equal(5, EmbeddedHost.HitchDumpsFor(settings, false));
+            Assert.Equal(5, EmbeddedHost.HitchDumpsFor(settings, true));
+            settings.Set(SettingsSchema.HitchDumpsKey, 500L);
+            Assert.Equal(EmbeddedHost.MaxHitchDumpsPerStart, EmbeddedHost.HitchDumpsFor(settings, false));
+            settings.Set(SettingsSchema.HitchDumpsKey, -2L);
+            Assert.Equal(0, EmbeddedHost.HitchDumpsFor(settings, false));
+            Assert.Equal(0, EmbeddedHost.HitchDumpsFor(null, false));
         }
 
         /// <summary>embedded.portFallback false pins the port: the build-25 behaviour (retries, server off, args.txt on that port).</summary>

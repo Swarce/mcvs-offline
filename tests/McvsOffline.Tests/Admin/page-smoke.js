@@ -1256,7 +1256,7 @@ function schema() {
     { id: 'diagnostics', label: 'Diagnostics', keys: [
       k('storage.backups.keep', 'Automatic backups kept', 'int', 20, 'live', Object.assign(num(0, 200, 1), { confirm: 'Older automatic backups beyond the new number are deleted.', confirmWhen: 'decrease' })),
       k('storage.backups.intervalMinutes', 'Minutes between automatic backups', 'int', 30, 'live', num(5, 1440, 1)),
-      k('logging.fileLevel', 'server.log detail', 'enum', 'debug', 'restart', { options: ['trace', 'debug', 'info', 'warn', 'error'] }),
+      k('logging.fileLevel', 'server.log detail', 'enum', 'info', 'restart', { options: ['trace', 'debug', 'info', 'warn', 'error'] }),
       k('gameLog.levels', 'Game log levels', 'tokens', 'error warning', 'restart', { options: ['error', 'warning', 'info', 'debug'] }),
       k('gameLog.file', 'Copy the game log', 'bool', true, 'restart'),
     ] },

@@ -157,6 +157,19 @@ which is in the default set since build 27 (without it they wait at spawn). The 
 `[status]` line, say which limit the game got and whether VSYNC was on. Needs the `fpslimit` patch (also in the default set
 since build 27; `[boot] patches: … fpslimit yes`).
 
+**Saves during a match (build 33).** The match server inside the game saves every player's profile every 5 minutes
+during a match; with a large profile each save can stall the game for a moment. Since build 33 the `gsautosave` patch
+(in the default set) leaves those saves out while **Save the profile during a match** (Settings › Gameplay,
+`embedded.profile.gsMatchAutoSave`) is off, which is the default. The end of the match, and leaving it, still save the
+whole profile; only a game closed in the middle of a match loses that match's progress. Turn it on (and restart) for the
+game's own saves. Not tried on Windows yet.
+
+**Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
+thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and
+the current match, and each match ends with one `[game] physics: (match N ended ...)` line. The
+new `embedded.physics.stepGateMode` (`always` by default, unchanged) is for testing only; on PC every World's Havok is
+single-threaded, so `auto` never turns the gate on there.
+
 **Firewall.** Windows may ask about network access for the game: the game's own physics debug listeners
 (`0.0.0.0:25001` and up) and the match's UDP socket. Allow or decline, both work for single-player.
 
@@ -205,7 +218,11 @@ since build 27; `[boot] patches: … fpslimit yes`).
   `%TEMP%\McvsOffline\logs\`. Debug output also goes to `OutputDebugString` (DebugView, or the kit's `watch`).
   Both folders are cleaned at every start: each start begins new log files (the previous start's are usually the `.1` files)
   and the logs of older starts are deleted (setting `logging.keepStarts`, default 1: this start and the previous one).
-  So run `collect` before you start the game twice more.
+  So run `collect` before you start the game twice more. Since build 33 `server.log` records at `info` (one line per
+  request; a `debug` stored by an earlier build becomes `info` once). For a bug report turn on **Diagnostics mode (for bug
+  reports)** on the settings page (Diagnostics): the next 3 starts record at `debug` (every request and response), then it
+  turns itself off. The PC takes no thread dumps, so the mode's hitch dumps do nothing there; the `HITCH` lines and the
+  per-match `frames:` lines of the watchdog work the same (not yet checked on Windows).
 * If the game misbehaves, close capture and overlay tools and try again.
 * **The port is busy** (from build 26). When another program holds 127.0.0.1:51780 at start, or Windows reserves it
   (Hyper-V/WSL excluded port ranges: `netsh int ipv4 show excludedportrange protocol=tcp`), the game does not wait for it:

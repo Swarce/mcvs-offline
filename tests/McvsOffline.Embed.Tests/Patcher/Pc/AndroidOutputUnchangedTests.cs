@@ -92,6 +92,15 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             ["Gameloft.Templates.dll"] = new[] { "b67809fd859c5d58b1817c3c182fb4863ea7ded4391771ff164478f0518e7215", "c7e2357d9fb427d96bcad9ceba616ed60a144106ffd5344942bdec8a68e648d3", "5e410bd71db61aebda80487588d2f524200152ba62898ba9e57e58193ed2ab40" },
         };
 
+        /// <summary>
+        /// Build 33: Game.dll also patched by 'gsautosave' (PlayerProfileComponent.OnUpdateOnline and the McvsProfileAutoSave helper,
+        /// a reference to GameDataHooks.ProfileAutoSave); the other files equal <see cref="Build32"/>/<see cref="Build31"/>/....
+        /// </summary>
+        private static readonly Dictionary<string, string[]> Build33 = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["Game.dll"] = new[] { "492f30d942aba343b69f733023ce93e88bf9a94a32817a3a841bc3c2e7013301", "5ff0412ba3129a96a3075738002c2f26d3b697244557bbb2356c21944a0c7674", "3a1832b4275f46aa1f6107c721215d99cdce3f39cf03a9592d3855f2ef0d8af4" },
+        };
+
         private readonly ITestOutputHelper output;
 
         public AndroidOutputUnchangedTests(ITestOutputHelper output)
@@ -105,7 +114,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         {
             string refs = Refs();
             if (refs == null) return;
-            AssertOutput(PatchDefault(refs, true, true, "inbox", "crmtables", "jsonnorm", "templates"), Expected);
+            AssertOutput(PatchDefault(refs, true, true, "inbox", "crmtables", "jsonnorm", "templates", "gsautosave"), Expected);
         }
 
         /// <summary>
@@ -166,8 +175,8 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
                 Assert.Contains(util.AssemblyReferences, r => r.Name == "McvsOffline.Server");
         }
 
-        /// <summary>The build-30 default patches (hitch fixes): the earlier tests leave them out and keep their pinned values.</summary>
-        private static readonly string[] Build30Patches = { "crmtables", "jsonnorm", "templates" };
+        /// <summary>The build-30 and later default patches (hitch fixes): the earlier tests leave them out and keep their pinned values.</summary>
+        private static readonly string[] Build30Patches = { "crmtables", "jsonnorm", "templates", "gsautosave" };
 
         /// <summary>
         /// Build 30's default set: build 26's output except Gameloft.Engine.dll ('crmtables': Database.set_Changer and the
@@ -182,7 +191,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             if (refs == null) return;
             Assert.Contains("crmtables", new PatcherOptions().Patches);
             Assert.Contains("jsonnorm", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "templates");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "templates", "gsautosave");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -215,7 +224,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("templates", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false);
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "gsautosave");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -226,6 +235,33 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             {
                 Assert.NotNull(templates.GetType(TemplatesPatch.HelperNamespace + "." + TemplatesPatch.HelperType));
                 Assert.Contains(templates.AssemblyReferences, r => r.Name == "McvsOffline.Server");
+            }
+        }
+
+        /// <summary>
+        /// Build 33's default set: build 32's output except Game.dll ('gsautosave': PlayerProfileComponent.OnUpdateOnline asks
+        /// Game.McvsProfileAutoSave.Allow before a due periodic autosave), pinned in <see cref="Build33"/>; every other file is build 32's.
+        /// </summary>
+        [Fact]
+        public void TheBuild33DefaultOutputIsTheBuild32OutputPlusTheGsAutoSavePatch()
+        {
+            string refs = Refs();
+            if (refs == null) return;
+            Assert.Contains("gsautosave", new PatcherOptions().Patches);
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false);
+            var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
+            foreach (var pair in Build21) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build30) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build31) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build32) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build33) expected[pair.Key] = pair.Value;
+            AssertOutput(patched, expected);
+            Assert.NotEqual(Build21["Game.dll"][1], Build33["Game.dll"][1]);
+            Assert.NotEqual(Build21["Game.dll"][2], Build33["Game.dll"][2]);
+            using (ModuleDefinition game = ModuleDefinition.ReadModule(new MemoryStream(patched["Game.dll"]), new ReaderParameters { InMemory = true }))
+            {
+                Assert.NotNull(game.GetType(GsAutoSavePatch.HelperNamespace + "." + GsAutoSavePatch.HelperType));
+                Assert.Contains(game.AssemblyReferences, r => r.Name == "McvsOffline.Server");
             }
         }
 

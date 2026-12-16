@@ -45,6 +45,10 @@ namespace McvsOffline
     /// pure IL (a per-object dictionary instead of two linear scans per property); these say on the device how long each large
     /// template read (the profile of every bot at agent select, every profile load) and each large FromObject (the profile save's
     /// writer) took.</item>
+    /// <item>Patch 'gsautosave', build 33 (Game <c>PlayerProfileComponent.OnUpdateOnline</c>): <see cref="ProfileAutoSave"/>, asked
+    /// once per due periodic autosave of a server World's profile (issue #21: the GS World's autosave during a match, a profile
+    /// save on the game thread). Settings <c>embedded.profile.gsMatchAutoSave</c> (<see cref="ConfigureProfileSaves"/>, default
+    /// false) leaves out the GS World's; the TS World's and every other save are the game's.</item>
     /// </list>
     /// </summary>
     public static class GameDataHooks
@@ -83,6 +87,18 @@ namespace McvsOffline
         /// <summary>At most this many "profile: save" lines per process.</summary>
         public const int ProfileLineLimit = 40;
 
+        /// <summary>
+        /// Build 33 review: only the first this many "json normalize:" lines of a process walk the stack for their callers (the
+        /// lines themselves have no limit; a stack walk on the thread that normalized, possibly the game thread, is not free).
+        /// </summary>
+        public const int NormalizeCallerLines = 40;
+
+        /// <summary>At most this many "profile: autosave" lines per process (then only the counters of the status line).</summary>
+        public const int AutoSaveLineLimit = 20;
+
+        /// <summary>settings.json key of <see cref="ConfigureProfileSaves"/> (patch 'gsautosave', build 33).</summary>
+        public const string GsMatchAutoSaveKey = "embedded.profile.gsMatchAutoSave";
+
         /// <summary>A template read of this source gets its callers in its "templates:" line (the profile text's reads).</summary>
         public const string ProfileTemplateSource = "DefaultProfile.tx";
 
@@ -113,6 +129,8 @@ namespace McvsOffline
         private static int normHits, normMisses, normHitsSinceLine;
         private static long normMissTicks;
         [ThreadStatic] private static long normStarted;
+        [ThreadStatic] private static int normGen0;      // GC counts when this thread's normalize started (build 33)
+        [ThreadStatic] private static int normGenMax;
 
         // templates (Interlocked)
         private static int templateReads, templateLargeReads, templateIndexed, templateLargest, templateLines;
@@ -121,10 +139,21 @@ namespace McvsOffline
         private static long fromObjectLargeTicks, fromObjectMaxTicks;
         private static int jsonTexts, jsonTextsLarge;
         private static long jsonLargeTicks, jsonMaxTicks;
-        // profile saves (lastSave* under gate)
+        // profile saves (lastSave* and the counts under gate)
         private static int profileLines;
+        private static int normalizeCallerLines;   // build 33 review: "json normalize:" lines that walked the stack
         private static long lastSaveStamp;
         private static string lastSave;
+        private static string lastSaveWorld;
+        private static readonly Dictionary<string, int> savesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, int> matchSavesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static int savesMatch = -1;
+        // gsautosave (the counts under gate). Until the host configures it: the game's autosave.
+        private static volatile bool gsMatchAutoSave = true;
+        private static int autoSaveLines;
+        private static readonly Dictionary<string, int> autoSavesDue = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static int autoSavesSkipped, matchAutoSavesSkipped;
+        private static int autoSavesMatch = -1;
         // The reads that ended on this thread, newest last (start, inclusive ticks): a read that ends takes out those that started
         // after it (they ran inside it: a non-local @base, BindBase -> TemplateManager.GetTemplate -> a nested ReadDefaultTemplate).
         private const int NestedSlots = 32;
@@ -137,6 +166,15 @@ namespace McvsOffline
         {
             info = infoLine;
         }
+
+        /// <summary>
+        /// Build 33: the current match's number (the host: the GS lobbyconfigs requests so far; 0 before the first) for the status
+        /// line's profile saves per World "this match"; null: totals only. Must not block.
+        /// </summary>
+        public static Func<int> MatchNumber { get; set; }
+
+        /// <summary>The managed thread id of the game thread, 0 when not known (the host: the watchdog's first heartbeat).</summary>
+        public static Func<int> GameThreadId { get; set; }
 
         // ------------------------------------------------------------------------------------------------ crmtables
 
@@ -449,6 +487,8 @@ namespace McvsOffline
                         return normOutput[i];
                     }
                 }
+                normGen0 = GC.CollectionCount(0);
+                normGenMax = GC.CollectionCount(GC.MaxGeneration);
                 normStarted = Stopwatch.GetTimestamp();
                 return null;
             }
@@ -487,13 +527,73 @@ namespace McvsOffline
                 if (json.Length >= NormalizeLogMinChars)
                 {
                     Info("json normalize: " + json.Length.ToString(CultureInfo.InvariantCulture) + " chars in " + Ms(ticks) + " (" +
-                         hits.ToString(CultureInfo.InvariantCulture) + " large ones from the cache since the last line)");
+                         hits.ToString(CultureInfo.InvariantCulture) + " large ones from the cache since the last line)" +
+                         NormalizeContext(started));
                 }
                 return normalized;
             }
             catch (Exception)
             {
                 return normalized;
+            }
+        }
+
+        /// <summary>
+        /// Build 33 (issue #21: 85-432 ms normalizes in the middle of a match): where a large normalize ran. "; thread 'name' #id (the
+        /// game thread); GC gen0 +a, gen1 +b during it; for Caller &lt;- ...; the last profile save: the GS World's, 12.3 ms before".
+        /// Only for the large ones that get a line (they take tens of ms; the stack walk costs far less). Never throws.
+        /// </summary>
+        internal static string NormalizeContext(long started)
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder();
+                Thread thread = Thread.CurrentThread;
+                int id = thread.ManagedThreadId;
+                Func<int> game = GameThreadId;
+                int gameId = 0;
+                try
+                {
+                    if (game != null) gameId = game();
+                }
+                catch (Exception)
+                {
+                }
+                sb.Append("; thread '").Append(thread.Name ?? "").Append("' #").Append(id.ToString(CultureInfo.InvariantCulture))
+                  .Append(gameId == 0 ? " (game thread not known yet)" : id == gameId ? " (the game thread)" : " (not the game thread)");
+                if (started != 0)
+                {
+                    int max = GC.MaxGeneration;
+                    sb.Append("; GC gen0 +").Append((GC.CollectionCount(0) - normGen0).ToString(CultureInfo.InvariantCulture));
+                    if (max > 0) sb.Append(", gen").Append(max.ToString(CultureInfo.InvariantCulture)).Append(" +")
+                                   .Append((GC.CollectionCount(max) - normGenMax).ToString(CultureInfo.InvariantCulture));
+                    sb.Append(" during it");
+                }
+                if (Interlocked.Increment(ref normalizeCallerLines) <= NormalizeCallerLines)
+                {
+                    string chain = Callers();
+                    sb.Append("; for ").Append(chain.Length > 0 ? chain : "?");
+                }
+                else
+                {
+                    sb.Append("; callers not walked (only for the first ").Append(NormalizeCallerLines.ToString(CultureInfo.InvariantCulture)).Append(" lines)");
+                }
+                long saveStamp;
+                string saveWorld;
+                lock (gate)
+                {
+                    saveStamp = lastSaveStamp;
+                    saveWorld = lastSaveWorld;
+                }
+                long since = started != 0 ? started : Stopwatch.GetTimestamp();
+                sb.Append("; the last profile save: ");
+                if (saveWorld == null) sb.Append("none yet");
+                else sb.Append("the ").Append(saveWorld).Append(" World's, ").Append(Ms(since - saveStamp)).Append(" before");
+                return sb.ToString();
+            }
+            catch (Exception)
+            {
+                return "";
             }
         }
 
@@ -629,11 +729,12 @@ namespace McvsOffline
         private static void ProfileSave(object instance, long ticks)
         {
             if (instance == null || instance.GetType().Name != "GameObject") return;
-            if (Interlocked.Increment(ref profileLines) > ProfileLineLimit) return;
             string world = WorldOf(instance);
-            string chain = Callers();
-            string self = world + ": " + (chain.Length > 0 ? chain : "?");
             long now = Stopwatch.GetTimestamp();
+            int match = CurrentMatch();
+            bool line = Interlocked.Increment(ref profileLines) <= ProfileLineLimit;
+            string chain = line ? Callers() : null;
+            string self = line ? world + ": " + (chain.Length > 0 ? chain : "?") : null;
             long previousStamp;
             string previous;
             lock (gate)
@@ -641,13 +742,148 @@ namespace McvsOffline
                 previousStamp = lastSaveStamp;
                 previous = lastSave;
                 lastSaveStamp = now;
-                lastSave = self;
+                lastSave = self ?? world + ": (no line: over the limit)";
+                lastSaveWorld = world;
+                // Build 33: the status line's saves per World, in all and in the current match (issue #21: the GS World's autosave).
+                if (match > savesMatch)   // build 33 review: match numbers only go up; a stale (lower) or failed (-1) read is ignored
+                {
+                    matchSavesByWorld.Clear();
+                    savesMatch = match;
+                }
+                Count(savesByWorld, world);
+                Count(matchSavesByWorld, world);
             }
+            if (!line) return;
             string after = previous == null ? "the first of this start"
                 : Ms(now - previousStamp) + " after the previous one (" + previous + ")";
             string what = chain.IndexOf("DoSaveProfile", StringComparison.Ordinal) >= 0 ? "save" : "TObject.FromObject(GameObject)";
             Info("profile: " + what + " in the " + world + " World, for " + (chain.Length > 0 ? chain : "?") + "; FromObject " + Ms(ticks) +
                  "; " + after);
+        }
+
+        private static void Count(Dictionary<string, int> counts, string key)
+        {
+            int n;
+            counts.TryGetValue(key, out n);
+            counts[key] = n + 1;
+        }
+
+        /// <summary>The current match's number (0 without <see cref="MatchNumber"/>), or -1 when it failed (ignored by the counters).</summary>
+        private static int CurrentMatch()
+        {
+            try
+            {
+                Func<int> match = MatchNumber;
+                return match == null ? 0 : match();
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
+        /// <summary>"; profile saves by World: GS 5, TS 3, client 2 (match 4: GS 2)" ("none yet").</summary>
+        private static string DescribeSaves()
+        {
+            int match = MatchNumber != null ? CurrentMatch() : 0;
+            lock (gate)
+            {
+                if (savesByWorld.Count == 0) return "; profile saves by World: none yet";
+                string text = "; profile saves by World: " + JoinCounts(savesByWorld);
+                if (match > 0)
+                {
+                    text += " (match " + match.ToString(CultureInfo.InvariantCulture) + " so far: " +
+                            (match != savesMatch || matchSavesByWorld.Count == 0 ? "none" : JoinCounts(matchSavesByWorld)) + ")";
+                }
+                return text;
+            }
+        }
+
+        private static string JoinCounts(Dictionary<string, int> counts)
+        {
+            var keys = new List<string>(counts.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            var parts = new List<string>();
+            foreach (string key in keys) parts.Add(key + " " + counts[key].ToString(CultureInfo.InvariantCulture));
+            return string.Join(", ", parts.ToArray());
+        }
+
+        // ------------------------------------------------------------------------------------------------ gsautosave
+
+        /// <summary>
+        /// settings.json <c>embedded.profile.gsMatchAutoSave</c> (patch 'gsautosave', build 33): true keeps the GS World's periodic
+        /// profile autosave during a match (the game's behaviour), false (the default the host writes) leaves it out. Read at start.
+        /// </summary>
+        public static void ConfigureProfileSaves(bool gsMatchAutoSaveOn)
+        {
+            gsMatchAutoSave = gsMatchAutoSaveOn;
+        }
+
+        /// <summary>The value <see cref="ConfigureProfileSaves"/> set (true until then: the game's autosave).</summary>
+        public static bool GsMatchAutoSave { get { return gsMatchAutoSave; } }
+
+        /// <summary>
+        /// Called by <c>PlayerProfileComponent.OnUpdateOnline</c> (patch 'gsautosave', <c>Game.McvsProfileAutoSave.Allow</c>) on the
+        /// game thread once the game's periodic autosave of <paramref name="profile"/> is due (<c>World.IsServer() &amp;&amp; AutoSave
+        /// &amp;&amp; DateTime.Now &gt; nextSaveDate</c>, at most once per <c>AutoSaveIntervalMinutes</c> per profile). True: the game's
+        /// <c>AutoSaveAsync</c> runs. False: the patched IL calls the game's <c>ResetAutoSaveTimer()</c> instead (asked again an
+        /// interval later). False only for a profile of the GS World (<c>World.Server.ServerType</c>) while
+        /// <c>embedded.profile.gsMatchAutoSave</c> is false: the GS World only hosts a match (lobby, battle, results), whose end
+        /// saves every connected player's whole profile (<c>GameplayComponent.OnMatchOverAsync</c>) as does a player leaving
+        /// (<c>GameServerComponent.SaveAndReleaseProfile</c>). Counts what it sees for the status line; a few lines. Never throws
+        /// (true on any failure).
+        /// </summary>
+        public static bool ProfileAutoSave(object profile)
+        {
+            try
+            {
+                string world = WorldOf(profile);
+                bool skip = world == "GS" && !gsMatchAutoSave;
+                int match = CurrentMatch();
+                int skippedThisMatch;
+                lock (gate)
+                {
+                    Count(autoSavesDue, world);
+                    if (match > autoSavesMatch)
+                    {
+                        matchAutoSavesSkipped = 0;
+                        autoSavesMatch = match;
+                    }
+                    if (skip)
+                    {
+                        autoSavesSkipped++;
+                        matchAutoSavesSkipped++;
+                    }
+                    skippedThisMatch = matchAutoSavesSkipped;
+                }
+                if (Interlocked.Increment(ref autoSaveLines) <= AutoSaveLineLimit)
+                {
+                    Info(skip
+                        ? "profile: the GS World's periodic autosave is due: left out (" + GsMatchAutoSaveKey + " false; the match end and a player " +
+                          "leaving save the whole profile; asked again in AutoSaveIntervalMinutes; " + skippedThisMatch.ToString(CultureInfo.InvariantCulture) +
+                          " left out this match)"
+                        : "profile: the " + world + " World's periodic autosave is due: the game's save (" +
+                          (world == "GS" ? GsMatchAutoSaveKey + " true" : "only the GS World's can be left out") + ")");
+                }
+                return !skip;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>"; periodic autosaves due: GS 2, TS 1 (GS left out 2, 1 this match)" or "" when none was due yet.</summary>
+        private static string DescribeAutoSaves()
+        {
+            int match = MatchNumber != null ? CurrentMatch() : 0;
+            lock (gate)
+            {
+                if (autoSavesDue.Count == 0) return "; periodic autosaves due: none yet (gsMatchAutoSave " + (gsMatchAutoSave ? "true" : "false") + ")";
+                return "; periodic autosaves due: " + JoinCounts(autoSavesDue) + " (GS left out " + autoSavesSkipped.ToString(CultureInfo.InvariantCulture) +
+                       (match > 0 ? ", " + (match == autoSavesMatch ? matchAutoSavesSkipped : 0).ToString(CultureInfo.InvariantCulture) + " this match" : "") +
+                       "; gsMatchAutoSave " + (gsMatchAutoSave ? "true" : "false") + ")";
+            }
         }
 
         /// <summary>"TS", "GS" (the server World's <c>Server.ServerType</c>), "client", or "?".</summary>
@@ -837,7 +1073,7 @@ namespace McvsOffline
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
                    "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
-                   DescribeTemplates();
+                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves();
         }
 
         /// <summary>"; templates: none read (no 'templates' patch)" or "; templates: 412 read (...)".</summary>
@@ -892,11 +1128,21 @@ namespace McvsOffline
             jsonTexts = jsonTextsLarge = 0;
             jsonLargeTicks = jsonMaxTicks = 0;
             profileLines = 0;
+            normalizeCallerLines = 0;
             lock (gate)
             {
                 lastSaveStamp = 0;
                 lastSave = null;
+                lastSaveWorld = null;
+                savesByWorld.Clear();
+                matchSavesByWorld.Clear();
+                savesMatch = -1;
+                autoSavesDue.Clear();
+                autoSavesSkipped = matchAutoSavesSkipped = 0;
+                autoSavesMatch = -1;
             }
+            autoSaveLines = 0;
+            gsMatchAutoSave = true;
         }
 
         // ------------------------------------------------------------------------------------------------ helpers

@@ -75,9 +75,14 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.False(settings.ContainsKey("hd"));
                 Assert.False(settings.ContainsKey("notifications"));
                 var diagnostics = (Dictionary<string, object>)settings["diagnostics"];
-                Assert.Equal(new[] { "watchdog" }, diagnostics.Keys.ToArray());
+                // Build 33: the diagnostics mode (server.log at debug for 3 starts) on both platforms; no hitch dumps on PC.
+                Assert.Equal(new[] { "watchdog", "mode" }, diagnostics.Keys.ToArray());
+                Assert.Equal(false, diagnostics["mode"]);
                 var physics = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["physics"];
                 Assert.Equal(true, physics["keepPhysicsLayer"]);
+                // Build 33: the step gate's mode is written as "always" (the gate of builds 2-32).
+                Assert.Equal("always", physics["stepGateMode"]);
+                Assert.Equal("always", GameHooks.StepGateMode);
                 // Build 27: patch 'botmove' is in the PC default set; its switch is written on.
                 var bots = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["bots"];
                 Assert.Equal(new[] { "moveFromRest" }, bots.Keys.ToArray());

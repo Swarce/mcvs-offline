@@ -159,6 +159,12 @@ namespace McvsOffline.Server.Services.Admin
         public const string BotsMoveFromRestKey = "embedded.bots.moveFromRest";
 
         /// <summary>
+        /// Build 33 (patch 'gsautosave', issue #21): true keeps the GS World's periodic profile autosave during a match (the game's
+        /// behaviour); false (the default) leaves it out. Read by the embedded host at start (McvsOffline.GameDataHooks). Both platforms.
+        /// </summary>
+        public const string GsMatchAutoSaveKey = "embedded.profile.gsMatchAutoSave";
+
+        /// <summary>
         /// Read by the embedded host (AdminHost.SettingsMenuTrim) each time the game's Settings menu opens: SOCIAL MEDIA, FORUM,
         /// CUSTOMER CARE (and MORE GAMES) hidden and the tiles left centred (docs/design/settings-menu.md §3.2). Both platforms.
         /// </summary>
@@ -248,7 +254,8 @@ namespace McvsOffline.Server.Services.Admin
             "embedded.nativeOnlineSdk", "Native online SDK",
             "embedded.physics.serverMultithreaded", "Server physics threads",
             "embedded.physics.clientMultithreaded", "Client physics threads",
-            "embedded.physics.stepGate", "Physics step gate", "embedded.physics.stepGateTimeoutMs", "Physics step gate timeout (ms)",
+            "embedded.physics.stepGate", "Physics step gate", "embedded.physics.stepGateMode", "Physics step gate mode",
+            "embedded.physics.stepGateTimeoutMs", "Physics step gate timeout (ms)",
             "install.manageInstaller", "Manage the installer", "install.suppressUpdateCheck", "Skip the update check",
             "install.rebuildIndex", "Rebuild the data index", "install.verifyRestoredData", "Verify restored data",
             "install.monitorInstaller", "Log the installer",
@@ -273,6 +280,12 @@ namespace McvsOffline.Server.Services.Admin
             "assets.coupons", "admin.enabled", "admin.openVia", "admin.restartVia", "security.", "install.",
         };
 
+        /// <summary>Build 33: how many hitches of a start get a thread dump (default 0; Android only).</summary>
+        public const string HitchDumpsKey = "diagnostics.hitchDumps";
+
+        /// <summary>Hitch dumps per start while the diagnostics mode runs (<see cref="Settings.DiagnosticsModeKey"/>).</summary>
+        public const int DiagnosticsModeHitchDumps = 3;
+
         /// <summary><c>AdminHostInfo.Platform</c> of the PC (Steam) host.</summary>
         public const string PlatformWindows = "windows";
 
@@ -285,7 +298,7 @@ namespace McvsOffline.Server.Services.Admin
         /// </summary>
         private static readonly string[] WindowsHidden =
         {
-            "hd.", "install.", "notifications.", "diagnostics.publicLogCopy", "diagnostics.threadDump",
+            "hd.", "install.", "notifications.", "diagnostics.publicLogCopy", "diagnostics.threadDump", HitchDumpsKey,
             AccountMenuHideDeadButtonsKey, SettingsMenuAboutCentreKey, SettingsMenuPerformanceKey, GraphicsMsaaKey, GraphicsRenderScaleKey,
             GraphicsLowResMapsKey, GraphicsFpsListVersionKey,
         };
@@ -761,6 +774,12 @@ namespace McvsOffline.Server.Services.Admin
                      + "less than 1/60 s, which the PC's 60 FPS limit produces (bots then wait at spawn until they see someone) and a "
                      + "phone running above 60 frames/s would too. Off: the game's own code, for an A/B run; the log still counts the "
                      + "blocked starts. Needs a build with the 'botmove' patch (on PC in the default set; an APK only with --patch botmove)."),
+                Bool("gameplay", GsMatchAutoSaveKey, "Save the profile during a match", false, Restart,
+                     "Off (the default): the match server inside the game skips its save of your profile every 5 minutes during a "
+                     + "match; each save of a large profile can stall the game for a moment. The end of the match, and leaving it, "
+                     + "still save everything. Only if the game is closed in the middle of a match is that match's progress lost (its "
+                     + "contract and achievement progress so far; its result is applied only at its end anyway). On: the game's own saves every 5 minutes. Needs a build with the "
+                     + "'gsautosave' patch (build 33 or later)."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "
@@ -918,6 +937,14 @@ namespace McvsOffline.Server.Services.Admin
                      "The \"MCVS Encore\" inbox message. Off removes it at the next CRM fetch."),
 
                 // Diagnostics
+                // Build 33 (issue #21): the heavy diagnostics are off by default; this switch turns them on for a few starts.
+                Bool("diagnostics", Settings.DiagnosticsModeKey, "Diagnostics mode (for bug reports)", false, Restart,
+                     "For the next " + Settings.DiagnosticsModeStarts.ToString(CultureInfo.InvariantCulture) + " starts: server.log at debug "
+                     + "detail (every request and response) and, on Android, thread dumps of the first "
+                     + DiagnosticsModeHitchDumps.ToString(CultureInfo.InvariantCulture) + " hitches of each start. Then it turns "
+                     + "itself off. Turn it on, restart the game, play until the problem shows, then save the logs for your report. "
+                     + "The dumps can make those hitches noticeably longer (a dump pauses the game while it runs), and the larger "
+                     + "log costs some speed."),
                 Confirmed(Integer("diagnostics", "storage.backups.keep", "Automatic backups kept", 20, 0, 200, 1, Live,
                                   "Per account. Counts only the automatic backups taken every N minutes; backups before imports, "
                                   + "restores, risky settings and events, and your own backups are kept separately. "
@@ -926,7 +953,10 @@ namespace McvsOffline.Server.Services.Admin
                 Integer("diagnostics", "storage.backups.intervalMinutes", "Minutes between automatic backups", 30, 5, 1440, 5, Live, ""),
                 Bool("diagnostics", "storage.autoRestoreCorrupt", "Repair unreadable saves", true, Live,
                      "An unreadable save file is replaced by its newest readable backup (the broken file is kept)."),
-                Choice("diagnostics", "logging.fileLevel", "server.log detail", "debug", Restart, "",
+                Choice("diagnostics", "logging.fileLevel", "server.log detail", "info", Restart,
+                       "info: what the server did, one line per request. debug: also every request and response body (large; "
+                       + "written in the middle of a match too). trace: even more. warn and error: problems only. Since build 33 the "
+                       + "default is info; the diagnostics mode uses debug for a few starts without changing this.",
                        "trace", "debug", "info", "warn", "error"),
                 Integer("diagnostics", "logging.keepStarts", "Starts whose logs are kept", 1, 0, 10, 1, Restart,
                         "At every start the game deletes the logs of older starts: in logs/ (server, bootstrap and game logs with their "
@@ -939,9 +969,19 @@ namespace McvsOffline.Server.Services.Admin
                      "Space-separated category:level pairs (levels all, debug, info, warning, error).",
                      "^([A-Za-z]+:(all|debug|info|warning|error))?( [A-Za-z]+:(all|debug|info|warning|error))*$", 512,
                      IsMuteList, "Space-separated category:level pairs, for example profile:debug."),
-                Bool("diagnostics", "gameLog.file", "Copy the game's log to logs/game.log", true, Restart, ""),
-                Bool("diagnostics", "diagnostics.watchdog", "Freeze watchdog", true, Restart, ""),
-                Bool("diagnostics", "diagnostics.threadDump", "Thread dumps on freezes", true, Restart, ""),
+                Bool("diagnostics", "gameLog.file", "Copy the game's log to logs/game.log", true, Restart,
+                     "The game's own log lines (the levels above, Fatal always) in logs/game.log, next to server.log."),
+                Bool("diagnostics", "diagnostics.watchdog", "Freeze watchdog", true, Restart,
+                     "Logs where the game waits when it stops responding (after 5 s) and a short HITCH line when a frame takes "
+                     + "0.7 s or more, with a frame-time summary per match. Cheap: it reads the game's frame clock from a thread "
+                     + "of its own."),
+                Bool("diagnostics", "diagnostics.threadDump", "Thread dumps on freezes", true, Restart,
+                     "When the game has not responded for 15 s (and again at 180 s): where every thread is, in the log and "
+                     + "logs/threaddump-*.txt. Only on such freezes; hitches have their own setting below."),
+                Integer("diagnostics", HitchDumpsKey, "Thread dumps of hitches per start", 0, 0, 10, 1, Restart,
+                        "The first this many hitches of a start (after the first match began) also get a thread dump. A dump "
+                        + "pauses every thread for a moment, so it can make that hitch longer: 0 (the default) takes none. The "
+                        + "diagnostics mode uses " + DiagnosticsModeHitchDumps.ToString(CultureInfo.InvariantCulture) + "."),
                 Bool("diagnostics", "diagnostics.publicLogCopy", "Log copies in Downloads/MCVS-Offline", true, Restart,
                      "Android 11 and later."),
                 Bool("diagnostics", "tracking.disable", "Block the game's analytics uploads", false, Live, ""),

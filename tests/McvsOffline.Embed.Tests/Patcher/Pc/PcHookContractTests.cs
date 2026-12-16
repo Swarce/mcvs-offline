@@ -62,6 +62,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             "System.Void McvsOffline.GameDataHooks::TemplateRead(System.String,System.Int64,System.Int64,System.Int32,System.Int32)",
             "System.Void McvsOffline.GameDataHooks::TemplateFromObject(System.Object,System.Int64)",
             "System.Void McvsOffline.GameDataHooks::TemplateToJson(System.String,System.Int64)",
+            "System.Boolean McvsOffline.GameDataHooks::ProfileAutoSave(System.Object)",
         };
 
         [Fact]

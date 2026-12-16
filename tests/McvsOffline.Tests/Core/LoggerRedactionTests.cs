@@ -88,6 +88,34 @@ namespace McvsOffline.Tests.Core
             Assert.DoesNotContain("password=" + Settings.DefaultSuperPassword, serverLog);
         }
 
+        /// <summary>
+        /// Build 33: server.log records at info by default (no debug line), and the diagnostics mode's FileLevelAtLeast Debug adds the
+        /// debug lines for that run without changing logging.fileLevel; a more detailed setting is never reduced by it.
+        /// </summary>
+        [Theory]
+        [InlineData(null, null, false)]
+        [InlineData(null, LogLevel.Debug, true)]
+        [InlineData("trace", LogLevel.Debug, true)]
+        [InlineData("debug", null, true)]
+        [InlineData("warn", LogLevel.Debug, true)]
+        public void ServerLogDetailFollowsTheSettingAndTheDiagnosticsMode(string stored, LogLevel? atLeast, bool debugLine)
+        {
+            using var dir = new TempDir();
+            Directory.CreateDirectory(dir.Combine("data"));
+            if (stored != null)
+                File.WriteAllText(dir.Combine("data", "settings.json"), "{\"logging\":{\"fileLevel\":\"" + stored + "\",\"fileLevelVersion\":33}}");
+            var options = new ServerOptions { DataDir = dir.Combine("data"), Port = 51780, ConsoleLog = false, FileLog = true, FileLevelAtLeast = atLeast };
+            using (var server = McvsServer.Create(options))
+            {
+                server.Context.Logger.For("probe").Debug("a debug line of the probe");
+                server.Context.Logger.For("probe").Warn("a warn line of the probe");
+                Assert.Equal(stored ?? "info", server.Context.Settings.GetString("logging.fileLevel", null));
+            }
+            string serverLog = File.ReadAllText(dir.Combine("data", "logs", "server.log"));
+            Assert.Contains("a warn line of the probe", serverLog);
+            Assert.Equal(debugLine, serverLog.Contains("a debug line of the probe"));
+        }
+
         [Fact]
         public void McvsRequestsAreLoggedWithoutParametersBodiesOrCookies()
         {

@@ -116,11 +116,16 @@ process-wide hkCpuThreadPool/hkJobQueue that serves one stepping thread at a tim
 World multithreaded (client physics deferred to a loading-pool thread). Server Worlds therefore get single-threaded Havok,
 as on Gameloft's servers (`PhysicsComponent` constructor -> `McvsPhysics.UseMultithreading`), and every World's step runs
 inside a process-wide, time-bounded gate (`UpdateSimulationSteps`); settings `embedded.physics.*` revert each part for A/B
-runs.
+runs. Since build 33 (issue #21) `embedded.physics.stepGateMode` is `always` (the default, the gate as before), `auto` (the
+gate only once two multithreaded Havok worlds were built, a monotonic count from `PhysicsMultithreading`, so a client
+`PhysicsComponent` rebuilt at a level load would start it; a step already running without the gate is waited for) or `off` (as `stepGate` false); no IL change: `EnterPhysicsStep` now answers true
+for every step that is not a re-entry, so the patched `finally` always calls `ExitPhysicsStep`, which releases the gate
+only when its thread holds it and counts the steps in flight, their hold time and the gate's waits by thread (the game
+thread from the watchdog's heartbeat, or another thread), the overlaps, and per match (`physics: (match N ended ...)`).
 
 Recommended extra patches (all optional, `--patch`; the default set is `nativeonline`, `waits`, `geo`,
 `finder`, `store`, `signatures`, `inbox`, `debloat`, `adminpage`, `adminlink`, `graphics`, `targetsdk`, `game`, since build 30
-`crmtables` and `jsonnorm`, and since build 32 `templates`; `lan`, `forum` and `botmove` only on request; `--art` is a separate option):
+`crmtables` and `jsonnorm`, since build 32 `templates` and since build 33 `gsautosave`; `lan`, `forum` and `botmove` only on request; `--art` is a separate option):
 - `crmtables` (default, build 30, Android and PC, one fingerprint for both, `patcher/Patches/CrmTablesPatch.cs`): every CRM
   refresh hands `Gameloft.Engine.Database.Changer` a new `CRMDatabaseChanger`, so the setter's reference test never held and a
   database with CRM cells re-read and re-parsed its whole file each time (MCVS_Meta.xlsx, 1.6 MB of JSON, ~34 MB of garbage per
@@ -166,6 +171,19 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   possible when the tree is not a tree) take the game's code. A converter that returns a node already in a tree turns the
   writer's set off for the process (`TNode.mcvsShared`; none of the game's does). Tree-identical and `ToString("j")`
   byte-identical on the real DLLs of both builds (`RealTemplatesWriterTests`).
+- `gsautosave` (default, build 33, Android and PC, `patcher/Patches/GsAutoSavePatch.cs`; issue #21): the match server's World
+  (GS) gets `AutoSave = true` at its handshake, so `PlayerProfileComponent.OnUpdateOnline` saved every player's whole profile
+  every `AutoSaveIntervalMinutes` (5) during a match, a few hundred ms of normalization and writing with an unlock-all
+  profile, probably on the game thread (the build-33 `json normalize` lines name the thread). The match end (`GameplayComponent.OnMatchOverAsync`) and a player leaving (`SaveAndReleaseProfile`)
+  save the whole profile anyway, after the result is applied (a close that finds the GS `GameObject` already disposed
+  returns without saving: `GameServerComponent.CloseConnectionAsync`; to be checked on a device); what only the periodic save writes is the running match's
+  live achievement and contract progress, lost only when the process dies mid-match. Once the game's condition holds,
+  `Game.McvsProfileAutoSave.Allow(this)` asks `GameDataHooks.ProfileAutoSave`; on false the game's `ResetAutoSaveTimer()`
+  restarts the 5 minutes and the method returns. False only for a GS World with `embedded.profile.gsMatchAutoSave` false
+  (the default); the TS World's autosave and every other save are the game's, and a missing server DLL is the game's code
+  (`hooksMissing` latch). One fingerprint per build for `OnUpdateOnline` (the bodies differ only in a source path string),
+  one for `ResetAutoSaveTimer`. Log: `[game] profile: the GS World's periodic autosave is due: left out (...)`; status
+  `periodic autosaves due: GS n, TS m (GS left out n, k this match; gsMatchAutoSave false)`.
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
   `World.OnLoadedScene` raises no `WorkItemAdded`, and the `NativeTaskAdded` accessors install and remove the native
@@ -324,6 +342,13 @@ keeps its index in line; [design/hd-install.md](design/hd-install.md), the pack:
 up; removed on uninstall), standalone `./data/`. The in-game **settings page** (`/_mcvs/ui/`, build 9,
 [design/settings-page.md](design/settings-page.md)) edits an allowlist of these keys in the server's copy, and manages
 backups, save export/import (staged and applied at the next start, before the port opens) and logs.
+Diagnostics (build 33, issue #21): `logging.fileLevel` defaults to `info` (a stored `debug` without the marker
+`logging.fileLevelVersion` becomes `info` once, `Settings.MigrateDefaults`); the embedded host's watchdog keeps its STALL
+reports, STALL thread dumps (`diagnostics.threadDump`), HITCH lines and a per-match frame-time histogram sampled from
+`GameApplication.time` off the game thread, while thread dumps at hitches are opt-in (`diagnostics.hitchDumps`, default 0).
+`diagnostics.mode` ("Diagnostics mode (for bug reports)") is counted per start by the host
+(`Settings.BeginDiagnosticsModeStart`, `diagnostics.modeStartsLeft`) and gives 3 starts with server.log at debug
+(`ServerOptions.FileLevelAtLeast`, the stored level unchanged) and at least 3 hitch dumps.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

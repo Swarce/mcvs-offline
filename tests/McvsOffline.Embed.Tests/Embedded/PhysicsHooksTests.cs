@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using McvsOffline;
+using McvsOffline.Server.Core;
 using Xunit;
 
 namespace McvsOffline.Embed.Tests.Embedded
@@ -10,9 +13,31 @@ namespace McvsOffline.Embed.Tests.Embedded
     [Collection("GameHooks")]
     public class PhysicsHooksTests : IDisposable
     {
+        private readonly Logger logger = new Logger();
+        private readonly MemoryLogSink sink = new MemoryLogSink(LogLevel.Debug, 1000);
+
+        public PhysicsHooksTests()
+        {
+            logger.AddSink(sink);
+            GameHooks.Configure(false, logger.For("game"), null);
+            GameHooks.GameThreadId = null;   // a host test leaves its own
+            GameHooks.MatchNumber = null;
+            GameHooks.ResetPhysicsSteps();
+        }
+
         public void Dispose()
         {
             GameHooks.ConfigurePhysics(false, true, true, GameHooks.DefaultStepGateTimeoutMs);
+            GameHooks.GameThreadId = null;
+            GameHooks.MatchNumber = null;
+            GameHooks.ResetPhysicsSteps();
+            GameHooks.Configure(false, null, null);
+        }
+
+        private List<string> Lines()
+        {
+            logger.Flush(5000);
+            return sink.Snapshot().Select(e => e.Message).ToList();
         }
 
         [Fact]
@@ -84,10 +109,18 @@ namespace McvsOffline.Embed.Tests.Embedded
             {
                 int timeouts = GameHooks.PhysicsTimeouts;
                 var watch = Stopwatch.StartNew();
-                Assert.False(GameHooks.EnterPhysicsStep());   // not taken: the caller steps without the gate (and must not exit)
+                // Not taken: the caller steps without the gate. Since build 33 it still gets true and exits, so the step is
+                // counted in flight and timed; that exit does not release the holder's gate.
+                Assert.True(GameHooks.EnterPhysicsStep());
                 Assert.InRange(watch.ElapsedMilliseconds, 250, 3000);
                 Assert.Equal(timeouts + 1, GameHooks.PhysicsTimeouts);
+                Assert.Equal(2, GameHooks.PhysicsStepsInFlight);
+                Assert.Equal(1, GameHooks.PhysicsUngatedInFlight);
+                GameHooks.ExitPhysicsStep();
+                Assert.Equal(1, GameHooks.PhysicsStepsInFlight);
+                Assert.Equal(0, GameHooks.PhysicsUngatedInFlight);
                 GameHooks.ExitPhysicsStep();                    // a stray exit from a thread that does not own the gate is ignored
+                Assert.Equal(1, GameHooks.PhysicsStepsInFlight);
             }
             finally
             {
@@ -149,11 +182,304 @@ namespace McvsOffline.Embed.Tests.Embedded
         public void TheGateCanBeTurnedOff()
         {
             GameHooks.ConfigurePhysics(false, true, false, GameHooks.DefaultStepGateTimeoutMs);
+            Assert.Equal(GameHooks.StepGateOff, GameHooks.StepGateMode);
             int steps = GameHooks.PhysicsSteps;
-            Assert.False(GameHooks.EnterPhysicsStep());
+            Assert.True(GameHooks.EnterPhysicsStep());   // build 33: counted and timed, so the caller exits
+            Assert.Equal(1, GameHooks.PhysicsUngatedInFlight);
+            GameHooks.ExitPhysicsStep();
             Assert.Equal(steps, GameHooks.PhysicsSteps);
+            Assert.Equal(0, GameHooks.PhysicsStepsInFlight);
             GameHooks.PhysicsMultithreading(headless: false, requested: true);
-            Assert.EndsWith("step gate off", GameHooks.DescribePhysics());
+            Assert.Contains("step gate off; steps ", GameHooks.DescribePhysics());
+            Assert.DoesNotContain("entries", GameHooks.DescribePhysics());
+        }
+
+        /// <summary>A step on its own thread: enters at once, exits when released.</summary>
+        private sealed class Stepper : IDisposable
+        {
+            private readonly ManualResetEventSlim entered = new ManualResetEventSlim(false);
+            private readonly ManualResetEventSlim release = new ManualResetEventSlim(false);
+            private readonly Thread thread;
+            private volatile bool took;
+
+            public Stepper()
+            {
+                thread = new Thread(() =>
+                {
+                    took = GameHooks.EnterPhysicsStep();
+                    entered.Set();
+                    release.Wait(20000);
+                    if (took) GameHooks.ExitPhysicsStep();
+                }) { IsBackground = true };
+                thread.Start();
+            }
+
+            public bool Took { get { return took; } }
+
+            public bool Entered(int ms) { return entered.Wait(ms); }
+
+            public void Release()
+            {
+                release.Set();
+                Assert.True(thread.Join(5000));
+            }
+
+            public void Dispose()
+            {
+                release.Set();
+                thread.Join(5000);
+            }
+        }
+
+        private static void Step(int holdMs = 0)
+        {
+            Assert.True(GameHooks.EnterPhysicsStep());
+            if (holdMs > 0) Thread.Sleep(holdMs);
+            GameHooks.ExitPhysicsStep();
+        }
+
+        /// <summary>Build 33: embedded.physics.stepGateMode always / auto / off; stepGate false still means off.</summary>
+        [Fact]
+        public void TheModeComesFromStepGateModeAndStepGateFalseStillMeansOff()
+        {
+            Assert.Equal("embedded.physics.stepGateMode", GameHooks.StepGateModeKey);
+            Assert.Equal("auto", GameHooks.ParseStepGateMode(" Auto "));
+            Assert.Equal("always", GameHooks.ParseStepGateMode("ALWAYS"));
+            Assert.Equal("off", GameHooks.ParseStepGateMode("off"));
+            Assert.Null(GameHooks.ParseStepGateMode("sometimes"));
+            Assert.Null(GameHooks.ParseStepGateMode(null));
+
+            GameHooks.ConfigurePhysics(false, true, true, GameHooks.DefaultStepGateTimeoutMs);
+            Assert.Equal("always", GameHooks.StepGateMode);
+            GameHooks.ConfigurePhysics(false, true, true, "auto", GameHooks.DefaultStepGateTimeoutMs);
+            Assert.Equal("auto", GameHooks.StepGateMode);
+            GameHooks.ConfigurePhysics(false, true, false, "auto", GameHooks.DefaultStepGateTimeoutMs);
+            Assert.Equal("off", GameHooks.StepGateMode);
+            GameHooks.ConfigurePhysics(false, true, false, "always", GameHooks.DefaultStepGateTimeoutMs);
+            Assert.Equal("off", GameHooks.StepGateMode);
+            GameHooks.ConfigurePhysics(false, true, true, "off", GameHooks.DefaultStepGateTimeoutMs);
+            Assert.Equal("off", GameHooks.StepGateMode);
+            GameHooks.ConfigurePhysics(false, true, true, "bogus", GameHooks.DefaultStepGateTimeoutMs);
+            Assert.Equal("always", GameHooks.StepGateMode);
+        }
+
+        /// <summary>
+        /// Build 33, 'auto': with the defaults only the client's Havok world is multithreaded, so nothing shares the job queue
+        /// and the Worlds step without the gate (the overlap is counted).
+        /// </summary>
+        [Fact]
+        public void AutoLetsTheWorldsStepTogetherWhileOnlyOneHavokWorldIsMultithreaded()
+        {
+            GameHooks.ConfigurePhysics(false, true, true, "auto", 5000);
+            int main = Thread.CurrentThread.ManagedThreadId;
+            GameHooks.GameThreadId = () => main;
+            Assert.True(GameHooks.PhysicsMultithreading(headless: false, requested: true));
+            Assert.False(GameHooks.PhysicsMultithreading(headless: true, requested: true));
+            int entries = GameHooks.PhysicsSteps;
+            using (var client = new Stepper())
+            {
+                Assert.True(client.Entered(5000));
+                Assert.True(client.Took);
+                var watch = Stopwatch.StartNew();
+                Assert.True(GameHooks.EnterPhysicsStep());
+                Assert.InRange(watch.ElapsedMilliseconds, 0, 1000);
+                Assert.Equal(2, GameHooks.PhysicsStepsInFlight);
+                Assert.Equal(2, GameHooks.PhysicsUngatedInFlight);
+                GameHooks.ExitPhysicsStep();
+                client.Release();
+            }
+            Assert.Equal(entries, GameHooks.PhysicsSteps);
+            Assert.Equal(0, GameHooks.PhysicsUngatedInFlight);
+            string status = GameHooks.DescribePhysics();
+            Assert.Contains("step gate auto (not gating: 1 multithreaded Havok world built): ", status);
+            Assert.Contains("steps on the game thread 1 (", status);
+            Assert.Contains("on other threads 1 (", status);
+            Assert.Contains("; 1 overlaps (a step began while another World's step ran: on the game thread 1, on other threads 0)", status);
+        }
+
+        /// <summary>
+        /// Build 33, 'auto': once a second multithreaded Havok world is built (here a server World with serverMultithreaded true,
+        /// the device-test-2 mix), the next step waits for the one already running without the gate, and from then on they take turns.
+        /// </summary>
+        [Fact]
+        public void AutoGatesOnceASecondMultithreadedWorldIsBuiltAndWaitsForTheStepAlreadyRunning()
+        {
+            GameHooks.ConfigurePhysics(true, true, true, "auto", 5000);
+            Assert.True(GameHooks.PhysicsMultithreading(headless: false, requested: true));
+            int entries = GameHooks.PhysicsSteps;
+            using (var client = new Stepper())
+            using (var server = new LazyStepper())
+            using (var third = new LazyStepper())
+            {
+                Assert.True(client.Entered(5000));
+                Assert.Equal(1, GameHooks.PhysicsUngatedInFlight);
+                Assert.True(GameHooks.PhysicsMultithreading(headless: true, requested: true));
+                Assert.Contains(Lines(), l => l.StartsWith("physics: step gate auto: a second multithreaded Havok world was built", StringComparison.Ordinal));
+
+                server.Start();
+                Assert.False(server.Entered(250));   // waits for the client's step that began without the gate
+                client.Release();
+                Assert.True(server.Entered(5000));
+                Assert.Equal(0, GameHooks.PhysicsUngatedInFlight);
+                Assert.Equal(1, GameHooks.PhysicsStepsInFlight);
+
+                third.Start();
+                Assert.False(third.Entered(250));    // the gate is held
+                server.Release();
+                Assert.True(third.Entered(5000));
+                third.Release();
+            }
+            Assert.Equal(entries + 2, GameHooks.PhysicsSteps);
+            Assert.Equal(0, GameHooks.PhysicsStepsInFlight);
+            Assert.Contains("step gate auto (gating: 2 multithreaded Havok worlds built): ", GameHooks.DescribePhysics());
+        }
+
+        /// <summary>A <see cref="Stepper"/> started later.</summary>
+        private sealed class LazyStepper : IDisposable
+        {
+            private Stepper stepper;
+
+            public void Start() { stepper = new Stepper(); }
+
+            public bool Entered(int ms) { return stepper.Entered(ms); }
+
+            public void Release() { stepper.Release(); }
+
+            public void Dispose() { if (stepper != null) stepper.Dispose(); }
+        }
+
+        /// <summary>
+        /// Build 33, 'always' (the default) is the gate of builds 2-32: a step that timed out and runs without the gate does not
+        /// hold up the next one, which takes the free gate at once.
+        /// </summary>
+        [Fact]
+        public void AlwaysDoesNotWaitForAStepThatTimedOut()
+        {
+            GameHooks.ConfigurePhysics(false, true, true, 300);
+            using (var holder = new Stepper())
+            using (var late = new LazyStepper())
+            using (var next = new LazyStepper())
+            {
+                Assert.True(holder.Entered(5000));
+                late.Start();
+                Assert.True(late.Entered(5000));   // timed out after 300 ms, steps without the gate
+                Assert.Equal(1, GameHooks.PhysicsUngatedInFlight);
+                holder.Release();
+                int contended = int.Parse(System.Text.RegularExpressions.Regex.Match(GameHooks.DescribeGate(), @"entries, (\d+) waited").Groups[1].Value);
+                next.Start();
+                Assert.True(next.Entered(5000));
+                Assert.Equal(contended, int.Parse(System.Text.RegularExpressions.Regex.Match(GameHooks.DescribeGate(), @"entries, (\d+) waited").Groups[1].Value));
+                Assert.Equal(1, GameHooks.PhysicsUngatedInFlight);
+                Assert.Equal(2, GameHooks.PhysicsStepsInFlight);
+                next.Release();
+                late.Release();
+            }
+            Assert.Equal(0, GameHooks.PhysicsStepsInFlight);
+        }
+
+        /// <summary>Build 33: with the gate off the steps are still counted and timed by thread, and their overlaps counted.</summary>
+        [Fact]
+        public void OffStillCountsTheStepsTheirTimeAndTheOverlaps()
+        {
+            GameHooks.ConfigurePhysics(false, true, false, GameHooks.DefaultStepGateTimeoutMs);
+            GameHooks.PhysicsMultithreading(headless: false, requested: true);
+            int main = Thread.CurrentThread.ManagedThreadId;
+            GameHooks.GameThreadId = () => main;
+            using (var client = new Stepper())
+            {
+                Assert.True(client.Entered(5000));
+                Step(12);
+                client.Release();
+            }
+            string status = GameHooks.DescribePhysics();
+            Assert.Matches(@"step gate off; steps on the game thread 1 \(held \d+ ms in all, max \d+\.\d ms, 1 of 4 ms or more; 0 gate waits, 0 ms in all, max 0\.0 ms\), " +
+                           @"on other threads 1 \(held \d+ ms in all, max \d+\.\d ms, 1 of 4 ms or more; 0 gate waits", status);
+            Assert.Contains("; 1 overlaps (a step began while another World's step ran: on the game thread 1, on other threads 0)", status);
+            Assert.DoesNotContain("thread not known", status);
+        }
+
+        /// <summary>Build 33: the gate's waits are split by the thread that waited (issue #21: 9,856 waits in 20 minutes, whose?).</summary>
+        [Fact]
+        public void TheGateWaitsAreSplitByTheWaitingThread()
+        {
+            GameHooks.ConfigurePhysics(false, true, true, 5000);
+            GameHooks.PhysicsMultithreading(headless: false, requested: true);
+            int main = Thread.CurrentThread.ManagedThreadId;
+            GameHooks.GameThreadId = () => main;
+            using (var client = new Stepper())
+            {
+                Assert.True(client.Entered(5000));
+                var releaser = new Thread(() => { Thread.Sleep(80); client.Release(); });
+                releaser.Start();
+                Step();
+                Assert.True(releaser.Join(5000));
+            }
+            System.Text.RegularExpressions.Match game = System.Text.RegularExpressions.Regex.Match(GameHooks.DescribePhysics(),
+                @"steps on the game thread 1 \(held [^;]+; 1 gate waits, (\d+) ms in all, max (\d+)\.\d ms\), on other threads 1 \(held [^;]+; 0 gate waits");
+            Assert.True(game.Success, GameHooks.DescribePhysics());
+            Assert.InRange(int.Parse(game.Groups[1].Value), 40, 5000);
+        }
+
+        /// <summary>
+        /// Build 33: the step counters start again at every match (the GS lobbyconfigs requests) with one "physics: (match N
+        /// ended)" line for the one that ended; the status line has the process totals and the current match.
+        /// </summary>
+        [Fact]
+        public void EachMatchGetsItsOwnLineAndCounters()
+        {
+            GameHooks.ConfigurePhysics(false, true, false, GameHooks.DefaultStepGateTimeoutMs);
+            GameHooks.PhysicsMultithreading(headless: false, requested: true);
+            int main = Thread.CurrentThread.ManagedThreadId;
+            int match = 0;
+            GameHooks.GameThreadId = () => main;
+            GameHooks.MatchNumber = () => match;
+            Step();
+            Step();
+            Assert.DoesNotContain("so far", GameHooks.DescribePhysics());
+            match = 1;
+            Step();
+            Assert.Contains(Lines(), l => l.StartsWith("physics: (before the first match) steps on the game thread 2 (", StringComparison.Ordinal) &&
+                                          l.EndsWith("; step gate off", StringComparison.Ordinal));
+            Assert.Contains("; match 1 so far: steps on the game thread 1 (", GameHooks.DescribePhysics());
+            match = 2;
+            Assert.Contains("; match 2 so far: no step yet", GameHooks.DescribePhysics());
+            Step();
+            Assert.Contains(Lines(), l => l.StartsWith("physics: (match 1 ended, from its GS lobbyconfigs to the next match's) steps on the game thread 1 (", StringComparison.Ordinal));
+            string status = GameHooks.DescribePhysics();
+            Assert.Contains("step gate off; steps on the game thread 4 (", status);
+            Assert.Contains("; match 2 so far: steps on the game thread 1 (", status);
+            Assert.Equal(2, Lines().Count(l => l.StartsWith("physics: (", StringComparison.Ordinal)));
+        }
+
+        /// <summary>
+        /// Build 33 review: the match number is read before the lock, so a step on another thread can bring the number of the
+        /// match that already ended (lower) or none (MatchNumber threw). Neither ends the current match nor clears its counters.
+        /// </summary>
+        [Fact]
+        public void AStaleOrFailedMatchNumberDoesNotSwitchMatches()
+        {
+            GameHooks.ConfigurePhysics(false, true, false, GameHooks.DefaultStepGateTimeoutMs);
+            int main = Thread.CurrentThread.ManagedThreadId;
+            int match = 4;
+            GameHooks.GameThreadId = () => main;
+            GameHooks.MatchNumber = () => match >= 0 ? match : throw new InvalidOperationException("no match");
+            Step();
+            match = 5;
+            Step();
+            Assert.Single(Lines(), l => l.StartsWith("physics: (match 4 ended", StringComparison.Ordinal));
+            match = 4;   // a stale read
+            Step();
+            match = -1;  // MatchNumber throws
+            Step();
+            match = 5;
+            Step();
+            Assert.Equal(1, Lines().Count(l => l.StartsWith("physics: (", StringComparison.Ordinal)));
+            Assert.Contains("; match 5 so far: steps on the game thread 4 (", GameHooks.DescribePhysics());
+            match = 6;
+            Step();
+            Assert.Contains(Lines(), l => l.StartsWith("physics: (match 5 ended, from its GS lobbyconfigs to the next match's) steps on the game thread 4 (",
+                                                       StringComparison.Ordinal));
+            Assert.Equal(0, GameHooks.PhysicsStepsInFlight);
         }
     }
 }

@@ -193,6 +193,9 @@ namespace McvsOffline.Patcher
                 "                          templates  the template reader finds a JSON object's properties with a dictionary\n" +
                 "                                   (every bot at agent select and every profile load read the whole profile);\n" +
                 "                                   the writer, Copy and MergeWith check names with a set (profile saves, loads)\n" +
+                "                          gsautosave  the GS World's periodic profile autosave can be left out during a\n" +
+                "                                   match (settings.json embedded.profile.gsMatchAutoSave, default false = left out;\n" +
+                "                                   the match end and leaving the match still save)\n" +
                 "                        'none' = only the mandatory patches (server hook, headless TS/GS fixes, server physics),\n" +
                 "                        'all' = everything (the default set plus lan, forum and botmove), 'default' = the\n" +
                 "                        default set,\n" +
