@@ -47,12 +47,14 @@ namespace McvsOffline.Patcher
         /// database's tables when the CRM hands it the same cells again instead of re-reading its file (Patches.CrmTablesPatch: the
         /// match start and the return to the menu), "jsonnorm" does not normalize the same large profile text twice
         /// (Patches.JsonNormPatch: every profile save). Build 32: "templates" finds a JSON object's properties with a dictionary
-        /// in the template reader (Patches.TemplatesPatch: every bot at agent select reads the human's unlock-all profile).
+        /// in the template reader (Patches.TemplatesPatch: every bot at agent select reads the human's unlock-all profile). Build 33:
+        /// "gsautosave" lets settings embedded.profile.gsMatchAutoSave leave out the GS World's periodic profile autosave during a
+        /// match (Patches.GsAutoSavePatch: issue #21's mid-match saves; the match end still saves).
         /// </summary>
         public static readonly string[] DefaultPatches =
         {
             "nativeonline", "waits", "geo", "finder", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "graphics", "targetsdk", "game",
-            "crmtables", "jsonnorm", "templates",
+            "crmtables", "jsonnorm", "templates", "gsautosave",
         };
 
         /// <summary>
@@ -64,7 +66,7 @@ namespace McvsOffline.Patcher
         public static readonly string[] OptionalPatches =
         {
             "nativeonline", "waits", "geo", "finder", "lan", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "targetsdk", "forum",
-            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates",
+            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave",
         };
 
         /// <summary>

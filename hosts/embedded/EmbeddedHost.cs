@@ -431,6 +431,7 @@ namespace McvsOffline.Embedded
             GameDataHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
             ConfigurePhysics();
             ConfigureBots();
+            ConfigureProfileSaves();
             ConfigureGraphics();
             ConfigureExtensions();
             if (isWindows) CheckArgsPrefixFiles();
@@ -725,6 +726,21 @@ namespace McvsOffline.Embedded
             GameHooks.ConfigureBots(moveFromRest);
             if (!moveFromRest)
                 Log.Warn("settings embedded.bots differs from the defaults: moveFromRest False (A/B run: a resting bot starts only on frames of at least 1/60 s)");
+        }
+
+        /// <summary>
+        /// settings.json <c>embedded.profile.gsMatchAutoSave</c> (patch 'gsautosave', build 33, issue #21): false (the default) leaves
+        /// out the GS World's periodic profile autosave during a match (the match end and a player leaving still save the whole
+        /// profile; a process killed mid-match loses that match's progress since the last save); true is the game's autosave.
+        /// Without the patch the key changes nothing.
+        /// </summary>
+        private void ConfigureProfileSaves()
+        {
+            bool gsMatchAutoSave = Settings.GetBool(GameDataHooks.GsMatchAutoSaveKey, false);
+            GameDataHooks.ConfigureProfileSaves(gsMatchAutoSave);
+            Log.Info("settings " + GameDataHooks.GsMatchAutoSaveKey + " " + (gsMatchAutoSave ? "true (the GS World autosaves during a match, as the game does)"
+                                                                                               : "false (the GS World's periodic autosave is left out during a match; " +
+                                                                                                 "the match end saves; needs patch 'gsautosave')"));
         }
 
         /// <summary>
@@ -1124,6 +1140,8 @@ namespace McvsOffline.Embedded
             changed |= AddDefault("embedded.physics.stepGateTimeoutMs", GameHooks.DefaultStepGateTimeoutMs);
             // Build 27 (patch 'botmove'): both platforms; inert without the patch (not in the default APK).
             changed |= AddDefault("embedded.bots.moveFromRest", true);
+            // Build 33 (patch 'gsautosave', issue #21): both platforms; false leaves out the GS World's autosave during a match.
+            changed |= AddDefault(GameDataHooks.GsMatchAutoSaveKey, false);
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS

@@ -159,6 +159,12 @@ namespace McvsOffline.Server.Services.Admin
         public const string BotsMoveFromRestKey = "embedded.bots.moveFromRest";
 
         /// <summary>
+        /// Build 33 (patch 'gsautosave', issue #21): true keeps the GS World's periodic profile autosave during a match (the game's
+        /// behaviour); false (the default) leaves it out. Read by the embedded host at start (McvsOffline.GameDataHooks). Both platforms.
+        /// </summary>
+        public const string GsMatchAutoSaveKey = "embedded.profile.gsMatchAutoSave";
+
+        /// <summary>
         /// Read by the embedded host (AdminHost.SettingsMenuTrim) each time the game's Settings menu opens: SOCIAL MEDIA, FORUM,
         /// CUSTOMER CARE (and MORE GAMES) hidden and the tiles left centred (docs/design/settings-menu.md §3.2). Both platforms.
         /// </summary>
@@ -767,6 +773,12 @@ namespace McvsOffline.Server.Services.Admin
                      + "less than 1/60 s, which the PC's 60 FPS limit produces (bots then wait at spawn until they see someone) and a "
                      + "phone running above 60 frames/s would too. Off: the game's own code, for an A/B run; the log still counts the "
                      + "blocked starts. Needs a build with the 'botmove' patch (on PC in the default set; an APK only with --patch botmove)."),
+                Bool("gameplay", GsMatchAutoSaveKey, "Save the profile during a match", false, Restart,
+                     "Off (the default): the match server inside the game skips its save of your profile every 5 minutes during a "
+                     + "match; each save of a large profile can stall the game for a moment. The end of the match, and leaving it, "
+                     + "still save everything. Only if the game is closed in the middle of a match is that match's progress lost (its "
+                     + "kills and contract progress so far). On: the game's own saves every 5 minutes. Needs a build with the "
+                     + "'gsautosave' patch (build 33 or later)."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "

@@ -45,6 +45,10 @@ namespace McvsOffline
     /// pure IL (a per-object dictionary instead of two linear scans per property); these say on the device how long each large
     /// template read (the profile of every bot at agent select, every profile load) and each large FromObject (the profile save's
     /// writer) took.</item>
+    /// <item>Patch 'gsautosave', build 33 (Game <c>PlayerProfileComponent.OnUpdateOnline</c>): <see cref="ProfileAutoSave"/>, asked
+    /// once per due periodic autosave of a server World's profile (issue #21: the GS World's autosave during a match, a profile
+    /// save on the game thread). Settings <c>embedded.profile.gsMatchAutoSave</c> (<see cref="ConfigureProfileSaves"/>, default
+    /// false) leaves out the GS World's; the TS World's and every other save are the game's.</item>
     /// </list>
     /// </summary>
     public static class GameDataHooks
@@ -82,6 +86,12 @@ namespace McvsOffline
 
         /// <summary>At most this many "profile: save" lines per process.</summary>
         public const int ProfileLineLimit = 40;
+
+        /// <summary>At most this many "profile: autosave" lines per process (then only the counters of the status line).</summary>
+        public const int AutoSaveLineLimit = 20;
+
+        /// <summary>settings.json key of <see cref="ConfigureProfileSaves"/> (patch 'gsautosave', build 33).</summary>
+        public const string GsMatchAutoSaveKey = "embedded.profile.gsMatchAutoSave";
 
         /// <summary>A template read of this source gets its callers in its "templates:" line (the profile text's reads).</summary>
         public const string ProfileTemplateSource = "DefaultProfile.tx";
@@ -131,6 +141,12 @@ namespace McvsOffline
         private static readonly Dictionary<string, int> savesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
         private static readonly Dictionary<string, int> matchSavesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
         private static int savesMatch = -1;
+        // gsautosave (the counts under gate). Until the host configures it: the game's autosave.
+        private static volatile bool gsMatchAutoSave = true;
+        private static int autoSaveLines;
+        private static readonly Dictionary<string, int> autoSavesDue = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static int autoSavesSkipped, matchAutoSavesSkipped;
+        private static int autoSavesMatch = -1;
         // The reads that ended on this thread, newest last (start, inclusive ticks): a read that ends takes out those that started
         // after it (they ran inside it: a non-local @base, BindBase -> TemplateManager.GetTemplate -> a nested ReadDefaultTemplate).
         private const int NestedSlots = 32;
@@ -777,6 +793,84 @@ namespace McvsOffline
             return string.Join(", ", parts.ToArray());
         }
 
+        // ------------------------------------------------------------------------------------------------ gsautosave
+
+        /// <summary>
+        /// settings.json <c>embedded.profile.gsMatchAutoSave</c> (patch 'gsautosave', build 33): true keeps the GS World's periodic
+        /// profile autosave during a match (the game's behaviour), false (the default the host writes) leaves it out. Read at start.
+        /// </summary>
+        public static void ConfigureProfileSaves(bool gsMatchAutoSaveOn)
+        {
+            gsMatchAutoSave = gsMatchAutoSaveOn;
+        }
+
+        /// <summary>The value <see cref="ConfigureProfileSaves"/> set (true until then: the game's autosave).</summary>
+        public static bool GsMatchAutoSave { get { return gsMatchAutoSave; } }
+
+        /// <summary>
+        /// Called by <c>PlayerProfileComponent.OnUpdateOnline</c> (patch 'gsautosave', <c>Game.McvsProfileAutoSave.Allow</c>) on the
+        /// game thread once the game's periodic autosave of <paramref name="profile"/> is due (<c>World.IsServer() &amp;&amp; AutoSave
+        /// &amp;&amp; DateTime.Now &gt; nextSaveDate</c>, at most once per <c>AutoSaveIntervalMinutes</c> per profile). True: the game's
+        /// <c>AutoSaveAsync</c> runs. False: the patched IL calls the game's <c>ResetAutoSaveTimer()</c> instead (asked again an
+        /// interval later). False only for a profile of the GS World (<c>World.Server.ServerType</c>) while
+        /// <c>embedded.profile.gsMatchAutoSave</c> is false: the GS World only hosts a match (lobby, battle, results), whose end
+        /// saves every connected player's whole profile (<c>GameplayComponent.OnMatchOverAsync</c>) as does a player leaving
+        /// (<c>GameServerComponent.SaveAndReleaseProfile</c>). Counts what it sees for the status line; a few lines. Never throws
+        /// (true on any failure).
+        /// </summary>
+        public static bool ProfileAutoSave(object profile)
+        {
+            try
+            {
+                string world = WorldOf(profile);
+                bool skip = world == "GS" && !gsMatchAutoSave;
+                int match = CurrentMatch();
+                int skippedThisMatch;
+                lock (gate)
+                {
+                    Count(autoSavesDue, world);
+                    if (match != autoSavesMatch)
+                    {
+                        matchAutoSavesSkipped = 0;
+                        autoSavesMatch = match;
+                    }
+                    if (skip)
+                    {
+                        autoSavesSkipped++;
+                        matchAutoSavesSkipped++;
+                    }
+                    skippedThisMatch = matchAutoSavesSkipped;
+                }
+                if (Interlocked.Increment(ref autoSaveLines) <= AutoSaveLineLimit)
+                {
+                    Info(skip
+                        ? "profile: the GS World's periodic autosave is due: left out (" + GsMatchAutoSaveKey + " false; the match end and a player " +
+                          "leaving save the whole profile; asked again in AutoSaveIntervalMinutes; " + skippedThisMatch.ToString(CultureInfo.InvariantCulture) +
+                          " left out this match)"
+                        : "profile: the " + world + " World's periodic autosave is due: the game's save (" +
+                          (world == "GS" ? GsMatchAutoSaveKey + " true" : "only the GS World's can be left out") + ")");
+                }
+                return !skip;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>"; periodic autosaves due: GS 2, TS 1 (GS left out 2, 1 this match)" or "" when none was due yet.</summary>
+        private static string DescribeAutoSaves()
+        {
+            int match = MatchNumber != null ? CurrentMatch() : 0;
+            lock (gate)
+            {
+                if (autoSavesDue.Count == 0) return "; periodic autosaves due: none yet (gsMatchAutoSave " + (gsMatchAutoSave ? "true" : "false") + ")";
+                return "; periodic autosaves due: " + JoinCounts(autoSavesDue) + " (GS left out " + autoSavesSkipped.ToString(CultureInfo.InvariantCulture) +
+                       (match > 0 ? ", " + (match == autoSavesMatch ? matchAutoSavesSkipped : 0).ToString(CultureInfo.InvariantCulture) + " this match" : "") +
+                       "; gsMatchAutoSave " + (gsMatchAutoSave ? "true" : "false") + ")";
+            }
+        }
+
         /// <summary>"TS", "GS" (the server World's <c>Server.ServerType</c>), "client", or "?".</summary>
         private static string WorldOf(object gameObject)
         {
@@ -964,7 +1058,7 @@ namespace McvsOffline
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
                    "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
-                   DescribeTemplates() + DescribeSaves();
+                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves();
         }
 
         /// <summary>"; templates: none read (no 'templates' patch)" or "; templates: 412 read (...)".</summary>
@@ -1027,7 +1121,12 @@ namespace McvsOffline
                 savesByWorld.Clear();
                 matchSavesByWorld.Clear();
                 savesMatch = -1;
+                autoSavesDue.Clear();
+                autoSavesSkipped = matchAutoSavesSkipped = 0;
+                autoSavesMatch = -1;
             }
+            autoSaveLines = 0;
+            gsMatchAutoSave = true;
         }
 
         // ------------------------------------------------------------------------------------------------ helpers

@@ -107,6 +107,25 @@ namespace McvsOffline.Tests.Admin
             Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key.Key);
         }
 
+        /// <summary>Build 33 (patch 'gsautosave', issue #21): the GS World's autosave during a match, off by default, on both platforms.</summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheGsMatchAutoSaveSwitchIsAGameplayKeyOnBothPlatformsAndOffByDefault(string platform)
+        {
+            SettingDefinition key = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay").Keys.Single(k => k.Key == "embedded.profile.gsMatchAutoSave");
+            Assert.Same(SettingsSchema.Find(SettingsSchema.GsMatchAutoSaveKey), key);
+            Assert.Equal("Save the profile during a match", key.Label);
+            Assert.Equal(SettingsSchema.TypeBool, key.Type);
+            Assert.Equal(false, key.Default);
+            Assert.Equal(SettingsSchema.Restart, key.Apply);
+            Assert.True(key.Editable);
+            Assert.Contains("every 5 minutes", key.Help);
+            Assert.Contains("The end of the match, and leaving it, still save everything", key.Help);
+            Assert.Contains("'gsautosave' patch", key.Help);
+            Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key.Key);
+        }
+
         /// <summary>
         /// Build 27 (patch 'fpslimit'): the PC page's frame rate limit, right after the graphics profile keys; editable, applied at
         /// once, "game" by default, the choices of PcFrameRate.Options; never shown on another platform.

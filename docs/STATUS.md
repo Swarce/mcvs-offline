@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
 same text and tree; their gain on a phone is not measured yet), answers a profile lock left by a start that was killed as
 released (the 7.4 s ownership loop at boot; to be confirmed on a device), names the World and callers of every profile
 save in the log, and takes managed thread dumps at the first hitches of a start; see "Build 32". Build 31 removes the main cost of the stutter every 5 s during agent selection (each bot the match adds made the game parse `MCVS_Meta.xlsx` three times; a file read before is now restored from memory; to be confirmed on a device, see "Build 31" for the per-bot work that is left) and says in the log when the watchdog is off by the settings; see "Build 31". Build 30 removes two hitches of ours (the game no longer reloads `MCVS_Meta.xlsx` at every match, and a profile save normalizes its JSON once instead of four times), adds a hitch probe for the rest, and ships the in-match bot names off; see "Build 30". Build 29 is **the 1.0 release** (players already use it; the owner approved every open device check of builds 22-29, the Cosmetic crate included): build 29 replaces the generic gamer tags with about 2,000 hand-written names; see "Build 29". Build 28 gives the leaderboard rivals gamer-tag names and their own emblems, and the in-match bots thousands of names; see "Build 28". The owner confirmed build 27's bot fix on Steam. Build 27 fixes the Steam bots (a resting bot could not start on frames shorter than 1/60 s) and adds a Steam frame rate setting up to unlimited; see "Build 27". Build 26 starts normally when another program holds the server's port (it moves to a free one and everything follows); see "Build 26". Build 25 brings the project's own launcher icon (the owner's art), a dark red launch screen and a new background for the game's data installer (kept outside the repository); see "Build 25". Build 24 keeps ABOUT centred on the return from a tab (the owner's build-23 log: the tile just tapped was still in its pressed animation and our width check refused it); see "Build 24". Build 23 fixes what the owner saw on the phone in build 22 (the PERFORMANCE title drawn over its icon, ABOUT right of centre, a small stutter on the gear tap) and adds timings to the `settings menu:` log lines; Steam is unchanged apart from log text; not yet tested on a phone or on Windows; see "Build 23". The Steam bots' report (they idle at spawn and sometimes stop moving) is open: its investigation was stopped before any result, see "Build 23". Build 22: on the owner's phone build 21 still flashed
@@ -69,10 +69,11 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 33 (December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1)
+## Build 33 (December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1), no GS autosave during a match (part 2)
 
 On `wip/b33` (`McvsVersion.Build` is `33`). This section covers the first part of build 33 (the diagnostics and settings
-changes); the GS World's mid-match autosave and the physics step gate's modes are separate parts. Tests: Tests 1664 (1648 passed), Embed 1423 (1420 passed), PcKit 63 (all passed), PcSpike 62 (61 passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built. The 20 failures are all environmental and fail the same way on the base commit (`ceaa68c`): 13 need the Android data pack (`MCVS_DATAPACK`, not present here: the collector conformance tests, the bot-name and rival-emblem checks), 2 real-client end-to-end tests stop on a Newtonsoft "JSON integer too large" error, and 5 read Steam files this environment's copy lacks (no `Assets` folder, an incomplete `Data` folder: `RealPcDataPackDecodes`, the two depot-listing tests, `RealPcGameLoadTests`, the PcSpike data view). No APK or PC kit was built for this part.
+changes) and, below under "Part 2", the GS World's mid-match autosave; the physics step gate's modes are a separate part.
+The test counts in the next sentence are part 1's; part 2's are in its own section. Tests: Tests 1664 (1648 passed), Embed 1423 (1420 passed), PcKit 63 (all passed), PcSpike 62 (61 passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built. The 20 failures are all environmental and fail the same way on the base commit (`ceaa68c`): 13 need the Android data pack (`MCVS_DATAPACK`, not present here: the collector conformance tests, the bot-name and rival-emblem checks), 2 real-client end-to-end tests stop on a Newtonsoft "JSON integer too large" error, and 5 read Steam files this environment's copy lacks (no `Assets` folder, an incomplete `Data` folder: `RealPcDataPackDecodes`, the two depot-listing tests, `RealPcGameLoadTests`, the PcSpike data view). No APK or PC kit was built for this part.
 Not yet tested on a phone or on Steam. Nothing here is claimed to fix a dip or a hitch: what changes on a device is to be
 confirmed by a device log.
 
@@ -155,8 +156,8 @@ Android data pack is not present, so the tests that need them failed for that re
   `GameApplication.UpdateWorlds`); measuring it would need an IL probe there (a clock read before and after each
   `item.Update(dt)`, fingerprinted with the game's code as fallback).
 - An allocation-light native view (the hitch dumps are off by default now instead).
-- The step gate's counters per waiter and per World kind, the step gate's modes, and the GS World's mid-match autosave:
-  the other parts of build 33.
+- The step gate's counters per waiter and per World kind and the step gate's modes: the third part of build 33 (the GS
+  World's mid-match autosave is part 2, below).
 
 **Checklist (phone):** a start with the default settings: one `[watchdog] hitch probe on (...); no hitch dumps
 (settings diagnostics.hitchDumps 0); stall dumps on` line; no `threaddump-hitch-*.txt` file; every `hitch over` line ends
@@ -168,6 +169,88 @@ matches on the 120 Hz screen: one `frames: match N` line per match (how many sam
 reports)**, restart: `settings: diagnostics mode, start 1 of 3`, `diagnostics: mode on, start 1 of 3` in the status line,
 request bodies in server.log, the first 3 hitches dumped (`dumped: ...`, the dump headers' `N ms into the capture, GC ...`);
 after the third start the switch is off on the page. Send the logs.
+
+### Part 2: the GS World's periodic autosave left out during a match (patch `gsautosave`)
+
+**Why.** Part 1 made the log say which World saves the profile; the code already says that the match server inside the
+game (the GS World) saves every player's profile every 5 minutes during a match, and with an unlock-all profile each save
+is a few hundred milliseconds of work on the game thread (the `json normalize` lines of issue #21 are 85-432 ms; the
+build-30 cache leaves one normalization per save, and the save still writes the whole profile). What the decompiled Android 1.17.32 `Game.dll` shows (read
+in a scratch folder, nothing of it in the repository; the Steam `Game.dll` has the same code):
+
+- `PlayerProfileComponent.OnConstantUpdate` (every frame, every profile of every World) calls `OnUpdateOnline`, which starts
+  `AutoSaveAsync` when `World.IsServer() && AutoSave && DateTime.Now > nextSaveDate`. `nextSaveDate` is
+  `Now + AutoSaveIntervalMinutes` (5 by default in `ProfileComponent`), reset when the profile section is set, when
+  `AutoSave` changes and after every save (`DoSaveProfile` starts with `ResetAutoSaveTimer()`).
+- The GS World sets `AutoSave = true` in its handshake (`GameServerComponent`, for TS and GS alike: only the profile lock is
+  TS-only), so a match longer than about 5 minutes after the handshake gets a GS save in the middle, and another every 5
+  minutes. The client World never autosaves (`IsServer()`), the TS World turns `AutoSave` off when it pauses for a match.
+- What changes the GS World's profile during a match: the match result (wins, kills, deaths, headshots, MVPs, XP, Glicko,
+  trophies, mercenary counts) is applied only at the match end (`GameplayComponent.OnMatchOverAsync`); achievement and
+  time-limited contract progress is counted live from the kill events (`BaseAchievementsComponent`, server Worlds only),
+  and a contract milestone reached mid-match claims its rewards into the profile then (`TimeLimitedAchievementsComponent`).
+  A level-up (`ComputeLevel`), an IAP tracking ack, a daily-shop refresh and the TS's saves call `SaveProfile` themselves and
+  are not the periodic autosave.
+- What saves it anyway: `OnMatchOverAsync` saves every connected player's whole profile and then disables its saves
+  (`SaveProfile`, then `DisableSave`), after the result is applied; a player who leaves or loses the connection is saved by
+  `CloseConnection`/`CloseConnectionAsync` → `SaveAndReleaseProfile`. A save writes the whole profile, not a delta.
+- So what only the periodic autosave writes is the in-progress match state (that match's live achievement and contract
+  progress and a milestone reward claimed mid-match), and it matters only when neither save runs: the process killed in the
+  middle of a match (the game closed, the phone ending it in the background; `DoPauseServer` does not save the GS). Then
+  the match result is lost in both cases; with the autosave left out, that match's progress since the handshake is lost
+  too. That is the condition the plan set for default false, so the default is false.
+
+**The change.** New default patch `gsautosave` (Game.dll, Android and PC: one fingerprint for `ResetAutoSaveTimer`, one per
+build for `OnUpdateOnline`, whose bodies differ only in the source path given to `FireAndForgetTask`). Once the game's
+condition holds, `OnUpdateOnline` asks `Game.McvsProfileAutoSave.Allow(this)` first; on false it calls the game's own
+`ResetAutoSaveTimer()` and returns, so the hook is asked once per due autosave (at most once per 5 minutes per profile),
+not every frame. `Allow` forwards to `McvsOffline.GameDataHooks.ProfileAutoSave` and answers true (the game's autosave)
+when McvsOffline.Server.dll is missing or throws (the `hooksMissing` latch). The hook answers false only for a profile
+whose World's `Server.ServerType` is GS while `embedded.profile.gsMatchAutoSave` is false; the TS World's autosave, every
+other save and everything when the setting is true are the game's. The GS World only hosts a match (lobby, battle,
+results), and after the match end its saves are disabled anyway, so "the GS World" is "during a match".
+
+- New key `embedded.profile.gsMatchAutoSave` (default false, both platforms, Gameplay group, "Save the profile during a
+  match", applied at the next start); the embedded host writes it into settings.json and logs `settings
+  embedded.profile.gsMatchAutoSave false (...)` at every start. Without the patch (an older APK or kit) it changes nothing.
+- Log: `[game] profile: the GS World's periodic autosave is due: left out (embedded.profile.gsMatchAutoSave false; ...;
+  N left out this match)` or `... the TS World's periodic autosave is due: the game's save (...)`, at most 20 per process;
+  the `[status]` data-hooks part ends with `periodic autosaves due: GS 2, TS 1 (GS left out 2, 1 this match;
+  gsMatchAutoSave false)` (or `none yet (gsMatchAutoSave false)`), next to part 1's `profile saves by World`.
+- The part-1 counter of saves per World kind (total and this match) covers the P0 item; part 2 adds only the autosave one.
+
+**Evidence (real assemblies, net8).** `RealGsAutoSavePatchTests`: the fingerprints of both builds; the exact patched IL on
+both builds (six instructions after the condition's last `brfalse.s`, the rest as shipped, `ResetAutoSaveTimer` and
+`OnConstantUpdate` unchanged); `OnUpdateOnline` itself run on a `PlayerProfileComponent` whose World is made of the game's
+own objects (a `SynchronizationComponent` with an enabled `ServerComponent` of type GS or TS): the shipped code takes the
+autosave path, the patched code with the real `GameDataHooks` leaves the GS one out and restarts the timer (`Now + 5
+min`), does not ask again until it is due, takes the game's path for the TS World and for the GS World with the setting
+true (the whole path runs and restarts the timer), and does nothing for a profile that is not due, has AutoSave off or
+lives in a client World; without the server DLL the game autosaves and the latch is set; a server without the hook and a
+patched Game.dll are refused; ILVerify accepts the patched method and the helper (the whole assembly keeps its 237 shipped
+findings, none new). `ProfileAutoSaveHookTests` (look-alike types): only GS with the setting false is left out, unknown
+objects answer true, the per-match count, the line limit. `AndroidOutputUnchangedTests` pins build 33's Game.dll (every
+other file is build 32's); the patch lists, help texts, note counts and PC plan tests are updated.
+
+**Tests (part 2).** Tests 1666 (1650 passed), Embed 1434 (1431 passed), PcKit 63 (all passed), PcSpike 62 (61 passed); the
+solution, the embedded DLL against the APK's assemblies and the PC server DLL built; ILVerify ran (`dotnet-ilverify` 8.0.0
+installed outside the repository, `MCVS_ILVERIFY`). The 20 failures are the same environmental ones as in part 1. No APK
+or PC kit was built.
+
+**Defaults after part 2:** part 1's, plus `embedded.profile.gsMatchAutoSave` false and `gsautosave` in the default patch
+set of the APK and of the PC install.
+
+**Not checked:** on a phone or on Windows (the game was not run). Whether leaving out the mid-match save removes a hitch
+that a player can see is not confirmed: the log will say how many GS autosaves a match had (`periodic autosaves due`) and
+the `json normalize` lines will say what is left. The data pack was not available, so whether a template changes
+`AutoSaveIntervalMinutes` for the profile was not checked (the code's default is 5).
+
+**Checklist (phone, part 2):** after the APK update, `settings embedded.profile.gsMatchAutoSave false (...)` in
+bootstrap.log; play a match longer than 5 minutes: one `profile: the GS World's periodic autosave is due: left out` line
+per 5 minutes of it, no `profile: save in the GS World` line in the middle of the match (one at its end), the status
+line's `periodic autosaves due: GS n (GS left out n, ...)`; after the match the profile has the match's result, XP and
+contract progress; with the switch on (restart): the GS saves are back in the middle of a long match. Close the game in
+the middle of a match once with the switch off: the next start has the profile of before that match (expected).
 
 ## Build 32 (November 2026): the template reader without its quadratic name scan (the 27.7 s agent-select freeze), the same for the saves' writer and the loads' merge, a profile lock left by an earlier start answered as released, managed dumps at the first hitches
 

@@ -120,7 +120,7 @@ runs.
 
 Recommended extra patches (all optional, `--patch`; the default set is `nativeonline`, `waits`, `geo`,
 `finder`, `store`, `signatures`, `inbox`, `debloat`, `adminpage`, `adminlink`, `graphics`, `targetsdk`, `game`, since build 30
-`crmtables` and `jsonnorm`, and since build 32 `templates`; `lan`, `forum` and `botmove` only on request; `--art` is a separate option):
+`crmtables` and `jsonnorm`, since build 32 `templates` and since build 33 `gsautosave`; `lan`, `forum` and `botmove` only on request; `--art` is a separate option):
 - `crmtables` (default, build 30, Android and PC, one fingerprint for both, `patcher/Patches/CrmTablesPatch.cs`): every CRM
   refresh hands `Gameloft.Engine.Database.Changer` a new `CRMDatabaseChanger`, so the setter's reference test never held and a
   database with CRM cells re-read and re-parsed its whole file each time (MCVS_Meta.xlsx, 1.6 MB of JSON, ~34 MB of garbage per
@@ -166,6 +166,18 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   possible when the tree is not a tree) take the game's code. A converter that returns a node already in a tree turns the
   writer's set off for the process (`TNode.mcvsShared`; none of the game's does). Tree-identical and `ToString("j")`
   byte-identical on the real DLLs of both builds (`RealTemplatesWriterTests`).
+- `gsautosave` (default, build 33, Android and PC, `patcher/Patches/GsAutoSavePatch.cs`; issue #21): the match server's World
+  (GS) gets `AutoSave = true` at its handshake, so `PlayerProfileComponent.OnUpdateOnline` saved every player's whole profile
+  every `AutoSaveIntervalMinutes` (5) during a match, a few hundred ms of normalization and writing on the game thread with an
+  unlock-all profile. The match end (`GameplayComponent.OnMatchOverAsync`) and a player leaving (`SaveAndReleaseProfile`)
+  save the whole profile anyway, after the result is applied; what only the periodic save writes is the running match's
+  live achievement and contract progress, lost only when the process dies mid-match. Once the game's condition holds,
+  `Game.McvsProfileAutoSave.Allow(this)` asks `GameDataHooks.ProfileAutoSave`; on false the game's `ResetAutoSaveTimer()`
+  restarts the 5 minutes and the method returns. False only for a GS World with `embedded.profile.gsMatchAutoSave` false
+  (the default); the TS World's autosave and every other save are the game's, and a missing server DLL is the game's code
+  (`hooksMissing` latch). One fingerprint per build for `OnUpdateOnline` (the bodies differ only in a source path string),
+  one for `ResetAutoSaveTimer`. Log: `[game] profile: the GS World's periodic autosave is due: left out (...)`; status
+  `periodic autosaves due: GS n, TS m (GS left out n, k this match; gsMatchAutoSave false)`.
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
   `World.OnLoadedScene` raises no `WorkItemAdded`, and the `NativeTaskAdded` accessors install and remove the native

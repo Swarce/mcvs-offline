@@ -157,6 +157,13 @@ which is in the default set since build 27 (without it they wait at spawn). The 
 `[status]` line, say which limit the game got and whether VSYNC was on. Needs the `fpslimit` patch (also in the default set
 since build 27; `[boot] patches: … fpslimit yes`).
 
+**Saves during a match (build 33).** The match server inside the game saves every player's profile every 5 minutes
+during a match; with a large profile each save can stall the game for a moment. Since build 33 the `gsautosave` patch
+(in the default set) leaves those saves out while **Save the profile during a match** (Settings › Gameplay,
+`embedded.profile.gsMatchAutoSave`) is off, which is the default. The end of the match, and leaving it, still save the
+whole profile; only a game closed in the middle of a match loses that match's progress. Turn it on (and restart) for the
+game's own saves. Not tried on Windows yet.
+
 **Firewall.** Windows may ask about network access for the game: the game's own physics debug listeners
 (`0.0.0.0:25001` and up) and the match's UDP socket. Allow or decline, both work for single-player.
 
