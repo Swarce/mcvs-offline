@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
 same text and tree; their gain on a phone is not measured yet), answers a profile lock left by a start that was killed as
 released (the 7.4 s ownership loop at boot; to be confirmed on a device), names the World and callers of every profile
 save in the log, and takes managed thread dumps at the first hitches of a start; see "Build 32". Build 31 removes the main cost of the stutter every 5 s during agent selection (each bot the match adds made the game parse `MCVS_Meta.xlsx` three times; a file read before is now restored from memory; to be confirmed on a device, see "Build 31" for the per-bot work that is left) and says in the log when the watchdog is off by the settings; see "Build 31". Build 30 removes two hitches of ours (the game no longer reloads `MCVS_Meta.xlsx` at every match, and a profile save normalizes its JSON once instead of four times), adds a hitch probe for the rest, and ships the in-match bot names off; see "Build 30". Build 29 is **the 1.0 release** (players already use it; the owner approved every open device check of builds 22-29, the Cosmetic crate included): build 29 replaces the generic gamer tags with about 2,000 hand-written names; see "Build 29". Build 28 gives the leaderboard rivals gamer-tag names and their own emblems, and the in-match bots thousands of names; see "Build 28". The owner confirmed build 27's bot fix on Steam. Build 27 fixes the Steam bots (a resting bot could not start on frames shorter than 1/60 s) and adds a Steam frame rate setting up to unlimited; see "Build 27". Build 26 starts normally when another program holds the server's port (it moves to a free one and everything follows); see "Build 26". Build 25 brings the project's own launcher icon (the owner's art), a dark red launch screen and a new background for the game's data installer (kept outside the repository); see "Build 25". Build 24 keeps ABOUT centred on the return from a tab (the owner's build-23 log: the tile just tapped was still in its pressed animation and our width check refused it); see "Build 24". Build 23 fixes what the owner saw on the phone in build 22 (the PERFORMANCE title drawn over its icon, ABOUT right of centre, a small stutter on the gear tap) and adds timings to the `settings menu:` log lines; Steam is unchanged apart from log text; not yet tested on a phone or on Windows; see "Build 23". The Steam bots' report (they idle at spawn and sometimes stop moving) is open: its investigation was stopped before any result, see "Build 23". Build 22: on the owner's phone build 21 still flashed
@@ -399,8 +399,30 @@ kit was built.
 
 **Tests (final, after the review fixes):** Tests 1667 (1651 passed), Embed 1449 (1446 passed), PcKit 63 (all passed),
 PcSpike 62 (61 passed). The 20 failures are environmental and fail the same way on the base commit `ceaa68c`: 13 need the Android
-data pack, 2 real-client end-to-end tests stop on a Newtonsoft "JSON integer too large" error, 5 read Steam files this
-copy lacks.
+data pack, 2 real-client end-to-end tests stop on a Newtonsoft "JSON integer too large" error (without the data pack they
+fall back to the storage tests' synthetic dump, whose `Profile.Big` is deliberately larger than an Int64, and the real
+client's normalize cannot read it), 5 read Steam files this copy lacks (it holds only the root DLLs, the exe and
+`Data/MCVS.game`). These counts were taken without `ilverify` installed, so the ILVerify tests skipped; with it installed
+afterwards, Embed ran again (1449, 1446 passed, the same 3 Steam-copy failures, no ILVerify skip), and the ILVerify tests of
+Tests (`PcEmbeddedAssemblyTests`, 7/7) and PcSpike (`MarkerPatchTests`, 11/11) passed.
+
+**Checks (APK, PC kit, PC end to end):**
+
+- APK: `mcvs-offline-build33.apk`, sha256 `f26ae9d87e672e01df7f98653e80c0ddf158755250f78ffca1e60eec7d8850bc`, from the
+  original 1.17.32 APK (sha256 `99c4f70f…8028b`, Gameloft's signature verified) with the default patches (`gsautosave`
+  included; `Game.McvsProfileAutoSave` is in its `Game.dll`). Same key as builds 22-32 (certificate SHA-256
+  `fc0db84e…7357d16`), so it installs over build 32 and keeps the saves; zipalign and apksigner verify OK. A second
+  build gives the same bytes. Built **without** `--art-extra art/local` (that folder was not in this build's machine):
+  the launcher icon and launch screen are the project's own as before, but the data installer shows the game's stock
+  background instead of the Marketing Detail B one; rebuild with `--art-extra` to put it back (the build is reproducible).
+- PC kit: `McvsOffline.PcKit.exe` sha256 `9aad4151a7ef0e880ccadff5cddd7d60eb38d94a8a71607d17575b720a2524e9` (two
+  publishes, same bytes; embeds the PC server DLL `837d8ca9…8fc964`, server build 33), zipped as
+  `McvsOffline.PcKit-build33.zip` (sha256 `879915bc…d9f6fe`).
+- PC end to end on a temp copy of the Steam files (build 6372049): install (22 patches, `gsautosave` included), verify
+  (every written file, witness and the config read back), status `installed, current` (server build 33); ILVerify on the
+  five patched DLLs gives the same findings before and after (EngineBridge 0, Game 1, Gameloft.Engine 290, Gameloft.Util 3,
+  Gameloft.Templates 0, offsets and paths stripped); a second install writes the same bytes; uninstall restores every
+  Steam file and removes `McvsOffline\`.
 
 **Defaults:** `diagnostics.watchdog` true, `diagnostics.threadDump` true (STALL dumps only), `diagnostics.hitchDumps` 0,
 `diagnostics.mode` false, `logging.fileLevel` info (a stored `debug` becomes `info` once), `embedded.profile.gsMatchAutoSave`
@@ -424,7 +446,7 @@ counted (part 3); the `auto` run only if the owner agrees. Nothing in build 33 i
   leave out `crmtables`, `jsonnorm` and `templates`).
 - Whether the client's `PhysicsComponent` is rebuilt at each level load (data-driven; decides when `auto` starts gating),
   and whether the engine clamps or smooths the dt the `frames:` lines sample.
-- No APK or PC kit was built for build 33; nothing is confirmed on a phone or on Windows.
+- Nothing is confirmed on a phone or on Windows (the game was not started on Windows; activation is not checked).
 
 ## Build 32 (November 2026): the template reader without its quadratic name scan (the 27.7 s agent-select freeze), the same for the saves' writer and the loads' merge, a profile lock left by an earlier start answered as released, managed dumps at the first hitches
 
