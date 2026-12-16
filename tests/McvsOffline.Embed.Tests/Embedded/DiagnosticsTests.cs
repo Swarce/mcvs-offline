@@ -188,7 +188,8 @@ namespace McvsOffline.Embed.Tests.Embedded
         /// whose only inner exception is a NullReferenceException with only the frames StreamReader.ReadBufferAsync &lt;-
         /// ReadLineAsyncInternal. That exact shape (async plumbing frames allowed) is filtered; a game or project frame, an inner
         /// exception, another exception type (ObjectDisposedException included), another innermost frame, another IOException and
-        /// a mix of kinds are reported as before. A filtered fault leaves an INFO line for bootstrap.log and a status count.
+        /// a listener fault mixed with another fault are reported as before; a mix of the two listener kinds is filtered (build 34
+        /// review: each is benign on its own). A filtered fault leaves an INFO line for bootstrap.log and a status count.
         /// </summary>
         [Fact]
         public void TheDisposedReaderFaultOfAListenerIsALineAndEveryLookAlikeAReport()
@@ -218,11 +219,13 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.False(CrashReporter.IsAbortedListenerRead(new AggregateException(WithFrames(new NullReferenceException(), ReadLine, ReadBuffer))));
             Assert.False(CrashReporter.IsAbortedListenerRead(new AggregateException(new NullReferenceException())));
             Assert.False(CrashReporter.IsAbortedListenerRead(DisposedReaderFault().InnerExceptions[0]));   // not the task's aggregate
-            // An IOException of another kind with the same frames, and a mix of the two listener kinds or with another fault.
+            // An IOException of another kind with the same frames, and a listener fault with another fault.
             var reset = WithFrames(new IOException("x", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset)), ReadBuffer, ReadLine);
             Assert.False(CrashReporter.IsAbortedListenerRead(new AggregateException(reset)));
-            Assert.False(CrashReporter.IsAbortedListenerRead(new AggregateException(DisposedReaderFault().InnerExceptions[0], ListenerFault().InnerExceptions[0])));
             Assert.False(CrashReporter.IsAbortedListenerRead(new AggregateException(DisposedReaderFault().InnerExceptions[0], new TimeoutException("t"))));
+            Assert.False(CrashReporter.IsAbortedListenerRead(new AggregateException(DisposedReaderFault().InnerExceptions[0], ListenerFault().InnerExceptions[0], reset)));
+            // Build 34 review: the two listener kinds together are filtered (each is benign on its own).
+            Assert.True(CrashReporter.IsAbortedListenerRead(new AggregateException(DisposedReaderFault().InnerExceptions[0], ListenerFault().InnerExceptions[0])));
 
             string dir = TestEnvironment.NewTempDir("crash-disposed-reader");
             CrashReporter.Install();
@@ -243,21 +246,30 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(new[]
                 {
                     "unobserved task fault: a listener's abandoned read whose StreamReader was disposed under it (NullReferenceException in " +
-                    "StreamReader.ReadBufferAsync; the game's chat/alert listener: ReadLineAsync().WithCancellation in a using), not reported (1 this start)",
+                    "StreamReader.ReadBufferAsync; probably the game's chat/alert listener: ReadLineAsync().WithCancellation in a using), not reported (1 this start)",
                     "unobserved task fault: a listener's read of a closed HTTP stream (IOException 'Operation aborted' in StreamReader.ReadLineAsync; " +
                     "the game's chat/alert listener after StopListening), not reported (2 this start)",
                 }, info);
-                Assert.Equal(", listener reads filtered: 2 (unobserved task faults of the game's chat/alert listeners, not reported)", CrashReporter.DescribeListenerAborts());
+                Assert.Equal(", listener reads filtered: 2 (unobserved task faults of listener reads, probably the game's chat/alert listeners, not reported)",
+                             CrashReporter.DescribeListenerAborts());
+
+                // Both kinds in one fault: one line that names both, no report.
+                CrashReporter.Unobserved(new AggregateException(DisposedReaderFault().InnerExceptions[0], ListenerFault().InnerExceptions[0]));
+                Assert.Equal(3, CrashReporter.ListenerAborts);
+                Assert.Empty(Directory.GetFiles(dir, "exception-*.txt"));
+                Assert.StartsWith("unobserved task fault: listener reads of both kinds: a listener's read of a closed HTTP stream (", info[2]);
+                Assert.EndsWith("; and a listener's abandoned read whose StreamReader was disposed under it (NullReferenceException in StreamReader.ReadBufferAsync; " +
+                                "probably the game's chat/alert listener: ReadLineAsync().WithCancellation in a using), not reported (3 this start)", info[2]);
 
                 // Only the first lines; the count goes on.
                 for (int i = 0; i < CrashReporter.ListenerAbortLines + 3; i++) CrashReporter.Unobserved(DisposedReaderFault());
                 Assert.Equal(CrashReporter.ListenerAbortLines, info.Count);
-                Assert.Equal(CrashReporter.ListenerAbortLines + 5, CrashReporter.ListenerAborts);
+                Assert.Equal(CrashReporter.ListenerAbortLines + 6, CrashReporter.ListenerAborts);
 
                 // A look-alike is reported.
                 CrashReporter.Unobserved(new AggregateException(WithFrames(new ObjectDisposedException("System.IO.StreamReader"), ReadBuffer, ReadLine)));
                 Assert.Single(Directory.GetFiles(dir, "exception-*.txt"));
-                Assert.Equal(CrashReporter.ListenerAbortLines + 5, CrashReporter.ListenerAborts);
+                Assert.Equal(CrashReporter.ListenerAbortLines + 6, CrashReporter.ListenerAborts);
             }
             finally
             {

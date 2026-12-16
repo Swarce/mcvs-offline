@@ -109,10 +109,19 @@ namespace McvsOffline
         public const string FastSaveKey = "embedded.profile.fastSave";
 
         /// <summary>
-        /// Build 34 (patch 'fastsave'): <see cref="ProfileModified"/> answers "modified" for texts of other lengths only when the
-        /// longer one has at least this many characters (the gameProfile; the small sections keep the game's compare).
+        /// Build 34 (patch 'fastsave'): <see cref="ProfileModified"/> answers "modified" for texts of other lengths only for the
+        /// gameProfile (<see cref="GameProfileSectionType"/>) and only when the longer one has at least this many characters. Build 34
+        /// review: the other sections (the standard, snapshot and matchers sections of <c>SaveSections</c>; some of them 16 K to 64 K
+        /// characters on the owner's unlock-all profile) keep the game's compare whatever their length.
         /// </summary>
         public const int FastSaveMinChars = NormalizeCacheMinChars;
+
+        /// <summary>
+        /// Build 34 review: the name of the game's gameProfile section type (Game.dll <c>Game.GameProfileSection</c>, whose
+        /// <c>ProfileString</c> is the writer's stored text): the only section <see cref="ProfileModified"/> answers "modified" for by
+        /// the lengths, and the only one its status counters count. A type derived from it counts too.
+        /// </summary>
+        public const string GameProfileSectionType = "GameProfileSection";
 
         /// <summary>Build 34: request parameters of at most this many characters (names and values) keep the game's log text.</summary>
         public const int LogParametersMaxChars = 4096;
@@ -686,24 +695,27 @@ namespace McvsOffline
         /// <item>0 for the same text (ordinal; the same object or the same characters): <c>NormalizeJsonString</c> is a pure function
         /// of its string (a parse, a sort of every object's properties by name, a compact write), so the game's two results are equal
         /// and its answer is false. Both null is the same text too (the game: null != null, false).</item>
-        /// <item>1 when both are non-empty, their lengths differ and the longer has at least <see cref="FastSaveMinChars"/>
-        /// characters. Normalized texts that are equal can come from raw texts of other lengths only through formatting (whitespace,
+        /// <item>1 when the section is the gameProfile (<see cref="GameProfileSectionType"/>), both texts are non-empty, their lengths
+        /// differ and the longer has at least <see cref="FastSaveMinChars"/> characters. Normalized texts that are equal can come from raw texts of other lengths only through formatting (whitespace,
         /// escapes, number or date spellings) the game's writers (<c>TObject.ToString("j")</c>, <c>ToCompactString</c>) do not
         /// produce for the same data; if it happens, the answer adds a save of the same data, it never leaves one out. The one
         /// other difference: a text the game's Newtonsoft cannot read makes the game's compare throw (the save's caller swallows
         /// it: no save); here the save goes ahead with it.</item>
         /// <item>2 otherwise: equal lengths with other characters (a number changed to another of the same length), a null or empty
-        /// text, small texts (the standard, snapshot and matchers sections), the switch off, any failure here.</item>
+        /// text, small texts, every other section of other text whatever its length (the standard, snapshot and matchers sections),
+        /// the switch off, any failure here.</item>
         /// </list>
         /// Large texts (at least <see cref="NormalizeLogMinChars"/>) get a "json normalize:" line (at most <see cref="FastSaveLineLimit"/>
-        /// per process) that says what was decided; every answer counts in the status line. Never throws (2 on any failure).
+        /// per process) that says what was decided; the gameProfile's answers for texts of <see cref="FastSaveMinChars"/> or more count
+        /// in the status line. Never throws (2 on any failure).
         /// </summary>
         public static int ProfileModified(object section, string saved, string current)
         {
             try
             {
                 int savedLength = saved == null ? -1 : saved.Length, currentLength = current == null ? -1 : current.Length;
-                bool large = Math.Max(savedLength, currentLength) >= FastSaveMinChars;
+                bool profile = IsGameProfileSection(section);
+                bool large = profile && Math.Max(savedLength, currentLength) >= FastSaveMinChars;
                 int answer;
                 string why;
                 if (!fastSave)
@@ -729,7 +741,9 @@ namespace McvsOffline
                     answer = 2;
                     why = savedLength == currentLength && savedLength > 0
                         ? "the same length, other text: the game's compare (both texts normalized; fastsave answers only for the same text or other lengths)"
-                        : "the game's compare (fastsave answers only for the same text or other lengths of a large text)";
+                        : profile
+                            ? "the game's compare (fastsave answers only for the same text or other lengths of a large text)"
+                            : "the game's compare (fastsave answers other lengths only for the gameProfile)";
                     if (large) Interlocked.Increment(ref fastCompared);
                 }
                 if (Math.Max(savedLength, currentLength) >= NormalizeLogMinChars && Interlocked.Increment(ref fastLines) <= FastSaveLineLimit)
@@ -744,6 +758,17 @@ namespace McvsOffline
             {
                 return 2;
             }
+        }
+
+        /// <summary>True for the game's gameProfile section (<see cref="GameProfileSectionType"/>, or a type derived from it).</summary>
+        private static bool IsGameProfileSection(object section)
+        {
+            if (section == null) return false;
+            for (Type t = section.GetType(); t != null && t != typeof(object); t = t.BaseType)
+            {
+                if (string.Equals(t.Name, GameProfileSectionType, StringComparison.Ordinal)) return true;
+            }
+            return false;
         }
 
         private static string Chars(int length)
@@ -769,14 +794,22 @@ namespace McvsOffline
                 if (!fastSave) return null;
                 var dictionary = parameters as IDictionary;
                 if (dictionary == null) return null;
+                // Build 34 review: every request comes here twice (SendRequest, PrepareToSend); most are short, so the lengths are
+                // summed first and the names listed only for the long ones (the values' text is read again then: a property read).
                 long total = 0;
-                var names = new List<string>();
-                var lengths = new List<int>();
                 foreach (DictionaryEntry entry in dictionary)
                 {
                     string key = entry.Key as string;
-                    string value = entry.Value == null ? null : entry.Value as string ?? Get(entry.Value, "StringValue") as string;
-                    int length = value == null ? 0 : value.Length;
+                    total += (key == null ? 0 : key.Length) + ValueLength(entry.Value);
+                }
+                if (total <= LogParametersMaxChars) return null;
+                var names = new List<string>();
+                var lengths = new List<int>();
+                total = 0;
+                foreach (DictionaryEntry entry in dictionary)
+                {
+                    string key = entry.Key as string;
+                    int length = ValueLength(entry.Value);
                     total += (key == null ? 0 : key.Length) + length;
                     names.Add(key ?? "(null)");
                     lengths.Add(length);
@@ -809,8 +842,16 @@ namespace McvsOffline
             }
         }
 
+        /// <summary>The length of a request value's text (a string, or <c>RequestValue.StringValue</c>); 0 for null.</summary>
+        private static int ValueLength(object value)
+        {
+            if (value == null) return 0;
+            string text = value as string ?? Get(value, "StringValue") as string;
+            return text == null ? 0 : text.Length;
+        }
+
         /// <summary>
-        /// "; fastsave: IsModified of large texts: 2 the same text, 5 other lengths (no normalize), 1 the game's compare; request log
+        /// "; fastsave: IsModified of large gameProfile texts: 2 the same text, 5 other lengths (no normalize), 1 the game's compare; request log
         /// lines: 6 summarized (3745926 chars not URL-encoded)", or "; fastsave: off (embedded.profile.fastSave false): ...".
         /// </summary>
         private static string DescribeFastSave()
@@ -819,10 +860,10 @@ namespace McvsOffline
             int compared = Interlocked.CompareExchange(ref fastCompared, 0, 0), off = Interlocked.CompareExchange(ref fastOff, 0, 0);
             int summarized = Interlocked.CompareExchange(ref paramsSummarized, 0, 0);
             string text = "; fastsave: " + (fastSave ? "" : "off (" + FastSaveKey + " false): ");
-            if (same + lengths + compared + off == 0) text += "no IsModified of a large text yet (or no 'fastsave' patch)";
+            if (same + lengths + compared + off == 0) text += "no IsModified of a large gameProfile text yet (or no 'fastsave' patch)";
             else
             {
-                text += "IsModified of large texts: " + same.ToString(CultureInfo.InvariantCulture) + " the same text, " +
+                text += "IsModified of large gameProfile texts: " + same.ToString(CultureInfo.InvariantCulture) + " the same text, " +
                         lengths.ToString(CultureInfo.InvariantCulture) + " other lengths (no normalize), " +
                         compared.ToString(CultureInfo.InvariantCulture) + " the game's compare" +
                         (off > 0 ? ", " + off.ToString(CultureInfo.InvariantCulture) + " with the switch off" : "");
@@ -1194,17 +1235,24 @@ namespace McvsOffline
                 string world = WorldOf(profile);
                 bool skip = world == "GS" && !gsMatchAutoSave;
                 int period = CurrentPeriod();
+                // Build 34 review: only an autosave due during a match counts for that match (its closing line, "N this match",
+                // "N in match K"); one due after it (period 2k) counts in the totals only. The period counted is the highest seen
+                // (a stale or failed read counts where the clock already is).
+                bool inMatch;
+                int counted;
                 int skippedThisMatch;
                 string closing;
                 lock (gate)
                 {
                     closing = NextPeriodLocked(period);
+                    counted = savesPeriod;
+                    inMatch = IsMatchPeriod(counted);
                     Count(autoSavesDue, world);
-                    Count(matchAutoSavesDue, world);
+                    if (inMatch) Count(matchAutoSavesDue, world);
                     if (skip)
                     {
                         autoSavesSkipped++;
-                        matchAutoSavesSkipped++;
+                        if (inMatch) matchAutoSavesSkipped++;
                     }
                     skippedThisMatch = matchAutoSavesSkipped;
                 }
@@ -1213,8 +1261,10 @@ namespace McvsOffline
                 {
                     Info(skip
                         ? "profile: the GS World's periodic autosave is due: left out (" + GsMatchAutoSaveKey + " false; the match end and a player " +
-                          "leaving save the whole profile; asked again in AutoSaveIntervalMinutes; " + skippedThisMatch.ToString(CultureInfo.InvariantCulture) +
-                          " left out this match)"
+                          "leaving save the whole profile; asked again in AutoSaveIntervalMinutes; " +
+                          (inMatch ? skippedThisMatch.ToString(CultureInfo.InvariantCulture) + " left out this match)"
+                                   : (counted > 0 ? "after match " + MatchOfPeriod(counted).ToString(CultureInfo.InvariantCulture) : "not during a match") +
+                                     ": not counted for a match)")
                         : "profile: the " + world + " World's periodic autosave is due: the game's save (" +
                           (world == "GS" ? GsMatchAutoSaveKey + " true" : "only the GS World's can be left out") + ")");
                 }
@@ -1227,8 +1277,8 @@ namespace McvsOffline
         }
 
         /// <summary>
-        /// "; periodic autosaves due: GS 2, TS 1 (GS left out 2, 1 this match)" ("1 in match 3" once the player left it) or "none
-        /// yet" when none was due yet.
+        /// "; periodic autosaves due: GS 2, TS 1 (GS left out 2, 1 this match)" ("1 in match 3" once the player left it: those left
+        /// out during match 3, build 34 review) or "none yet" when none was due yet.
         /// </summary>
         private static string DescribeAutoSaves()
         {

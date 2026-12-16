@@ -418,7 +418,7 @@ namespace McvsOffline.Embed.Tests.Patcher
                 // 3 the game's compare (same length, key order, unreadable same length) and 2 null/empty saved.
                 string status = (string)hooks.GetMethod("Describe").Invoke(null, null);
                 output.WriteLine(status);
-                Assert.Contains("; fastsave: IsModified of large texts: 3 the same text, 3 other lengths (no normalize), 5 the game's compare; request log lines: 0 summarized", status);
+                Assert.Contains("; fastsave: IsModified of large gameProfile texts: 3 the same text, 3 other lengths (no normalize), 5 the game's compare; request log lines: 0 summarized", status);
 
                 // embedded.profile.fastSave false: the game's compare for every pair, exactly as shipped.
                 hooks.GetMethod("ConfigureFastSave").Invoke(null, new object[] { false });
@@ -452,6 +452,39 @@ namespace McvsOffline.Embed.Tests.Patcher
                 // A change to the JSON object: modified.
                 profile.GetType().GetProperty("Item", new[] { typeof(string) }).SetValue(profile, json.GetMethod("Load").Invoke(null, new object[] { "13" }), new object[] { "Level" });
                 Assert.True((bool)isModified.GetValue(section));
+            }
+        }
+
+        /// <summary>
+        /// Build 34 review: a SaveSections section of 16 K characters or more (on the owner's unlock-all profile some were 16 K to
+        /// 64 K) keeps the game's compare too: only the gameProfile is answered by the lengths. The same data in a saved text of
+        /// another length is "not modified", as shipped, and the status counters do not count it.
+        /// </summary>
+        [Fact]
+        public void ALargeJsonSectionKeepsTheGamesCompare()
+        {
+            string refs = Refs();
+            if (refs == null) return;
+            byte[] server = Server();
+            Dictionary<string, byte[]> patched = RealGamePatchTests.PatchReal(refs, server, null, new FastSavePatch());
+            using (var game = new GameContext(refs, patched, server))
+            {
+                Type hooks = Hooks(game);
+                hooks.GetMethod("ConfigureFastSave").Invoke(null, new object[] { true });
+                Type matchers = game.Get("Game").GetType("Game.MatchersSection", true);
+                Type json = game.Get("Gameloft.Util").GetType("Gameloft.Util.Json", true);
+                string pad = new string('m', 30000);
+                object section = RuntimeHelpers.GetUninitializedObject(matchers);
+                object profile = json.GetMethod("LoadObject").Invoke(null, new object[] { "{\"IsInClan\":0,\"Level\":12,\"Pad\":\"" + pad + "\"}" });
+                SetField(section, matchers, "<JsonProfile>k__BackingField", profile);
+                string saved = "{ \"Pad\":\"" + pad + "\", \"Level\":12, \"IsInClan\":0 }";
+                Assert.True(saved.Length >= (int)hooks.GetField("FastSaveMinChars").GetValue(null));
+                SetField(section, matchers, "<SavedProfileString>k__BackingField", saved);
+                PropertyInfo isModified = matchers.GetProperty("IsModified");
+                Assert.False((bool)isModified.GetValue(section));
+                profile.GetType().GetProperty("Item", new[] { typeof(string) }).SetValue(profile, json.GetMethod("Load").Invoke(null, new object[] { "13" }), new object[] { "Level" });
+                Assert.True((bool)isModified.GetValue(section));
+                Assert.Contains("; fastsave: no IsModified of a large gameProfile text yet", (string)hooks.GetMethod("Describe").Invoke(null, null));
             }
         }
 

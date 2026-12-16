@@ -170,6 +170,69 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(new[] { "7 (permission denied)" }, reader.Unreadable);
         }
 
+        /// <summary>
+        /// Build 34 review: a cluster whose CPUs are all offline when the reader opens (its policy's files answer "busy") is kept and
+        /// read again each time ("-" until it answers; its highest frequency at its first answer), not left out for the whole start.
+        /// A denied or missing file is still left out, and with nothing readable nothing is kept.
+        /// </summary>
+        [Fact]
+        public void AClusterOfflineAtTheStartIsReadAgainEachTime()
+        {
+            FakeSysfs fs = Phone();
+            string dir = Root + "/cpufreq/policy7/";
+            fs.Busy[dir + "scaling_cur_freq"] = true;
+            fs.Busy[dir + "cpuinfo_max_freq"] = true;
+            var reader = new CpuFreqReader(fs, Root);
+            Assert.Null(reader.Open());
+            Assert.Equal(new[] { "0-3", "4-6", "7" }, reader.Clusters.Select(c => c.Label).ToArray());
+            Assert.True(reader.Clusters[2].NotReadAtOpen);
+            Assert.Equal(new[] { "7 (IOException)" }, reader.Waiting);
+            Assert.Empty(reader.Unreadable);
+            Assert.Equal(new[] { 1785, 2400, -1 }, reader.ReadMhz());
+            Assert.Equal(new[] { 1785, 2496, -1 }, reader.MaxMhz());
+            Assert.False(reader.TakeMaxChanged());
+
+            // Its CPU comes back: its frequency, and its highest once.
+            fs.Busy.Clear();
+            Assert.Equal(new[] { 1785, 2400, 2995 }, reader.ReadMhz());
+            Assert.True(reader.TakeMaxChanged());
+            Assert.False(reader.TakeMaxChanged());
+            Assert.Equal(new[] { 1785, 2496, 3000 }, reader.MaxMhz());
+            int reads = fs.Reads;
+            reader.ReadMhz();
+            Assert.Equal(reads + 3, fs.Reads);   // the highest is not read again
+
+            // The monitor: the one-time line says so, and the closing parts get the highest once it is known.
+            fs = Phone();
+            fs.Busy[dir + "scaling_cur_freq"] = true;
+            fs.Busy[dir + "cpuinfo_max_freq"] = true;
+            var notes = new List<string>();
+            var monitor = new DeviceMonitor(new FakeThermal { Statuses = { 0 } }, new CpuFreqReader(fs, Root)) { Note = notes.Add };
+            monitor.BindReaderThread();
+            Assert.True(monitor.Sample(1000, false));
+            Assert.Contains("CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most 1785/2496/- MHz) from cpufreq/policy*/scaling_cur_freq; not answering now, " +
+                            "read again each time (its CPUs offline?): cpu 7 (IOException); read every 5 s", notes[0]);
+            Assert.StartsWith("device: thermal none; cpu MHz 1785/2400/- of 1785/2496/- (read ", monitor.Describe());
+            fs.Busy.Clear();
+            Assert.True(monitor.Sample(7000, false));
+            Assert.StartsWith("device: thermal none; cpu MHz 1785/2400/2995 of 1785/2496/3000 (read ", monitor.Describe());
+
+            // Denied stays out; nothing readable keeps nothing.
+            fs = Phone();
+            fs.Denied.Add(dir + "scaling_cur_freq");
+            fs.Denied.Add(Root + "/cpu7/cpufreq/scaling_cur_freq");
+            reader = new CpuFreqReader(fs, Root);
+            Assert.Null(reader.Open());
+            Assert.Equal(2, reader.Clusters.Count);
+            Assert.Empty(reader.Waiting);
+            fs = Phone();
+            foreach (string p in new[] { "policy0", "policy4", "policy7" }) fs.Busy[Root + "/cpufreq/" + p + "/scaling_cur_freq"] = true;
+            reader = new CpuFreqReader(fs, Root);
+            Assert.Equal(Root + "/cpufreq/policy0/scaling_cur_freq: IOException", reader.Open());
+            Assert.Empty(reader.Clusters);
+            Assert.Empty(reader.Waiting);
+        }
+
         [Fact]
         public void AnUnreadableSysfsIsSaidOnceWithTheFirstFile()
         {
@@ -392,6 +455,8 @@ namespace McvsOffline.Embed.Tests.Embedded
             public readonly ConcurrentDictionary<string, string> Files = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
             public readonly Dictionary<string, string[]> Dirs = new Dictionary<string, string[]>(StringComparer.Ordinal);
             public readonly HashSet<string> Denied = new HashSet<string>(StringComparer.Ordinal);
+            /// <summary>Files that exist but do not answer now (an offline cluster's policy: EBUSY, an IOException on Mono).</summary>
+            public readonly ConcurrentDictionary<string, bool> Busy = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
             public readonly List<string> DeniedPrefixes = new List<string>();
             public readonly ConcurrentQueue<string> Threads = new ConcurrentQueue<string>();
             public bool NoListing;
@@ -407,6 +472,11 @@ namespace McvsOffline.Embed.Tests.Embedded
                 if (Denied.Contains(path) || DeniedPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal)))
                 {
                     error = "permission denied";
+                    return null;
+                }
+                if (Busy.ContainsKey(path))
+                {
+                    error = "IOException";
                     return null;
                 }
                 string text;

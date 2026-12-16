@@ -716,10 +716,13 @@ namespace McvsOffline.Embedded.Diagnostics
                 int tid = NativeThreads.CurrentTid();
                 if (gameTid == 0)
                 {
-                    gameTid = tid;
-                    gameThreadName = Thread.CurrentThread.Name;
-                    gameThreadNameShared = string.IsNullOrEmpty(gameThreadName) ? null : gameThreadName;
+                    // Build 34 review: the names first and the tid last (volatile writes): the watchdog thread names the game thread
+                    // once it sees the tid, and a name written after that would overwrite its native name with the empty managed one.
+                    string managed = Thread.CurrentThread.Name;
+                    gameThreadName = managed;
+                    if (!string.IsNullOrEmpty(managed)) gameThreadNameShared = managed;
                     gameManagedThreadId = Thread.CurrentThread.ManagedThreadId;
+                    gameTid = tid;
                 }
                 else if (tid != 0 && tid != gameTid && otherBeatTid == 0)
                 {
@@ -768,14 +771,10 @@ namespace McvsOffline.Embedded.Diagnostics
             catch (Exception)
             {
             }
-            DeviceMonitor device = Device;
-            if (device != null)
-            {
-                // Build 34: the device as the hitch or stall finds it (read again when the cached reading is over a second old).
-                int now = Environment.TickCount;
-                device.Sample(now, true);
-                sb.Append("  ").Append(device.Line(now)).Append('\n');
-            }
+            // Build 34: the device as the hitch or stall finds it (read again when the cached reading is over a second old). Build 34
+            // review: read after the game thread's state, the busiest threads and the Java stacks (a slow Binder call or sysfs read
+            // must not delay them), and put in its place under the server line.
+            int deviceAt = sb.Length;
             int tid = gameTid;
             string comm = null;
             IThreadSnapshot source = Snapshotter();
@@ -808,6 +807,19 @@ namespace McvsOffline.Embedded.Diagnostics
                 catch (Exception ex)
                 {
                     sb.Append("  Java stacks unavailable: ").Append(ex.GetType().Name).Append('\n');
+                }
+            }
+            DeviceMonitor device = Device;
+            if (device != null)
+            {
+                try
+                {
+                    int now = Environment.TickCount;
+                    device.Sample(now, true);
+                    sb.Insert(deviceAt, "  " + device.Line(now) + "\n");
+                }
+                catch (Exception)
+                {
                 }
             }
             return sb.ToString();

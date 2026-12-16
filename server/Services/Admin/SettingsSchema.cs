@@ -788,9 +788,10 @@ namespace McvsOffline.Server.Services.Admin
                      + "contract and achievement progress so far; its result is applied only at its end anyway). On: the game's own saves every 5 minutes. Needs a build with the "
                      + "'gsautosave' patch (build 33 or later)."),
                 Bool("gameplay", FastSaveKey, "Faster profile saves", true, Restart,
-                     "On (the default): a save of your profile skips work whose result is already known: the comparison of the whole "
-                     + "profile with the last saved one when the two texts are the same or differ in length, and the encoding of the "
-                     + "whole profile only for the game's own log lines. Nothing the game would save is left out. Off: the game's own code, for a "
+                     "On (the default): a save of your profile skips work whose result is known or safely assumed: the comparison of the "
+                     + "whole profile with the last saved one when the two texts are the same (unchanged) or differ in length (treated as "
+                     + "a change), and the encoding of the whole profile only for the game's own log lines. A save the game would make is "
+                     + "never left out. Off: the game's own code, for a "
                      + "comparison or if a save ever misbehaves. Needs a build with the 'fastsave' patch (build 34 or later)."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,

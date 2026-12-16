@@ -15,11 +15,11 @@ namespace McvsOffline.Patcher.Patches
     /// save computed one, the new text's). The patched getter reads both texts once and asks
     /// <c>McvsFastSave.IsModified(this, saved, current)</c> first: 0 is "not modified", 1 "modified", anything else the game's
     /// normalized compare on the same two strings. <c>McvsOffline.GameDataHooks.ProfileModified</c> answers 0 for the same text
-    /// (ordinal: <c>NormalizeJsonString</c> is a pure function of its string, so the game's answer is false too), 1 when the
-    /// lengths differ and the longer text has at least 16,384 characters (the gameProfile: normalized texts that are equal can
-    /// differ in length only by formatting the game's own writer does not produce, and then the answer adds one save of the same
-    /// data, it never leaves one out), and 2 otherwise (small texts, equal lengths, a null or empty text, settings
-    /// <c>embedded.profile.fastSave</c> false).
+    /// (ordinal: <c>NormalizeJsonString</c> is a pure function of its string, so the game's answer is false too), 1 for the
+    /// gameProfile (a <c>GameProfileSection</c>) when the lengths differ and the longer text has at least 16,384 characters
+    /// (normalized texts that are equal can differ in length only by formatting the game's own writer does not produce, and then
+    /// the answer adds one save of the same data, it never leaves one out), and 2 otherwise (every other section whatever its
+    /// length, small texts, equal lengths, a null or empty text, settings <c>embedded.profile.fastSave</c> false).
     /// <code>
     /// public bool get_IsModified()
     /// {
@@ -171,7 +171,7 @@ namespace McvsOffline.Patcher.Patches
                 site.Operand = logParameters;
             }
 
-            context.Notes.Add(isModified.FullName + ": the same text or texts of other lengths (16384 chars or more) are answered by " + HooksType + "." +
+            context.Notes.Add(isModified.FullName + ": the same text, or the gameProfile's texts of other lengths (16384 chars or more), are answered by " + HooksType + "." +
                               ModifiedHook + " without normalizing (settings embedded.profile.fastSave)");
             context.Notes.Add(send.DeclaringType.DeclaringType.Name + ".SendRequest and " + prepare.DeclaringType.DeclaringType.Name +
                               ".PrepareToSend (POST, DELETE): the log lines' parameters text comes from " + HelperNamespace + "." + HelperType +

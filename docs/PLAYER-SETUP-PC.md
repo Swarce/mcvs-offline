@@ -167,7 +167,8 @@ game's own saves. Not tried on Windows yet.
 **Faster profile saves (build 34).** Every profile save first compared the whole old and new profile in a sorted form, and
 the game turned the whole profile into a web-safe text three times per save, twice only for its own log. Since build 34 the
 `fastsave` patch (in the default set) skips the comparison when the old and the new text are the same or of different
-lengths, and gives the game's log lines a short summary of a big request instead; what the game saves is unchanged.
+lengths (treated as a change), and gives the game's log lines a short summary of a big request instead; a save the game
+would make is never left out.
 **Faster profile saves** (Settings › Gameplay, `embedded.profile.fastSave`, on by default) turns both back to the game's own
 code (restart). The patch edits `Gameloft.OnlinePlatform.dll`, so from build 34 the install redirects six game DLLs instead
 of five: an install of an older kit shows `DAMAGED: McvsOffline/bin/Gameloft.OnlinePlatform.dll is not in install.json: run

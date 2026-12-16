@@ -92,14 +92,19 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("(GS left out 3, 1 this match; gsMatchAutoSave false)", GameDataHooks.Describe());
                 period = 8;
                 Assert.Contains("(GS left out 3, 1 in match 4; gsMatchAutoSave false)", GameDataHooks.Describe());
+                // Build 34 review: one due after match 4 counts in the totals only, not for match 4.
+                Assert.False(GameDataHooks.ProfileAutoSave(Of("GS")));
+                Assert.Contains("(GS left out 4, 1 in match 4; gsMatchAutoSave false)", GameDataHooks.Describe());
+                Assert.Equal("profile: the GS World's periodic autosave is due: left out (embedded.profile.gsMatchAutoSave false; the match end and a player " +
+                             "leaving save the whole profile; asked again in AutoSaveIntervalMinutes; after match 4: not counted for a match)", lines.Last());
                 period = 9;
-                Assert.Contains("(GS left out 3, 0 this match; gsMatchAutoSave false)", GameDataHooks.Describe());
+                Assert.Contains("(GS left out 4, 0 this match; gsMatchAutoSave false)", GameDataHooks.Describe());
 
                 GameDataHooks.ConfigureProfileSaves(true);
                 Assert.True(GameDataHooks.ProfileAutoSave(Of("GS")));
                 Assert.Contains(lines, l => l == "profile: the GS World's periodic autosave is due: the game's save (embedded.profile.gsMatchAutoSave true)");
-                Assert.Contains("GS 4", GameDataHooks.Describe());
-                Assert.Contains("(GS left out 3, 0 this match; gsMatchAutoSave true)", GameDataHooks.Describe());
+                Assert.Contains("GS 5", GameDataHooks.Describe());
+                Assert.Contains("(GS left out 4, 0 this match; gsMatchAutoSave true)", GameDataHooks.Describe());
             }
             finally
             {
@@ -167,7 +172,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                              "GS 2 (GS left out 2; gsMatchAutoSave false)", lines.Single(l => l.StartsWith("profile: match 1 ", StringComparison.Ordinal)));
                 GameDataHooks.MatchPeriodChanged(1, 2);                           // the same change again: no second line
                 Assert.True(GameDataHooks.ProfileAutoSave(Of("ts")));
+                Assert.False(GameDataHooks.ProfileAutoSave(Of("gs")));            // after match 1: not counted for it (build 34 review)
                 Assert.Single(lines, l => l.StartsWith("profile: match 1 ", StringComparison.Ordinal));
+                Assert.Contains("(GS left out 3, 2 in match 1; gsMatchAutoSave false)", GameDataHooks.Describe());
 
                 // Match 2 ends without the change being passed: the next autosave writes its line, once.
                 period = 3;

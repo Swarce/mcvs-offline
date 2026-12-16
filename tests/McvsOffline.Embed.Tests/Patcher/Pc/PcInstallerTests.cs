@@ -587,6 +587,73 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             }
         }
 
+        /// <summary>
+        /// Build 34 review: a build-33 install (five patched DLLs: no Gameloft.OnlinePlatform.dll in McvsOffline\bin, install.json or
+        /// the config) under the build-34 installer. Status says DAMAGED and to run install again; install over it gives the same tree
+        /// as a fresh build-34 install and status current; uninstall then gives back the game folder; and uninstall straight from the
+        /// build-33 layout gives it back too. The layout is made from a real install by taking the sixth DLL out of it.
+        /// </summary>
+        [Fact]
+        public void ABuild33InstallIsInstalledOverAndUninstalled()
+        {
+            using (PcGameCopy copy = PcGameCopy.Create(output))
+            {
+                if (copy == null) return;
+                SortedDictionary<string, string> before = copy.Tree();
+                Assert.Equal(0, copy.Install().ExitCode);
+                SortedDictionary<string, string> fresh = copy.Tree();
+
+                MakeBuild33Layout(copy);
+                PcStatusReport old = copy.Status();
+                foreach (string line in PcReportText.Status(old)) output.WriteLine(line);
+                Assert.Equal(PcInstallState.Damaged, old.State);
+                Assert.Contains(old.Problems, pr => pr.Contains("Gameloft.OnlinePlatform.dll") && pr.Contains("not in install.json"));
+                Assert.NotEqual(0, PcInstaller.Verify(copy.Game, TestEnvironment.Net452Refs, () => false).ExitCode);
+
+                PcInstallReport again = copy.Install();
+                Assert.True(again.ExitCode == 0, again.Error);
+                Assert.Equal(fresh, copy.Tree());
+                PcStatusReport status = copy.Status();
+                Assert.Equal(PcInstallState.Current, status.State);
+                Assert.Empty(status.Problems);
+                Assert.Equal(0, PcInstaller.Verify(copy.Game, TestEnvironment.Net452Refs, () => false).ExitCode);
+                PcInstallReport removed = copy.Uninstall();
+                Assert.True(removed.ExitCode == 0, removed.Error);
+                Assert.Equal(before, copy.Tree());
+
+                // Uninstall with the build-34 installer straight from the build-33 layout.
+                Assert.Equal(0, copy.Install().ExitCode);
+                MakeBuild33Layout(copy);
+                removed = copy.Uninstall();
+                Assert.True(removed.ExitCode == 0, removed.Error);
+                Assert.Equal(before, copy.Tree());
+                Assert.Equal(PcInstallState.NotInstalled, copy.Status().State);
+            }
+        }
+
+        /// <summary>A build-33 install from a build-34 one: the sixth DLL out of bin, install.json and the config (whose hash install.json keeps).</summary>
+        private static void MakeBuild33Layout(PcGameCopy copy)
+        {
+            const string sixth = "Gameloft.OnlinePlatform.dll";
+            string binPath = GameFolder.BinRelative(sixth);
+            File.Delete(copy.Path_(binPath));
+            string manifestPath = copy.Path_(GameFolder.DataDirName + "/" + InstallManifest.FileName);
+            InstallManifest m = InstallManifest.Parse(File.ReadAllText(manifestPath));
+            Assert.Equal(1, m.Originals.RemoveAll(o => o.File == sixth));
+            Assert.Equal(1, m.Written.RemoveAll(w => w.Path == binPath));
+            Assert.Equal(1, m.Patches.RemoveAll(id => id == "fastsave"));
+            m.ServerBuild = "33";
+            var codeBases = new List<PcCodeBase>();
+            foreach (InstallWritten w in m.Written.Where(w => w.Path.StartsWith(PcExeConfig.BinHrefFolder, StringComparison.Ordinal)))
+                codeBases.Add(new PcCodeBase(Path.GetFileNameWithoutExtension(w.Path), w.Version, w.Path));
+            Assert.Equal(6, codeBases.Count);   // five game DLLs and the server
+            byte[] config = PcExeConfig.Encode(PcExeConfig.Build(codeBases));
+            File.WriteAllBytes(copy.Path_(PcExeConfig.FileName), config);
+            m.FindWritten(PcExeConfig.FileName).Sha256 = GameFolder.Sha256(config);
+            File.WriteAllBytes(manifestPath, m.ToBytes());
+            Assert.DoesNotContain(sixth, File.ReadAllText(copy.Path_(PcExeConfig.FileName)));
+        }
+
         [Fact]
         public void AnInstallThatWasNeverStartedLeavesNoFolder()
         {

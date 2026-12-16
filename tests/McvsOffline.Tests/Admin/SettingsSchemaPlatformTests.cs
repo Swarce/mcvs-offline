@@ -140,8 +140,10 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(true, key.Default);
             Assert.Equal(SettingsSchema.Restart, key.Apply);
             Assert.True(key.Editable);
-            Assert.Contains("the same or differ in length", key.Help);
-            Assert.Contains("Nothing the game would save is left out", key.Help);
+            // Build 34 review: no stronger claim than the code makes (a length change is treated as a change; never a save less).
+            Assert.Contains("the same (unchanged) or differ in length (treated as a change)", key.Help);
+            Assert.Contains("known or safely assumed", key.Help);
+            Assert.Contains("A save the game would make is never left out", key.Help);
             Assert.Contains("'fastsave' patch", key.Help);
             List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
             Assert.Equal(order.IndexOf(SettingsSchema.GsMatchAutoSaveKey) + 1, order.IndexOf(SettingsSchema.FastSaveKey));

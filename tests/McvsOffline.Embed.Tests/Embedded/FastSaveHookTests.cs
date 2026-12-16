@@ -15,7 +15,25 @@ namespace McvsOffline.Embed.Tests.Embedded
     [Collection("GameHooks")]
     public class FastSaveHookTests
     {
-        public sealed class GameProfileSection
+        public class GameProfileSection
+        {
+        }
+
+        public sealed class DerivedProfile : GameProfileSection
+        {
+        }
+
+        /// <summary>A section derived from the gameProfile's type (counts as the gameProfile).</summary>
+        public class GameProfileSectionBase
+        {
+        }
+
+        public sealed class DerivedSection : GameProfileSectionBase
+        {
+        }
+
+        /// <summary>One of <c>SaveSections</c>' sections (Game.MatchersSection): never answered by the lengths.</summary>
+        public sealed class MatchersSection
         {
         }
 
@@ -37,6 +55,27 @@ namespace McvsOffline.Embed.Tests.Embedded
 
         public sealed class RequestParameters : Dictionary<string, RequestValue>
         {
+        }
+
+        /// <summary>A request value that counts the reads of its text.</summary>
+        public sealed class CountingValue
+        {
+            private readonly string value;
+            public int Reads;
+
+            public CountingValue(string value)
+            {
+                this.value = value;
+            }
+
+            public string StringValue
+            {
+                get
+                {
+                    Interlocked.Increment(ref Reads);
+                    return value;
+                }
+            }
         }
 
         private static List<string> Fresh()
@@ -118,8 +157,47 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains(lines, l => l.StartsWith("json normalize: ProfileSection.IsModified of a GameProfileSection, 0 chars saved and 70000 chars now: the game's compare",
                                                          StringComparison.Ordinal));
                 Assert.Equal(8, lines.Count);   // 2 same, 2 lengths, 1 same length, null/big, big/null, empty/big; the small and the mid-size ones get no line
-                Assert.Contains("; fastsave: IsModified of large texts: 2 the same text, 4 other lengths (no normalize), 4 the game's compare; request log lines: 0 summarized (0 chars not URL-encoded)",
+                Assert.Contains("; fastsave: IsModified of large gameProfile texts: 2 the same text, 4 other lengths (no normalize), 4 the game's compare; request log lines: 0 summarized (0 chars not URL-encoded)",
                                 GameDataHooks.Describe());
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+            }
+        }
+
+        /// <summary>
+        /// Build 34 review: only the gameProfile is answered "modified" by the lengths. The other sections of a save (the standard,
+        /// snapshot and matchers sections of <c>SaveSections</c>; on the owner's unlock-all profile some were 16 K to 64 K characters)
+        /// keep the game's compare whatever their length, and the status counters count the gameProfile only. The same text is
+        /// "not modified" for every section (exact).
+        /// </summary>
+        [Fact]
+        public void OnlyTheGameProfileIsAnsweredByTheLengths()
+        {
+            List<string> lines = Fresh();
+            try
+            {
+                int min = GameDataHooks.FastSaveMinChars;
+                string mid = Text(min + 1000), big = Text(70000);
+                var matchers = new MatchersSection();
+                Assert.Equal(2, GameDataHooks.ProfileModified(matchers, mid, Text(min + 1001)));
+                Assert.Equal(2, GameDataHooks.ProfileModified(matchers, big, Text(70001)));
+                Assert.Equal(2, GameDataHooks.ProfileModified(null, big, Text(70001)));
+                Assert.Equal(0, GameDataHooks.ProfileModified(matchers, mid, new string(mid.ToCharArray())));
+                Assert.Equal(0, GameDataHooks.ProfileModified(matchers, big, big));
+                Assert.Contains("; fastsave: no IsModified of a large gameProfile text yet (or no 'fastsave' patch)", GameDataHooks.Describe());
+                // Texts of 64 K or more still get their line, with the section's type and why.
+                Assert.Contains(lines, l => l.StartsWith("json normalize: ProfileSection.IsModified of a MatchersSection, 70000 chars saved and 70001 chars now: " +
+                                                         "the game's compare (fastsave answers other lengths only for the gameProfile); thread ", StringComparison.Ordinal));
+                Assert.Contains(lines, l => l.StartsWith("json normalize: ProfileSection.IsModified of a null section, 70000 chars saved and 70001 chars now: the game's compare", StringComparison.Ordinal));
+                Assert.Equal(3, lines.Count);   // the two mid-size calls get no line
+
+                // A type derived from the gameProfile's counts as the gameProfile (the name is looked up the base types).
+                Assert.Equal("GameProfileSection", GameDataHooks.GameProfileSectionType);
+                Assert.Equal(2, GameDataHooks.ProfileModified(new DerivedSection(), mid, Text(min + 1001)));   // its base is not named so
+                Assert.Equal(1, GameDataHooks.ProfileModified(new DerivedProfile(), mid, Text(min + 1001)));
+                Assert.Contains("; fastsave: IsModified of large gameProfile texts: 0 the same text, 1 other lengths (no normalize), 0 the game's compare", GameDataHooks.Describe());
             }
             finally
             {
@@ -141,7 +219,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Null(GameDataHooks.RequestLogParameters(new RequestParameters { ["data"] = new RequestValue(big) }));
                 Assert.Equal(2, lines.Count);
                 Assert.All(lines, l => Assert.Contains(": the game's compare (embedded.profile.fastSave false); thread ", l));
-                Assert.Contains("; fastsave: off (embedded.profile.fastSave false): IsModified of large texts: 0 the same text, 0 other lengths (no normalize), " +
+                Assert.Contains("; fastsave: off (embedded.profile.fastSave false): IsModified of large gameProfile texts: 0 the same text, 0 other lengths (no normalize), " +
                                 "0 the game's compare, 2 with the switch off; request log lines: 0 summarized (0 chars not URL-encoded)", GameDataHooks.Describe());
             }
             finally
@@ -156,7 +234,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Fresh();
             try
             {
-                Assert.Contains("; fastsave: no IsModified of a large text yet (or no 'fastsave' patch); request log lines: 0 summarized (0 chars not URL-encoded)",
+                Assert.Contains("; fastsave: no IsModified of a large gameProfile text yet (or no 'fastsave' patch); request log lines: 0 summarized (0 chars not URL-encoded)",
                                 GameDataHooks.Describe());
             }
             finally
@@ -174,7 +252,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string big = Text(70000);
                 for (int i = 0; i < GameDataHooks.FastSaveLineLimit + 5; i++) GameDataHooks.ProfileModified(new GameProfileSection(), big, big);
                 Assert.Equal(GameDataHooks.FastSaveLineLimit, lines.Count);
-                Assert.Contains("IsModified of large texts: " + (GameDataHooks.FastSaveLineLimit + 5) + " the same text", GameDataHooks.Describe());
+                Assert.Contains("IsModified of large gameProfile texts: " + (GameDataHooks.FastSaveLineLimit + 5) + " the same text", GameDataHooks.Describe());
                 // Only the first NormalizeCallerLines walk the stack.
                 Assert.Equal(GameDataHooks.NormalizeCallerLines, lines.Count(l => l.Contains("; for ")));
                 Assert.Equal(GameDataHooks.FastSaveLineLimit - GameDataHooks.NormalizeCallerLines, lines.Count(l => l.Contains("; callers not walked")));
@@ -235,6 +313,36 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 34 review: every request's log lines come here (twice: SendRequest, PrepareToSend). A short one is answered after one
+        /// pass over its values (their lengths summed, no list built, one read of each text); only a long one reads them again for
+        /// its summary.
+        /// </summary>
+        [Fact]
+        public void AShortRequestIsAnsweredAfterOnePassOverItsValues()
+        {
+            List<string> lines = Fresh();
+            try
+            {
+                var token = new CountingValue("t0k3n");
+                var name = new CountingValue("gameProfile");
+                var shortOne = new Dictionary<string, CountingValue> { ["access_token"] = token, ["selector"] = name };
+                Assert.Null(GameDataHooks.RequestLogParameters(shortOne));
+                Assert.Equal(1, token.Reads);
+                Assert.Equal(1, name.Reads);
+                var data = new CountingValue(Text(5000));
+                var longOne = new Dictionary<string, CountingValue> { ["data"] = data, ["access_token"] = token };
+                Assert.Equal("(not URL-encoded for this log line by MCVS Encore: 2 parameters, 5021 chars: data 5000 chars, access_token 5 chars)",
+                             GameDataHooks.RequestLogParameters(longOne));
+                Assert.Equal(2, data.Reads);
+                Assert.Single(lines);
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+            }
+        }
+
         [Fact]
         public void TheDecisionsAreCountedFromSeveralThreads()
         {
@@ -246,13 +354,13 @@ namespace McvsOffline.Embed.Tests.Embedded
                 {
                     for (int i = 0; i < 50; i++)
                     {
-                        GameDataHooks.ProfileModified(null, big, Text(70001));
+                        GameDataHooks.ProfileModified(new GameProfileSection(), big, Text(70001));
                         GameDataHooks.RequestLogParameters(new RequestParameters { ["data"] = new RequestValue(big) });
                     }
                 })).ToList();
                 threads.ForEach(t => t.Start());
                 threads.ForEach(t => t.Join());
-                Assert.Contains("IsModified of large texts: 0 the same text, 200 other lengths (no normalize), 0 the game's compare; request log lines: 200 summarized (" +
+                Assert.Contains("IsModified of large gameProfile texts: 0 the same text, 200 other lengths (no normalize), 0 the game's compare; request log lines: 200 summarized (" +
                                 (200L * 70004) + " chars not URL-encoded)", GameDataHooks.Describe());
             }
             finally

@@ -329,6 +329,57 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 34 review: a HITCH snapshot reads the game thread's state and the busiest threads before it reads the device (a slow
+        /// Binder call or sysfs read on a hot phone must not delay the one piece of evidence the snapshot exists for); the device
+        /// line keeps its place under the server line.
+        /// </summary>
+        [Fact]
+        public void AHitchReadsTheGameThreadBeforeTheDevice()
+        {
+            var notices = new ConcurrentQueue<string>();
+            var events = new ConcurrentQueue<string>();
+            var game = new HitchGame13();
+            HitchGame13.Instance = game;
+            var thermal = new OrderedThermal { Events = events };
+            DeviceStateTests.FakeSysfs fs = DeviceStateTests.Phone();
+            var device = new DeviceMonitor(thermal, new CpuFreqReader(fs, CpuFreqReader.Root));
+            var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                HitchMs = 400,
+                Device = device,
+                Threads = new OrderedThreads { Events = events },
+            };
+            Assert.True(watchdog.Bind(typeof(HitchGame13)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] device: ", StringComparison.Ordinal)), 10000));
+                Assert.True(SpinWait.SpinUntil(() => watchdog.FrameSamples >= 3, 10000));
+                Thread.Sleep(1300);
+                while (events.TryDequeue(out _))
+                {
+                }
+                game.Block(1200);
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)), 10000),
+                            string.Join("\n", notices));
+                string hitch = notices.Single(n => n.StartsWith("[watchdog] HITCH: ", StringComparison.Ordinal));
+                Assert.Contains("\n  server: server state\n  device: thermal light; cpu MHz ", hitch);
+                Assert.Contains("\n  game thread ", hitch);
+                string[] order = events.ToArray();
+                int describe = Array.IndexOf(order, "describe"), busiest = Array.IndexOf(order, "busiest"), status = Array.IndexOf(order, "thermal");
+                Assert.True(describe >= 0 && busiest > describe && status > busiest, string.Join(", ", order));
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                HitchGame13.Instance = null;
+            }
+        }
+
         [Fact]
         public void WithoutHitchMsTheSameBlockLeavesNoLine()
         {
@@ -839,6 +890,64 @@ namespace McvsOffline.Embed.Tests.Embedded
         private sealed class HitchGame12 : GameLoop
         {
             public static HitchGame12 Instance { get; set; }
+        }
+
+        private sealed class HitchGame13 : GameLoop
+        {
+            public static HitchGame13 Instance { get; set; }
+        }
+
+        /// <summary>A thermal source that says when it is read, in one queue with <see cref="OrderedThreads"/>.</summary>
+        private sealed class OrderedThermal : IThermalSource
+        {
+            public ConcurrentQueue<string> Events;
+
+            public string Name { get { return "FakePowerManager (API 34)"; } }
+
+            public bool HasHeadroom { get { return false; } }
+
+            public string Open()
+            {
+                return null;
+            }
+
+            public int Status()
+            {
+                Events.Enqueue("thermal");
+                return 1;
+            }
+
+            public float Headroom(int forecastSeconds)
+            {
+                return DeviceSample.NoValue;
+            }
+        }
+
+        /// <summary>A snapshot that says when the game thread and the busiest threads are read.</summary>
+        private sealed class OrderedThreads : IThreadSnapshot
+        {
+            public ConcurrentQueue<string> Events;
+
+            public string Name(int tid)
+            {
+                return "Thread-31";
+            }
+
+            public string Describe(int tid)
+            {
+                Events.Enqueue("describe");
+                return "'Thread-31' state R";
+            }
+
+            public string BusiestTitle { get { return "busiest"; } }
+
+            public string Source { get { return "fake"; } }
+
+            public System.Collections.Generic.List<string> Busiest(int gameTid, int max)
+            {
+                Events.Enqueue("busiest");
+                return new System.Collections.Generic.List<string>();
+            }
         }
 
         /// <summary>A snapshot whose native names are given (Android: /proc/self/task/&lt;tid&gt;/comm; Windows: none).</summary>

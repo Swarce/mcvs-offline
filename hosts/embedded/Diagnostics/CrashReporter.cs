@@ -172,7 +172,7 @@ namespace McvsOffline.Embedded.Diagnostics
         public static string DescribeListenerAborts()
         {
             int n = listenerAborts;
-            return n == 0 ? "" : ", listener reads filtered: " + n.ToString(CultureInfo.InvariantCulture) + " (unobserved task faults of the game's chat/alert listeners, not reported)";
+            return n == 0 ? "" : ", listener reads filtered: " + n.ToString(CultureInfo.InvariantCulture) + " (unobserved task faults of listener reads, probably the game's chat/alert listeners, not reported)";
         }
 
         /// <summary>At most this many INFO lines for aborted listener reads per process (then only the counter).</summary>
@@ -215,13 +215,15 @@ namespace McvsOffline.Embedded.Diagnostics
                                                "StreamReader.ReadLineAsync; the game's chat/alert listener after StopListening)";
 
         private const string DisposedReadKind = "a listener's abandoned read whose StreamReader was disposed under it (NullReferenceException in " +
-                                                "StreamReader.ReadBufferAsync; the game's chat/alert listener: ReadLineAsync().WithCancellation in a using)";
+                                                "StreamReader.ReadBufferAsync; probably the game's chat/alert listener: ReadLineAsync().WithCancellation in a using)";
+
+        private const string BothKinds = "listener reads of both kinds: " + AbortedReadKind + "; and " + DisposedReadKind;
 
         /// <summary>
         /// True for an AggregateException whose every inner exception (flattened) is one of the two listener faults: an IOException
         /// caused by a SocketException "Operation aborted" and thrown under <c>StreamReader.ReadLineAsync</c> or a chunked HTTP read
-        /// stream (a listener whose connection was closed under it), or (build 34) <see cref="IsDisposedListenerRead"/>. Anything
-        /// else, or a mix of kinds, is false.
+        /// stream (a listener whose connection was closed under it), or (build 34) <see cref="IsDisposedListenerRead"/>. A mix of
+        /// the two kinds is true too (build 34 review: each is benign on its own). Anything else among them makes it false.
         /// </summary>
         internal static bool IsAbortedListenerRead(Exception exception)
         {
@@ -241,8 +243,8 @@ namespace McvsOffline.Embedded.Diagnostics
                 foreach (Exception ex in inner)
                 {
                     string one = IsAbortedSocketRead(ex) ? AbortedReadKind : IsDisposedListenerRead(ex) ? DisposedReadKind : null;
-                    if (one == null || (kind != null && !ReferenceEquals(kind, one))) return null;
-                    kind = one;
+                    if (one == null) return null;
+                    kind = kind == null || ReferenceEquals(kind, one) ? one : BothKinds;
                 }
                 return kind;
             }

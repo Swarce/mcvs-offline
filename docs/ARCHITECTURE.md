@@ -188,19 +188,23 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
 - `fastsave` (default, build 34, Android and PC, `patcher/Patches/FastSavePatch.cs`; issue #21; the first patch of
   `Gameloft.OnlinePlatform.dll`): two kinds of work every profile save did whose result was known or never used. (1)
   `ProfileSection.IsModified` is `Json.NormalizeJsonString(SavedProfileString) != Json.NormalizeJsonString(ProfileString)`; with
-  `jsonnorm` a save still computed one normalization, the new text's (260-384 ms on the owner's S22 in build 33). The patched
+  `jsonnorm` a save still computed one or two normalizations (260-384 ms each on the owner's S22 in build 33; two at the
+  handshake and season saves, whose saved text was not, or no longer, in the cache). The patched
   getter reads the two texts once and asks `McvsFastSave.IsModified(this, saved, current)` → `GameDataHooks.ProfileModified`:
   0 (not modified) for the same text (ordinal; `NormalizeJsonString` is a pure function of its string, so the game's answer is
-  false too), 1 (modified) when both are non-empty, their lengths differ and the longer has at least 16,384 characters, else
-  2: the game's compare on the same two strings (equal lengths with other characters, small sections, a null or empty text,
+  false too), 1 (modified) for the gameProfile only (a `GameProfileSection`, or a type derived from it) when both are
+  non-empty, their lengths differ and the longer has at least 16,384 characters, else 2: the game's compare on the same two
+  strings (equal lengths with other characters, every other section whatever its length, small texts, a null or empty text,
   `embedded.profile.fastSave` false, a missing server DLL: `hooksMissing` latch). Normalized texts that are equal can differ in
   length only by formatting (whitespace, escapes, number or date spellings) the game's writers (`TObject.ToString("j")`,
-  `ToCompactString`) do not produce for the same data; if it ever happens the answer adds a save of the same data and never
-  leaves one out. A text the game's Newtonsoft cannot read makes the game's compare throw (`DoSaveProfile` swallows it: no
+  `ToCompactString`) do not produce for the same data; if it ever happens the answer adds a save of the same data (followed,
+  as every gameProfile save, by `DoSaveProfile`'s standard, snapshot and matchers requests and `SaveSections`' merge) and
+  never leaves one out. A text the game's Newtonsoft cannot read makes the game's compare throw (`DoSaveProfile` swallows it: no
   save); with the fast path a length change saves it (the game reads the gameProfile back with its `TemplateReader`, not
   Newtonsoft). Callers: `PlayerProfileComponent.DoSaveProfile` (every save of every World: TS, GS, the autosaves),
   `ProfileSection.SaveImplementation` (the second evaluation), `BinaryProfileSection.SaveImplementation` and the `SaveSections`
-  filter (the small standard, snapshot and matchers sections: the game's compare). (2) The game URL-encodes the parameters
+  filter (the standard, snapshot and matchers sections: the game's compare whatever their length; build 34 review: some are 16 K
+  to 64 K characters on the owner's unlock-all profile). (2) The game URL-encodes the parameters
   of a POST three times: once for the body (`Parameters.Content`) and twice only for log lines (`Federation.SendRequest`'s "Send
   http request: ... with parameters {3}" and `FedRequestMessage.PrepareToSend`'s "Send POST request ... with parameters {2}",
   plus its DELETE twin), and `Gameloft.Log.Info` takes a string, so the encode, the formatting and the copy to logcat and
@@ -212,14 +216,18 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   (`SendRequest failed ... with parameters`) keep the game's `ToString()`, so the request is the same byte for byte. One
   fingerprint for `get_IsModified` on both builds, one per build for the two state machines (`<SendRequest>d__70`,
   `<PrepareToSend>d__12`; source path strings and the error paths differ). The patched DLL loses its AOT image like every
-  modified assembly; that image was already rejected (it references the modified Gameloft.Util), so the JIT cost is the
-  same as in build 33, and the APK no longer carries it (about 1.1 MB per ABI before compression). On PC `Gameloft.OnlinePlatform.dll` becomes the sixth redirected
+  modified assembly. That image is expected to have been rejected already in build 33 (it references the modified
+  Gameloft.Util; the patcher's note says Mono will reject it), so the JIT cost is expected to be close to build 33's; this is
+  an inference, not seen on a device: Mono marks a stale image out of date lazily, when a method first needs the changed
+  reference, so methods that ran before that point used AOT code in build 33 and are JIT'd now (on the device checklist). The
+  APK no longer carries it (about 1.1 MB per ABI before compression). On PC `Gameloft.OnlinePlatform.dll` becomes the sixth redirected
   DLL (`McvsOffline\bin\`, a seventh codeBase; it was an unchanged witness of the build before). Log: `[game] json normalize:
   skipped: ProfileSection.IsModified of a GameProfileSection, 617825 chars saved and 624478 chars now: the lengths differ:
   modified, no normalize (fastsave); thread ...; for <callers>` (or `the same text: not modified, no normalize`, or `the same
-  length, other text: the game's compare`; at most 60, texts of 64 K characters or more), `[game] fastsave: a game log line got
+  length, other text: the game's compare`; at most 60, texts of 64 K characters or more; two per modified save: `DoSaveProfile`'s,
+  then `ProfileSection.SaveImplementation`'s), `[game] fastsave: a game log line got
   a summary of its request parameters instead of their URL encoding (...)` (the first 10); status `fastsave: IsModified of
-  large texts: a the same text, b other lengths (no normalize), c the game's compare; request log lines: n summarized (m chars
+  large gameProfile texts: a the same text, b other lengths (no normalize), c the game's compare; request log lines: n summarized (m chars
   not URL-encoded)`.
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
@@ -391,21 +399,27 @@ watchdog's `frames:`, the `physics:` steps, the profile saves and autosaves) fol
 lobbyconfigs requests (two per automatch). The clock subscribes `GameApplication.WorldAdded`/`WorldRemoved` by reflection at
 the first World's physics hook; a headless World whose `Server.ServerType` is `gs` (else any headless World after the first,
 the TS) begins a match, which ends at the first of: its server's last connection closed (`ServerComponent.ConnectionClosed`,
-`IsConnected` false: the player left it), the World removed (10 s after its last player left), the next GS World. One
+`IsConnected` false: the player left it; a dropped connection in the middle of a match ends it too, in the logs only: not
+checked whether the game then reconnects to the same World), the World removed (10 s after its last player left), the next GS World. One
 volatile int, the period (0 before the first match, 2k-1 during match k, 2k after it), is what the hot paths read; each
 period's closing lines are written when it ends, so the last match of a start has them too. The firing range has no GS World
 and is not a match; the hitch probe is still armed at the first GS lobbyconfigs request. The watchdog also reads the game
 thread's native name once (`/proc/self/task/<tid>/comm`; none on Windows) for the status and normalize lines, and
 `CrashReporter` filters a second listener fault (a NullReferenceException in `StreamReader.ReadBufferAsync` of a reader
-disposed under its abandoned read, only StreamReader and async frames) with an INFO line in bootstrap.log and a status count.
+disposed under its abandoned read, only StreamReader and async frames; probably the game's chat/alert listener, which the
+filter cannot tell from another abandoned StreamReader read) with an INFO line in bootstrap.log and a status count; an
+AggregateException of both listener kinds is filtered too (build 34 review).
 Device readings (build 34, Android only, `hosts/embedded/Diagnostics/DeviceState.cs`, `Android/AndroidThermal.cs`): the
 platform's `IDevicePlatform` (only `AndroidPlatform`) gives the watchdog a `DeviceMonitor`, bound to the watchdog's thread at
 its start; only that thread reads (any other caller reads nothing and is counted). It reads every 5 s, fresh at a HITCH or
 STALL snapshot and at each match period's end: `PowerManager.getCurrentThermalStatus()` (API 29) and `getThermalHeadroom(0)`
 (API 30, at most every 5 s) through raw JNI (`getSystemService("power")` once as a global reference; Java.Interop attaches the
 watchdog thread once, at its first JNI call), and the current frequency of each CPU cluster from
-`/sys/devices/system/cpu/cpufreq/policy*/` (else `cpu*/cpufreq/` grouped by `related_cpus`), tried once (SELinux may deny it).
-The `[status]` line shows the cached reading (`device: ...`), each HITCH snapshot a `device:` line, each `frames:` line the
+`/sys/devices/system/cpu/cpufreq/policy*/` (else `cpu*/cpufreq/` grouped by `related_cpus`), tried once (SELinux may deny it;
+build 34 review: a cluster whose files exist but do not answer at the start, as an offline cluster's policy, is kept and read
+again each time, "-" until it answers).
+The `[status]` line shows the cached reading (`device: ...`), each HITCH snapshot a `device:` line under its server line (read
+after the game thread's state, the busiest threads and the Java stacks, build 34 review), each `frames:` line the
 period's thermal status at its start and end, the highest, and the mean and lowest MHz; a source that is not available or
 fails is said once and not tried again. On PC the status line says `device: not measured on this platform`.
 

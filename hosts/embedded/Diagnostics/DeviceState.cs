@@ -120,6 +120,16 @@ namespace McvsOffline.Embedded.Diagnostics
         /// <summary>cpuinfo_max_freq in MHz (read once), or -1.</summary>
         public int MaxMhz = -1;
 
+        /// <summary>
+        /// Build 34 review: true for a cluster whose files exist but could not be read at <see cref="CpuFreqReader.Open"/> (an
+        /// offline cluster's cpufreq policy answers "busy" until one of its CPUs is back): read again each time ("-" until it
+        /// answers), its highest frequency at its first answer.
+        /// </summary>
+        public bool NotReadAtOpen;
+
+        /// <summary>The folders to read <see cref="MaxMhz"/> from once a <see cref="NotReadAtOpen"/> cluster answers.</summary>
+        internal string[] Dirs;
+
         /// <summary>"0-3", "7", "0,2".</summary>
         public string Label
         {
@@ -160,6 +170,22 @@ namespace McvsOffline.Embedded.Diagnostics
         public List<string> Unreadable { get; } = new List<string>();
 
         /// <summary>
+        /// Build 34 review: clusters kept although their current frequency was not readable at <see cref="Open"/> for another reason
+        /// than "permission denied" or "not found" ("7 (IOException)": its CPUs offline); read again each time.
+        /// </summary>
+        public List<string> Waiting { get; } = new List<string>();
+
+        private bool maxChanged;
+
+        /// <summary>True once after a <see cref="CpuCluster.NotReadAtOpen"/> cluster's highest frequency was read (<see cref="MaxMhz()"/> changed).</summary>
+        public bool TakeMaxChanged()
+        {
+            bool changed = maxChanged;
+            maxChanged = false;
+            return changed;
+        }
+
+        /// <summary>
         /// Finds the clusters once: null when at least one current frequency is readable, else why not
         /// ("/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq: permission denied"). Never throws.
         /// </summary>
@@ -167,6 +193,7 @@ namespace McvsOffline.Embedded.Diagnostics
         {
             clusters.Clear();
             Unreadable.Clear();
+            Waiting.Clear();
             string firstError = null;
             try
             {
@@ -203,7 +230,7 @@ namespace McvsOffline.Embedded.Diagnostics
                     foreach (int cpu in related) covered.Add(cpu);
                     AddCluster(related, new[] { dir, CpuDir(related[0]) }, ref firstError);
                 }
-                if (clusters.Count > 0)
+                if (ReadableClusters() > 0)
                 {
                     Source = "cpufreq/policy*";
                 }
@@ -211,7 +238,9 @@ namespace McvsOffline.Embedded.Diagnostics
                 {
                     // No policy readable: each CPU's own cpufreq folder, grouped by its related_cpus (alone when unreadable).
                     covered.Clear();
+                    clusters.Clear();
                     Unreadable.Clear();
+                    Waiting.Clear();
                     foreach (int cpu in possible)
                     {
                         if (covered.Contains(cpu)) continue;
@@ -221,7 +250,13 @@ namespace McvsOffline.Embedded.Diagnostics
                         foreach (int c in related) covered.Add(c);
                         AddCluster(related, new[] { CpuDir(related[0]), CpuDir(cpu) }, ref firstError);
                     }
-                    if (clusters.Count > 0) Source = "cpu*/cpufreq";
+                    if (ReadableClusters() > 0) Source = "cpu*/cpufreq";
+                }
+                if (ReadableClusters() == 0)
+                {
+                    // Nothing answered: no cluster is kept for later either.
+                    clusters.Clear();
+                    Waiting.Clear();
                 }
                 clusters.Sort((a, b) => a.Cpus[0].CompareTo(b.Cpus[0]));
                 return clusters.Count > 0 ? null : firstError ?? "no cpufreq files found";
@@ -231,6 +266,16 @@ namespace McvsOffline.Embedded.Diagnostics
                 clusters.Clear();
                 return ex.GetType().Name;
             }
+        }
+
+        private int ReadableClusters()
+        {
+            int n = 0;
+            foreach (CpuCluster c in clusters)
+            {
+                if (!c.NotReadAtOpen) n++;
+            }
+            return n;
         }
 
         private string CpuDir(int cpu)
@@ -243,6 +288,7 @@ namespace McvsOffline.Embedded.Diagnostics
         {
             string curPath = null;
             string error = null;
+            string busyPath = null, busyError = null;
             foreach (string dir in dirs)
             {
                 string path = dir + "/scaling_cur_freq";
@@ -254,9 +300,22 @@ namespace McvsOffline.Embedded.Diagnostics
                 }
                 if (error == null) error = e ?? "no number";
                 if (firstError == null) firstError = path + ": " + (e ?? "no number");
+                if (busyPath == null && e != null && e != "permission denied" && e != "not found")
+                {
+                    busyPath = path;
+                    busyError = e;
+                }
             }
             if (curPath == null)
             {
+                if (busyPath != null)
+                {
+                    // Build 34 review: the file is there but did not answer (an offline cluster's policy is "busy"): read it again each
+                    // time instead of leaving the cluster out for the whole start.
+                    Waiting.Add(Label(cpus) + " (" + busyError + ")");
+                    clusters.Add(new CpuCluster { Cpus = cpus, CurPath = busyPath, NotReadAtOpen = true, Dirs = dirs });
+                    return;
+                }
                 Unreadable.Add(Label(cpus) + " (" + (error ?? "?") + ")");
                 return;
             }
@@ -287,7 +346,22 @@ namespace McvsOffline.Embedded.Diagnostics
                 try
                 {
                     string e;
-                    mhz[i] = ParseMhz(files.Read(clusters[i].CurPath, out e));
+                    CpuCluster c = clusters[i];
+                    mhz[i] = ParseMhz(files.Read(c.CurPath, out e));
+                    if (mhz[i] > 0 && c.NotReadAtOpen && c.Dirs != null)
+                    {
+                        // Its first answer: its highest frequency, once.
+                        string[] dirs = c.Dirs;
+                        c.Dirs = null;
+                        foreach (string dir in dirs)
+                        {
+                            int max = ParseMhz(files.Read(dir + "/cpuinfo_max_freq", out e));
+                            if (max <= 0) continue;
+                            c.MaxMhz = max;
+                            maxChanged = true;
+                            break;
+                        }
+                    }
                 }
                 catch (Exception)
                 {
@@ -577,7 +651,8 @@ namespace McvsOffline.Embedded.Diagnostics
                     foreach (CpuCluster c in cpu.Clusters) labels.Add(c.Label);
                     cpuText = "CPU frequencies of " + cpu.Clusters.Count.ToString(CultureInfo.InvariantCulture) + (cpu.Clusters.Count == 1 ? " cluster" : " clusters") +
                               " (cpu " + string.Join(", ", labels.ToArray()) + "; at most " + CpuFreqReader.Join(max) + " MHz) from " + cpu.Source + "/scaling_cur_freq" +
-                              (cpu.Unreadable.Count > 0 ? "; not readable: cpu " + string.Join(", ", cpu.Unreadable.ToArray()) : "");
+                              (cpu.Unreadable.Count > 0 ? "; not readable: cpu " + string.Join(", ", cpu.Unreadable.ToArray()) : "") +
+                              (cpu.Waiting.Count > 0 ? "; not answering now, read again each time (its CPUs offline?): cpu " + string.Join(", ", cpu.Waiting.ToArray()) : "");
                 }
                 else
                 {
@@ -644,7 +719,11 @@ namespace McvsOffline.Embedded.Diagnostics
                 headroom = lastHeadroom;
             }
             int[] mhz = null;
-            if (cpuOn) mhz = cpu.ReadMhz();
+            if (cpuOn)
+            {
+                mhz = cpu.ReadMhz();
+                if (cpu.TakeMaxChanged()) maxMhz = cpu.MaxMhz();
+            }
             var sample = new DeviceSample(now, status, headroom, mhz);
             current = sample;
             Interlocked.Increment(ref samples);

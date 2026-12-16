@@ -146,10 +146,11 @@ What the patches do:
 - **fastsave** (build 34): every profile save first checks whether the profile changed by working the old and the new
   profile text into a sorted form (about 0.3 s on the game's main thread with a big profile in the owner's build-33 log),
   and the game then turned the whole profile into a web-safe text three times per save, twice only to write its own log
-  (about another 0.5 s). With the patch a save whose old and new texts are the same, or of different lengths, skips the
-  check (the same text is unchanged; texts of different lengths are a change), and the game's log lines get a short
-  summary of a big request instead of the whole encoded profile. What the game saves is unchanged: a save it would make is
-  never left out. The setting `embedded.profile.fastSave` (Settings page, Gameplay, "Faster profile saves", on by
+  (roughly another 0.5 s, estimated from the gaps between the log lines). With the patch a save whose old and new texts
+  are the same, or of different lengths, skips the check (the same text is unchanged; texts of different lengths are
+  treated as a change), and the game's log lines get a short summary of a big request instead of the whole encoded profile.
+  A save the game would make is never left out (in a rare corner, the same data in a text of another length, it makes one
+  more save of the same data). The setting `embedded.profile.fastSave` (Settings page, Gameplay, "Faster profile saves", on by
   default) turns both back to the game's own code. How much shorter the saves are on a phone is not measured yet.
 - **inbox**: the inbox froze after the big unlock codes (`UNLOCKALL`, `UNLOCKPAID`, `UNLOCKCAMOS`, `UNLOCKACCESSORIES`
   and their parts): up to build 16 each code was one message with thousands of rewards, and the game built every one of

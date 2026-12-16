@@ -69,7 +69,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(McvsOffline.GameDataHooks.FastSave);
                 Assert.Contains("settings embedded.profile.fastSave true (a profile save skips the normalize when the texts are the same or differ in length, " +
                                 "and request log lines skip the URL encoding of long parameters; needs patch 'fastsave')", bootstrap);
-                Assert.Contains("; fastsave: no IsModified of a large text yet (or no 'fastsave' patch)", host.DescribeState());
+                Assert.Contains("; fastsave: no IsModified of a large gameProfile text yet (or no 'fastsave' patch)", host.DescribeState());
                 Assert.False(McvsOffline.GameHooks.AllowNativeOnlineInit("mcvs"));
                 Assert.Contains("native online SDK init requested", string.Join("\n", host.Boot.Milestones()));
                 Assert.Contains("boot: ", host.DescribeState());
