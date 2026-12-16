@@ -49,12 +49,15 @@ namespace McvsOffline.Patcher
         /// (Patches.JsonNormPatch: every profile save). Build 32: "templates" finds a JSON object's properties with a dictionary
         /// in the template reader (Patches.TemplatesPatch: every bot at agent select reads the human's unlock-all profile). Build 33:
         /// "gsautosave" lets settings embedded.profile.gsMatchAutoSave leave out the GS World's periodic profile autosave during a
-        /// match (Patches.GsAutoSavePatch: issue #21's mid-match saves; the match end still saves).
+        /// match (Patches.GsAutoSavePatch: issue #21's mid-match saves; the match end still saves). Build 34: "fastsave" answers a
+        /// profile save's IsModified without a normalize when the texts are the same or differ in length, and gives the game's
+        /// request log lines a summary of long parameters instead of their URL encoding (Patches.FastSavePatch: every profile save;
+        /// settings embedded.profile.fastSave).
         /// </summary>
         public static readonly string[] DefaultPatches =
         {
             "nativeonline", "waits", "geo", "finder", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "graphics", "targetsdk", "game",
-            "crmtables", "jsonnorm", "templates", "gsautosave",
+            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave",
         };
 
         /// <summary>
@@ -66,7 +69,7 @@ namespace McvsOffline.Patcher
         public static readonly string[] OptionalPatches =
         {
             "nativeonline", "waits", "geo", "finder", "lan", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "targetsdk", "forum",
-            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave",
+            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave",
         };
 
         /// <summary>

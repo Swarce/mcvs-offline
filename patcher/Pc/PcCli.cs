@@ -214,7 +214,10 @@ namespace McvsOffline.Patcher.Pc
             "                        object's properties with a dictionary, and the writer, Copy and MergeWith check a\n" +
             "                        TObject's names with a set; since build 33 gsautosave: settings.json\n" +
             "                        embedded.profile.gsMatchAutoSave can leave out the GS World's periodic profile autosave\n" +
-            "                        during a match, the default; the match end still saves)\n" +
+            "                        during a match, the default; the match end still saves; since build 34 fastsave: a\n" +
+            "                        profile save skips the normalize of the profile when the texts are the same or differ in\n" +
+            "                        length, and the game's request log lines skip the URL encoding of long parameters;\n" +
+            "                        settings.json embedded.profile.fastSave false turns both off)\n" +
             "  --dry-run             verify every patch site and print the SHA-256 of every file, write nothing\n" +
             "  --force               install on a build that is not the verified 6372049 (sites are still verified)\n" +
             "  --remove-data --yes   uninstall also deletes McvsOffline\\ (saves, settings, logs)\n\n" +

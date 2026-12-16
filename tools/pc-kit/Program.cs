@@ -393,7 +393,7 @@ namespace McvsOffline.PcKit
             "Usage: McvsOffline.PcKit <command> [options]\n\n" +
             "Commands:\n" +
             "  install [--patch default|<ids>] [--port n] [--dry-run] [--force]\n" +
-            "                  patched copies of 4 game DLLs + the offline server in McvsOffline\\bin, install.json and\n" +
+            "                  patched copies of 6 game DLLs + the offline server in McvsOffline\\bin, install.json and\n" +
             "                  ModernCombatVersus.exe.config; no Steam file is changed\n" +
             "  uninstall [--remove-data --yes]\n" +
             "                  removes them; your data in McvsOffline\\ stays unless --remove-data\n" +

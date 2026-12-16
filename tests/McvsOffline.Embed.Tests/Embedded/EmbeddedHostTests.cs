@@ -1,11 +1,13 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using McvsOffline.Embed.Tests.Support;
 using McvsOffline.Embedded;
+using McvsOffline.Embedded.Diagnostics;
 using McvsOffline.Server;
 using McvsOffline.Server.Core;
 using McvsOffline.Server.Services.Admin;
@@ -62,12 +64,30 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("\"levels\": \"error warning\"", settings);
                 Assert.Contains("\"watchdog\": true", settings);
                 Assert.Contains("\"keepStarts\": 1", settings);
+                // Build 34 (patch 'fastsave'): the switch is written on, and the host says so at every start.
+                Assert.Contains("\"fastSave\": true", settings);
+                Assert.True(McvsOffline.GameDataHooks.FastSave);
+                Assert.Contains("settings embedded.profile.fastSave true (a profile save skips the normalize when the texts are the same or differ in length, " +
+                                "and request log lines skip the URL encoding of long parameters; needs patch 'fastsave')", bootstrap);
+                Assert.Contains("; fastsave: no IsModified of a large gameProfile text yet (or no 'fastsave' patch)", host.DescribeState());
                 Assert.False(McvsOffline.GameHooks.AllowNativeOnlineInit("mcvs"));
                 Assert.Contains("native online SDK init requested", string.Join("\n", host.Boot.Milestones()));
                 Assert.Contains("boot: ", host.DescribeState());
                 Assert.Contains("server.log: ", host.DescribeState());
                 Assert.Contains("watchdog: game thread tid ", host.DescribeState());
                 Assert.DoesNotContain("[watchdog] off", bootstrap);
+                // Build 34: the per-match readers follow the match clock (the GS Worlds), the status line has its part, and a
+                // filtered listener fault goes to bootstrap.log.
+                Assert.Contains("\nmatches: ", host.DescribeState());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.GameHooks.MatchPeriod());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.GameDataHooks.MatchPeriod());
+                Assert.NotNull(McvsOffline.GameDataHooks.PeriodSpan);
+                Assert.NotNull(McvsOffline.Embedded.Diagnostics.MatchClock.PeriodChanged);
+                Assert.NotNull(McvsOffline.Embedded.Diagnostics.CrashReporter.InfoLine);
+                Assert.True(host.Watchdog.NativeThreadName);   // Android/Linux: the game thread's native name when it has no managed one
+                // Build 34: a platform without device readings (this one, PC) says so once in the status line; the watchdog reads none.
+                Assert.Contains("\n" + EmbeddedHost.DeviceNotMeasured + "\n", host.DescribeState());
+                Assert.Null(host.Watchdog.Device);
             }
             finally
             {
@@ -382,6 +402,78 @@ namespace McvsOffline.Embed.Tests.Embedded
             {
                 host.Server?.Dispose();
             }
+        }
+
+        /// <summary>
+        /// Build 34: a platform with device readings (Android: <see cref="IDevicePlatform"/>) gets a device monitor on the watchdog,
+        /// whose cached reading is the status line's "device:" part; with the watchdog off nothing reads the device, and the status line
+        /// says why. The status line itself reads no file and calls no Java.
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ADevicePlatformGetsItsReadingsThroughTheWatchdogOnly(bool watchdogOn)
+        {
+            string root = TestEnvironment.NewTempDir("device-platform");
+            Directory.CreateDirectory(Path.Combine(root, "McvsOffline"));
+            File.WriteAllText(Path.Combine(root, "McvsOffline", "settings.json"), "{\"diagnostics\": {\"watchdog\": " + (watchdogOn ? "true" : "false") + "}}");
+            var platform = new DevicePlatform(root);
+            EmbeddedHost host = EmbeddedHost.Start(platform, new EmbeddedHostOptions { Port = TestEnvironment.FreePort(), StatusIntervalMs = 0 });
+            try
+            {
+                Assert.True(host.WaitForServer(30000));
+                int reads = platform.Files.Reads;
+                string state = host.DescribeState();
+                Assert.Equal(reads, platform.Files.Reads);
+                Assert.All(platform.Thermal.Threads, t => Assert.Equal("mcvs-watchdog", t));
+                Assert.All(platform.Files.Threads, t => Assert.Equal("mcvs-watchdog", t));
+                if (watchdogOn)
+                {
+                    Assert.NotNull(host.Watchdog.Device);
+                    Assert.Matches(@"\ndevice: (not read yet \(the watchdog reads it every 5 s\)|thermal )", state);
+                }
+                else
+                {
+                    Assert.Null(host.Watchdog);
+                    Assert.Contains("\ndevice: not read (the watchdog is off or not started: it is the only reader)\n", state);
+                    Assert.Equal(0, platform.Thermal.OpenCalls);
+                    Assert.Equal(0, platform.Files.Reads);
+                }
+                Assert.DoesNotContain(EmbeddedHost.DeviceNotMeasured, state);
+            }
+            finally
+            {
+                host.Server?.Dispose();
+            }
+        }
+
+        private sealed class DevicePlatform : IEmbeddedPlatform, IDevicePlatform
+        {
+            private readonly string root;
+
+            public DevicePlatform(string root)
+            {
+                this.root = root;
+            }
+
+            public readonly DeviceStateTests.FakeThermal Thermal = new DeviceStateTests.FakeThermal { Statuses = { 1 } };
+            public readonly DeviceStateTests.FakeSysfs Files = DeviceStateTests.Phone();
+
+            public string Name => "device-test";
+
+            public string EntryPoint => "test host";
+
+            public string ArgsReader => "nobody";
+
+            public string PortInUseHint => "";
+
+            public string ResolveGameRoot(Log log) => root;
+
+            public LogSink CreateSystemLogSink(LogLevel minLevel) => null;
+
+            public IThermalSource ThermalSource() => Thermal;
+
+            public ISysfs CpuFiles() => Files;
         }
 
         /// <summary>

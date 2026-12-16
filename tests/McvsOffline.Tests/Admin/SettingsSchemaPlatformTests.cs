@@ -126,6 +126,30 @@ namespace McvsOffline.Tests.Admin
             Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key.Key);
         }
 
+        /// <summary>Build 34 (patch 'fastsave', issue #21): cheaper profile saves, on by default, on both platforms, right after the autosave switch.</summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheFastSaveSwitchIsAGameplayKeyOnBothPlatformsAndOnByDefault(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            SettingDefinition key = gameplay.Keys.Single(k => k.Key == "embedded.profile.fastSave");
+            Assert.Same(SettingsSchema.Find(SettingsSchema.FastSaveKey), key);
+            Assert.Equal("Faster profile saves", key.Label);
+            Assert.Equal(SettingsSchema.TypeBool, key.Type);
+            Assert.Equal(true, key.Default);
+            Assert.Equal(SettingsSchema.Restart, key.Apply);
+            Assert.True(key.Editable);
+            // Build 34 review: no stronger claim than the code makes (a length change is treated as a change; never a save less).
+            Assert.Contains("the same (unchanged) or differ in length (treated as a change)", key.Help);
+            Assert.Contains("known or safely assumed", key.Help);
+            Assert.Contains("A save the game would make is never left out", key.Help);
+            Assert.Contains("'fastsave' patch", key.Help);
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            Assert.Equal(order.IndexOf(SettingsSchema.GsMatchAutoSaveKey) + 1, order.IndexOf(SettingsSchema.FastSaveKey));
+            Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key.Key);
+        }
+
         /// <summary>
         /// Build 27 (patch 'fpslimit'): the PC page's frame rate limit, right after the graphics profile keys; editable, applied at
         /// once, "game" by default, the choices of PcFrameRate.Options; never shown on another platform.

@@ -31,7 +31,7 @@ namespace McvsOffline.Embed.Tests.Patcher
             ["hook"] = 1, ["headless"] = 5, ["headless-engine"] = 3, ["physics"] = 2, ["finderport"] = 1, ["nativeonline"] = 1, ["waits"] = 2, ["geo"] = 1,
             ["finder"] = 1, ["lan"] = 3, ["store"] = 2, ["signatures"] = 2, ["inbox"] = 4, ["debloat"] = 7, ["adminpage"] = 2,
             ["adminlink"] = 1, ["forum"] = 1, ["graphics"] = 1, ["botmove"] = 1, ["crmtables"] = 2, ["jsonnorm"] = 1, ["templates"] = 4,
-            ["gsautosave"] = 1,
+            ["gsautosave"] = 1, ["fastsave"] = 2,
         };
 
         /// <summary>
@@ -79,15 +79,16 @@ namespace McvsOffline.Embed.Tests.Patcher
             PatchReport report = ApkPatcher.Run(options, s => output.WriteLine(s));
             foreach (string note in report.Notes) output.WriteLine(note);
 
-            Assert.Equal(new[] { "AndroidManifest.xml", "assemblies/Game.dll", "assemblies/Gameloft.Engine.dll", "assemblies/Gameloft.Templates.dll", "assemblies/Gameloft.Util.dll", "assemblies/NicePlaySDK.dll",
+            Assert.Equal(new[] { "AndroidManifest.xml", "assemblies/Game.dll", "assemblies/Gameloft.Engine.dll", "assemblies/Gameloft.OnlinePlatform.dll", "assemblies/Gameloft.Templates.dll", "assemblies/Gameloft.Util.dll",
+                                 "assemblies/NicePlaySDK.dll",
                                  "classes.dex", "res/layout-land/activity_in_game_browser.xml", "res/layout-port/activity_in_game_browser.xml", "res/raw/args.txt" },
                          report.Modified.OrderBy(m => m, StringComparer.Ordinal));
             Assert.Equal(new[] { "assemblies/McvsOffline.Server.dll" }, report.Added);
             // 41 IL patch notes (finderport from build 26, botmove from build 27), the manifest permission rename, the res/raw/args.txt rewrite, the ABI
             // selection, debloat's 44 manifest removals and file drop, targetsdk's 7 manifest, 2 layout, 4 Google Analytics removal and 14
-            // classes.dex edits, and game's 2 manifest flags: 118 (see IlPatchNotes / ExpectedNotes); build 30's crmtables and jsonnorm: 120; build 31's crmtables Load note: 121; build 32's templates (reader, timing): 123; build 32's writer/Copy/MergeWith and ToString timing: 125; build 33's gsautosave: 126.
+            // classes.dex edits, and game's 2 manifest flags: 118 (see IlPatchNotes / ExpectedNotes); build 30's crmtables and jsonnorm: 120; build 31's crmtables Load note: 121; build 32's templates (reader, timing): 123; build 32's writer/Copy/MergeWith and ToString timing: 125; build 33's gsautosave: 126; build 34's fastsave (IsModified, the log lines): 128.
             Assert.Equal(14, DexNotes);
-            Assert.Equal(126, ExpectedNotes(options.Patches, target: 35));
+            Assert.Equal(128, ExpectedNotes(options.Patches, target: 35));
             Assert.Contains(report.Notes, n => n.Contains("BT_Action_MoveTo::adaptSpeed") && n.Contains("McvsBotMove.Ramp"));
             Assert.Equal(2, report.Notes.Count(n => n.StartsWith(ManifestGame.NotePrefix, StringComparison.Ordinal)));
             Assert.Equal(ExpectedNotes(options.Patches, target: 35), report.Notes.Count);
@@ -117,10 +118,11 @@ namespace McvsOffline.Embed.Tests.Patcher
             Assert.Equal(DexNotes, report.Notes.Count(n => n.StartsWith("classes.dex: ", StringComparison.Ordinal)));
             Assert.Equal(ManifestTargetSdk.GoogleAnalyticsComponents.Count, report.Notes.Count(n => n.StartsWith("manifest: - <", StringComparison.Ordinal) && n.Contains(".analytics.")));
             Assert.Equal(BrowserLayoutInsets.Layouts.Count, report.Notes.Count(n => n.Contains("activity_in_game_browser.xml: ")));
-            // arm64-v8a loses the AOT images of exactly the five modified assemblies (build 32: Gameloft.Templates); v1 signature files go.
+            // arm64-v8a loses the AOT images of exactly the six modified assemblies (build 32: Gameloft.Templates; build 34:
+            // Gameloft.OnlinePlatform, whose image Mono rejected anyway: it references the modified Gameloft.Util); v1 signature files go.
             var aot = report.Removed.Where(r => r.Contains("(AOT image")).Select(r => r.Split(' ')[0]).OrderBy(r => r).ToList();
-            Assert.Equal(5, aot.Count);
-            foreach (string dll in new[] { "Game", "Gameloft.Engine", "Gameloft.Templates", "Gameloft.Util", "NicePlaySDK" })
+            Assert.Equal(6, aot.Count);
+            foreach (string dll in new[] { "Game", "Gameloft.Engine", "Gameloft.OnlinePlatform", "Gameloft.Templates", "Gameloft.Util", "NicePlaySDK" })
                 Assert.Contains("lib/arm64-v8a/libaot-" + dll + ".dll.so", aot);
             // --abi arm64-v8a: every lib/armeabi-v7a entry goes (67 in 1.17.32), nothing of arm64-v8a but those five.
             var input = ZipArchiveReader.Read(apk);
@@ -153,8 +155,8 @@ namespace McvsOffline.Embed.Tests.Patcher
             // 36 IL patch notes (hook, headless 5 + 3, physics 2, finderport (build 26), nativeonline, waits 2, geo, finder, store 2,
             // signatures 2, inbox 4, debloat 7, adminpage 2, adminlink, graphics), the manifest rename, res/raw/args.txt, the ABI selection,
             // debloat's 44 + 1, targetsdk at its default 35: 7 manifest, 2 layout, 4 Google Analytics removal and 14
-            // classes.dex edits, and game's 2: 113; build 30's crmtables and jsonnorm add one note each: 115; build 31's crmtables a second one: 116; build 32's templates two: 118, four with the writer/Copy/MergeWith change: 120; build 33's gsautosave one: 121.
-            Assert.Equal(121, ExpectedNotes(PatcherOptions.DefaultPatches));
+            // classes.dex edits, and game's 2: 113; build 30's crmtables and jsonnorm add one note each: 115; build 31's crmtables a second one: 116; build 32's templates two: 118, four with the writer/Copy/MergeWith change: 120; build 33's gsautosave one: 121; build 34's fastsave two: 123.
+            Assert.Equal(123, ExpectedNotes(PatcherOptions.DefaultPatches));
             Assert.Equal(ExpectedNotes(PatcherOptions.DefaultPatches), report.Notes.Count);
             Assert.DoesNotContain(report.Notes, n => n.Contains("McvsBotMove"));   // build 27: 'botmove' is not in the default APK
             Assert.Contains("patch targetsdk: targetSdkVersion 29 -> 35, with what that target needs in the manifest, the settings page's layouts and classes.dex", log);
@@ -179,7 +181,11 @@ namespace McvsOffline.Embed.Tests.Patcher
             // The default keeps both ABIs: both lose the AOT images of the modified assemblies.
             PatchReport both = ApkPatcher.Run(new PatcherOptions { InputApk = apk, ServerDll = server, DryRun = true }, null);
             Assert.DoesNotContain(both.Removed, r => r.Contains("(native library of an ABI not kept"));
-            Assert.Equal(10, both.Removed.Count(r => r.Contains("(AOT image")));
+            Assert.Equal(12, both.Removed.Count(r => r.Contains("(AOT image")));
+            // Build 34: no AOT image is newly stale: the kept ones that reference a modified assembly are XaLaunchANMP's and
+            // Gameloft.Sequences', as before ('fastsave' drops Gameloft.OnlinePlatform's image, which used to be kept and rejected).
+            Assert.Equal(new[] { "Gameloft.Sequences.dll", "XaLaunchANMP.dll" },
+                         both.Warnings.Where(w => w.StartsWith("AOT image of ", StringComparison.Ordinal)).Select(w => w.Split(' ')[3]).OrderBy(w => w, StringComparer.Ordinal));
             Assert.Contains("native libraries: every ABI kept (arm64-v8a, armeabi-v7a)", both.Notes);
         }
     }

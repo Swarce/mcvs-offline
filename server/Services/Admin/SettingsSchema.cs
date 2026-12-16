@@ -165,6 +165,13 @@ namespace McvsOffline.Server.Services.Admin
         public const string GsMatchAutoSaveKey = "embedded.profile.gsMatchAutoSave";
 
         /// <summary>
+        /// Build 34 (patch 'fastsave', issue #21): true (the default) lets a profile save skip the normalize of the profile when the
+        /// saved and the new text are the same or differ in length, and the game's request log lines skip the URL encoding of long
+        /// parameters; false is the game's code for both. Read by the embedded host at start (McvsOffline.GameDataHooks). Both platforms.
+        /// </summary>
+        public const string FastSaveKey = "embedded.profile.fastSave";
+
+        /// <summary>
         /// Read by the embedded host (AdminHost.SettingsMenuTrim) each time the game's Settings menu opens: SOCIAL MEDIA, FORUM,
         /// CUSTOMER CARE (and MORE GAMES) hidden and the tiles left centred (docs/design/settings-menu.md §3.2). Both platforms.
         /// </summary>
@@ -780,6 +787,12 @@ namespace McvsOffline.Server.Services.Admin
                      + "still save everything. Only if the game is closed in the middle of a match is that match's progress lost (its "
                      + "contract and achievement progress so far; its result is applied only at its end anyway). On: the game's own saves every 5 minutes. Needs a build with the "
                      + "'gsautosave' patch (build 33 or later)."),
+                Bool("gameplay", FastSaveKey, "Faster profile saves", true, Restart,
+                     "On (the default): a save of your profile skips work whose result is known or safely assumed: the comparison of the "
+                     + "whole profile with the last saved one when the two texts are the same (unchanged) or differ in length (treated as "
+                     + "a change), and the encoding of the whole profile only for the game's own log lines. A save the game would make is "
+                     + "never left out. Off: the game's own code, for a "
+                     + "comparison or if a save ever misbehaves. Needs a build with the 'fastsave' patch (build 34 or later)."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "

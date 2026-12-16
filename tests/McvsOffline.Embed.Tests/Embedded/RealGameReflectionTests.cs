@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
 using McvsOffline.Embedded.Admin;
+using McvsOffline.Embedded.Diagnostics;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -88,6 +89,37 @@ namespace McvsOffline.Embed.Tests.Embedded
                 var ui = new GameReflection();
                 Assert.True(ui.Bind(resolve("Gameloft.Engine.GameApplication"), resolve("Game.PlayerProfileComponent"), resolve("Game.UISceneExtentions")));
                 Assert.Null(ui.ClientUi());   // no running game
+                GC.KeepAlive(context);
+            }
+            finally
+            {
+                context.Unload();
+            }
+        }
+
+        /// <summary>
+        /// Build 34: the members <see cref="MatchClock"/> reads (GameApplication.WorldAdded/WorldRemoved, ItemEventArgs.Item,
+        /// World.Headless/Server, ServerComponent.ServerType/IsConnected/ConnectionClosed) exist on both builds with the shapes it
+        /// expects, and a handler of each event's own type is made (the generic handler's exact signature); GameObject.DefaultTemplate,
+        /// which tells the default-template build from a profile save (GameDataHooks), is a reference-typed property.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(Platforms))]
+        public void TheMatchClockMembersResolveInTheRealAssemblies(string platform)
+        {
+            string dir = platform == "pc" ? PcDir() : Refs();
+            if (dir == null) return;
+            var context = new GameContext(dir);
+            try
+            {
+                Assembly engine = context.LoadFromAssemblyPath(Path.Combine(dir, "Gameloft.Engine.dll"));
+                Func<string, Type> resolve = name => engine.GetType(name, false);
+                var problems = MatchClock.Verify(resolve);
+                foreach (string p in problems) output.WriteLine(p);
+                Assert.Empty(problems);
+                PropertyInfo template = resolve("Gameloft.Engine.GameObject").GetProperty("DefaultTemplate", BindingFlags.Public | BindingFlags.Instance);
+                Assert.NotNull(template);
+                Assert.False(template.PropertyType.IsValueType);
                 GC.KeepAlive(context);
             }
             finally

@@ -299,7 +299,7 @@ namespace McvsOffline.Patcher.Core
         public Version CorlibVersion { get; }                   // 2.0.5.0 / 4.0.0.0
         public string CorlibPublicKeyToken { get; }             // "7cec85d7bea7798e" / "b77a5c561934e089"
         public IReadOnlyDictionary<string, Guid> PatchedOriginals { get; }   // file -> MVID
-        public IReadOnlyDictionary<string, Guid> UnchangedWitnesses { get; } // PC: GameManager, Gameloft.OnlinePlatform
+        public IReadOnlyDictionary<string, Guid> UnchangedWitnesses { get; } // PC: GameManager (Gameloft.OnlinePlatform until build 33)
         public IReadOnlyDictionary<string, string> OriginalSha256 { get; }   // PC: exe + 7 DLLs; Android: empty (MVIDs only)
         public IReadOnlyCollection<string> ServerAllowedReferences { get; }
         public IReadOnlyCollection<string> ServerAllowedModuleRefs { get; } // PC: kernel32, user32, steam_api; Android: null (unchecked)
@@ -394,6 +394,7 @@ works): the listing records its size and time without hashing it, and `collect` 
 | `embedded.physics.keepPhysicsLayer` | `true` | the `graphics` hook removes `Physics` from every `excludedLoadingLayers` of GameOptions_windows.json | new; read by the host at boot (restart); ignored on Android; label "Keep the levels' Physics layer" in `SettingsSchema.AdvancedList` |
 | `embedded.bots.moveFromRest` | `true` | patch `botmove` (§8.10): a resting bot always takes its first step; `false` = the game's own code (A/B run, the `bots:` lines still count the blocked starts) | build 27; written on both platforms, inert without the patch (the default APK has none); read by the host at boot (restart); editable, Gameplay group, label "Bots start moving at any frame rate" |
 | `embedded.profile.gsMatchAutoSave` | `false` | patch `gsautosave` (build 33): the GS World's periodic profile autosave (every 5 minutes during a match) is left out and its timer restarted; the match end and a player leaving still save the whole profile; `true` = the game's code | build 33; written on both platforms, inert without the patch; read by the host at boot (restart, one `settings embedded.profile.gsMatchAutoSave` line); editable, Gameplay group, label "Save the profile during a match" |
+| `embedded.profile.fastSave` | `true` | patch `fastsave` (build 34): a profile save answers `ProfileSection.IsModified` without a normalize when the saved and the new text are the same (not modified) or, for the gameProfile only, differ in length (treated as modified), and the game's request log lines get a summary of long parameters instead of their URL encoding; `false` = the game's code for both | new (build 34); read by the host at boot (restart); both platforms |
 | `graphics.profile` | `auto` | `mid` → MidGPU, `high` → HighGPU; `ultra` → HighGPU with a note (no High_Ultra on PC) | existing key |
 | `graphics.pcFpsLimit` | `game` | patch `fpslimit` (§8.11): `game` = the in-game FPS LIMIT (30/60/90/120) as shipped; `30` … `240` = that limit; `unlimited` = pacer limit 1000 (VSYNC decides). A NaN, infinite, zero or negative value never reaches the pacer (60); anything else is clamped to [1, 10000] | build 27, PC only (`SettingsSchema.WindowsOnly`: shown only on the PC page, Graphics group, label "Frame rate limit"; written by the PC host only); applied at once: the host listens to the server's copy (`Settings.Changed`) and sets `GameApplication.WCPFramerateLimit` on the game thread; the game's own calls go through the hook too |
 | `graphics.fullProfile` | `false` | as on Android (forced profile keeps its own world options) | existing |
@@ -420,7 +421,7 @@ works): the listing records its size and time without hashing it, and `collect` 
 | line (prefix) | written by | when |
 |---|---|---|
 | `[boot] runtime: CLR <v>, mscorlib <file version>, Release <n> (<name>), <FrameworkDescription>; process x86, LAA no; OS <build>` | WP2 host | once at start (PC) |
-| `[boot] assemblies: EngineBridge <path> (McvsOffline\bin\|GAME FOLDER), Gameloft.Engine …, Game …, Gameloft.Util …, McvsOffline.Server …`, and from build 32 `Gameloft.Templates …` | WP2 host | as each loads (`AppDomain.AssemblyLoad`); `GAME FOLDER` is a WARN (the redirect did not apply, Q1) |
+| `[boot] assemblies: EngineBridge <path> (McvsOffline\bin\|GAME FOLDER), Gameloft.Engine …, Game …, Gameloft.Util …, McvsOffline.Server …`, and from build 32 `Gameloft.Templates …`, from build 34 `Gameloft.OnlinePlatform …` | WP2 host | as each loads (`AppDomain.AssemblyLoad`); `GAME FOLDER` is a WARN (the redirect did not apply, Q1) |
 | `[boot] load stack: <name> (GAME FOLDER) was loaded by (innermost first):` + up to 25 indented `at …` frames, or `[boot] load stack: <name> (GAME FOLDER): already loaded when the host started watching, so its loader is unknown` (build 18) | WP2 host (`PatchWatcher.ReportLoader`) | WARN right after a `GAME FOLDER` assemblies line: `Environment.StackTrace` inside the `AssemblyLoad` event, from the loader's caller on (our handler, `AppDomain.OnAssemblyLoadEvent` and the `System.Reflection`/`System.AppDomain`/`System.RuntimeType*` loader frames cut, `PatchWatcher.LoadStack`); not an `assemblies:` line, so the kit does not count it |
 | `[boot] patches: hook-pc yes, quicklaunch yes, headless-diag yes, graphics yes, gameload yes, store yes, inbox yes, botmove yes, fpslimit yes` (`inbox` since build 17, `botmove` and `fpslimit` since build 27) | WP2 host (`GamePatchProbe`, witnesses of §3.9) | once `Game` and `Gameloft.Engine` are loaded; a missing witness is `NO`, or `off (not applied)` when `install.json` `options.patches` does not list that patch (`--patch none` leaves out the default `store`) |
 | `[boot] <name>_args.txt present: the engine ignores args.txt` | WP2 host | WARN at start when a `*_args.txt` is in the game folder (also in the status) |
@@ -441,6 +442,9 @@ works): the listing records its size and time without hashing it, and `collect` 
 | `[embedded] MCVS Encore <v> embedded host starting (platform windows, pid <n>)` | host (`HostProcess`, PC only) | once per start; bootstrap.log holds every start (WR2 F3) |
 | `[watchdog] STALL: no game-thread work item ran for <n> ms; frame clock …; suspendUpdateInBackground=…; pid <n>` | watchdog (pid on PC only) | at 5, 15, 60, 180 s of a stall; the kit's `watch` dumps the pid it names at 60 s (§9.2, WR2 F4) |
 | `[crash] hooks: AppDomain ok, unobserved-tasks ok (event), native filter ok (previous filter 0x…)` | host | once at start (PC: the native filter of §6.4) |
+| `[crash] unobserved task fault: a listener's … , not reported (<n> this start)` | `CrashReporter` (both platforms) | the first 10 filtered listener faults (build 30 kind, build 34 kind); the `[status]` line's `listener reads filtered: <n>` |
+| `device: not measured on this platform` (the `[status]` line's part after `watchdog:`) | host (build 34) | on PC in every status line: the thermal status and CPU frequencies (`[watchdog] device: ...`, the HITCH snapshots' `device:` line, the `frames:` lines' `device:` part) are read on Android only (`IDevicePlatform`, `DeviceMonitor`) |
+| `[game] match <n> began: a GS World was created (headless World <w> of this start, server type gs) …`, `[game] match <n> ended: the player left its GS World …` / `its GS World was removed …` | `MatchClock` (build 34, both platforms, no IL change) | at each GS World's creation and end; then the closing `[watchdog] frames: match <n> (…): …`, `[game] physics: match <n> (…): …` and `[game] profile: match <n> (…): profile saves by World …` lines; the `[status]` part `matches: <n>, now match <n> …` / `now after match <n> …` |
 
 ### 3.9 Patch witnesses
 
@@ -932,8 +936,8 @@ its Android behaviour and output stay identical (P5). The `Pc/` classes use only
 |---|---|
 | `Id`, `GameVersion`, `ClientId` | `pc-steam-6372049`, `1.17.30`, `2620:70425:1.17.30:steam:steam` |
 | `CorlibVersion`, `CorlibPublicKeyToken` | `4.0.0.0`, `b77a5c561934e089` |
-| `PatchedOriginals` (MVID) | `EngineBridge.dll` `b5913b9a-f9dc-42d6-bd3a-435a8280e8f1`; `Game.dll` `577aad49-7a49-41ba-86f1-ff84bbbb33d9`; `Gameloft.Engine.dll` `f8984bac-0e4b-4ce8-84d8-020035dcbb92`; `Gameloft.Util.dll` `0f8f34ba-99d2-49b3-8715-9fc261b9fa5e` |
-| `UnchangedWitnesses` | `GameManager.dll` `48d3404b-15f5-49a8-84cb-db6b6af913ad`; `Gameloft.OnlinePlatform.dll` `ffdcc8c6-c6b8-4694-a296-d69b2e7c0d87` |
+| `PatchedOriginals` (MVID) | `EngineBridge.dll` `b5913b9a-f9dc-42d6-bd3a-435a8280e8f1`; `Game.dll` `577aad49-7a49-41ba-86f1-ff84bbbb33d9`; `Gameloft.Engine.dll` `f8984bac-0e4b-4ce8-84d8-020035dcbb92`; `Gameloft.Util.dll` `0f8f34ba-99d2-49b3-8715-9fc261b9fa5e`; build 32 `Gameloft.Templates.dll` `9f721b87-0a1c-4de7-bdca-b5d0ad95dc03`; build 34 `Gameloft.OnlinePlatform.dll` `ffdcc8c6-c6b8-4694-a296-d69b2e7c0d87` |
+| `UnchangedWitnesses` | `GameManager.dll` `48d3404b-15f5-49a8-84cb-db6b6af913ad`; `Gameloft.OnlinePlatform.dll` `ffdcc8c6-c6b8-4694-a296-d69b2e7c0d87` until build 33 (build 34: a patched original, patch `fastsave`, same MVID) |
 | `OriginalSha256` | `ModernCombatVersus.exe` `884f74611cb0daccbe889b054bda16d6ba96d5da4911e1bcd38d38d675231852`; `EngineBridge.dll` `ce2655eea9ed0d31363bb3424eb683c12d583d9408ecbd7a2a082d2a4a97a595`; `Game.dll` `7459eea9478df895257c1470888bb2b96666d71c892eb9a50783f2a1a946bf9d`; `Gameloft.Engine.dll` `e38e7eeab9a22e89b5b5c67b1a7c8452205d5a224b22d69ae84405fc19cb4785`; `Gameloft.Util.dll` `8adb19442c9237edc57ef8ef62f7ea3a674282864ffb0e9e87b49c547cd82fe1`; `GameManager.dll` `3c97ab98cc74a4e9d88659facf8e9c994d298dee82515f7543a3b84929630284`; `Gameloft.OnlinePlatform.dll` `c93650f8fe8957f24c1ea5611e69197fe5ac75e61308577821f1e0a272e7c333`; `Gameloft.Logs.dll` `33314aa441830790efbad7803c73f8626d23adca6d56015645224d36533319e7` ([PP] §5.4) |
 | exe characteristics | `0x0102` (no LARGE_ADDRESS_AWARE) |
 | `ServerAllowedReferences` | `mscorlib`, `System`, `System.Core` (4.0.0.0, `b77a5c561934e089`), `Gameloft.Logs` (1.0.0.0, no token). Refused by name: `Mono.Android`, `Java.Interop`, `System.Runtime`, `netstandard`, `System.Windows.Forms` |
@@ -1088,11 +1092,11 @@ deterministic "this is our copy" marker, [PP] §2.1).
 **Install** (`PcInstallOptions`: game folder, server DLL bytes, BCL dir, port, optional ids, `force`, `dryRun`,
 `Func<bool> gameRunning`, `IPcFileOps files` (write, rename, delete; the real one is `System.IO`, tests inject failures
 and Windows semantics), log):
-1. The folder holds `ModernCombatVersus.exe`, the four DLLs and `Data\MCVS.game`; the game is not running
+1. The folder holds `ModernCombatVersus.exe`, the patched DLLs (four at first, five from build 32, six from build 34: `GameFolder.PatchedFiles`) and `Data\MCVS.game`; the game is not running
    (`Process.GetProcessesByName("ModernCombatVersus")`) → else exit 4. A file matching `*_args.txt` in the game folder
    → exit 3, nothing written: "<name> is in the game folder; the game reads it instead of args.txt, so MCVS Encore would
    be ignored and the game would go online. Move it away and run install again" ([CR] F9; `--force` does not skip it).
-2. Build identity: SHA-256 and MVID of the exe and the four DLLs (and the witnesses) equal the profile; otherwise exit 3,
+2. Build identity: SHA-256 and MVID of the exe and the patched DLLs (and the witnesses) equal the profile; otherwise exit 3,
    or a warning with `--force` (the site fingerprints still protect; Android parity). A changed game DLL whose SHA-256 is
    that of our copy (`install.json`'s record or the file in `McvsOffline\bin`) is a hand copy of bin, refused even with
    `--force`: "<files> are MCVS Encore's own copies from McvsOffline\bin, not the game's: you copied MCVS Encore's DLLs
@@ -1240,12 +1244,13 @@ access denial: a virus scanner holding the file) up to 10 times 100 ms apart (`P
 | `jsonnorm` | Gameloft.Util.dll | default (build 30, also on Android) | identical fingerprint (`Json.NormalizeJsonString`) | `patcher/Patches/JsonNormPatch.cs` |
 | `gsautosave` | Game.dll | default (build 33, also on Android) | new fingerprint for `OnUpdateOnline` (the same IL as Android's except the source path given to `FireAndForgetTask`), identical one for `ResetAutoSaveTimer` | `patcher/Patches/GsAutoSavePatch.cs` |
 | `templates` | Gameloft.Templates.dll | default (build 32, also on Android) | identical fingerprints (`JsonTemplateReader.ReadObject`, `ReadArray`, `ReadDefaultTemplate`, `LoadRoot`, `TObject.FromObject`, and the methods the change relies on); the PC install redirects a fifth DLL | `patcher/Patches/TemplatesPatch.cs` |
+| `fastsave` | Gameloft.OnlinePlatform.dll | default (build 34, also on Android) | identical fingerprint for `ProfileSection.get_IsModified`, new ones for the `Federation.SendRequest` and `FedRequestMessage.PrepareToSend` state machines (source path strings and error paths differ); `Gameloft.OnlinePlatform.dll` moves from the unchanged witnesses (§7.2) to the patched originals and the install redirects a sixth DLL (seven codeBases); an install of an older kit is `DAMAGED: McvsOffline/bin/Gameloft.OnlinePlatform.dll is not in install.json: run install again` | `patcher/Patches/FastSavePatch.cs` |
 | `hook`, `finder`, `finderport`, `lan`, `debloat`, `targetsdk`, `game` | — | **excluded** | Android only (`finderport`: build 26, the PC ClientSettings has no Finder port; PcHooks use the Finder's PublicPort) | X; [PP] §3 |
 
 Order inside a file (as `ApkPatcher.AllPatches`, `:66-71`, then the new ones): Game.dll `headless`, `store`,
-`signatures`, `inbox`, `adminpage`, `forum`, `botmove`, `fpslimit` (build 27), `gsautosave` (build 33, last in `PcOrder`); Gameloft.Engine.dll `headless-engine`, `physics`, `quicklaunch`, `headless-diag`,
+`signatures`, `inbox`, `adminpage`, `forum`, `botmove`, `fpslimit` (build 27), `gsautosave` (build 33); Gameloft.Engine.dll `headless-engine`, `physics`, `quicklaunch`, `headless-diag`,
 `nativeonline`, `waits`, `adminlink`, `graphics`, `gameload`, then `crmtables` (build 30); Gameloft.Util.dll `geo`, then `jsonnorm`
-(build 30); Gameloft.Templates.dll `templates` (build 32). The PC list lives in `PatchPlan` only; `ApkPatcher.AllPatches` and its
+(build 30); Gameloft.Templates.dll `templates` (build 32); Gameloft.OnlinePlatform.dll `fastsave` (build 34, last in `PcOrder`). The PC list lives in `PatchPlan` only; `ApkPatcher.AllPatches` and its
 test (`PatchTests.cs:277-303`) are not touched by the PC work.
 
 Per-build selection inside a patch class: fingerprints stay constants next to the patch (`…Fingerprint` for Android,

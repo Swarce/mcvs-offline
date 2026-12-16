@@ -88,6 +88,12 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(new[] { "moveFromRest" }, bots.Keys.ToArray());
                 Assert.Equal(true, bots["moveFromRest"]);
                 Assert.Contains("\nbots: no MoveTo ramp call yet (no bot match, or no 'botmove' patch); settings embedded.bots.moveFromRest true", host.DescribeState());
+                // Build 34: patch 'fastsave' is in the PC default set too; its switch is written on next to gsMatchAutoSave.
+                var profile = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["profile"];
+                Assert.Equal(new[] { "gsMatchAutoSave", "fastSave" }, profile.Keys.ToArray());
+                Assert.Equal(false, profile["gsMatchAutoSave"]);
+                Assert.Equal(true, profile["fastSave"]);
+                Assert.True(GameDataHooks.FastSave);
                 Assert.Equal("auto", ((Dictionary<string, object>)settings["graphics"])["profile"]);
                 // Build 27 (patch 'fpslimit'): the frame rate limit is written as "game" (the in-game FPS LIMIT, as shipped).
                 Assert.Equal("game", ((Dictionary<string, object>)settings["graphics"])["pcFpsLimit"]);
@@ -102,6 +108,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("runtime: CLR ", log);
                 Assert.Contains("not needed on Windows: the logs are plain files in " + host.Paths.LogsDir, host.MirrorStatus());
                 Assert.Contains("steam running yes, overlay enabled yes", host.DescribeState());
+                // Build 34: no thermal status or CPU frequencies on PC: one "device:" part says so, and the watchdog reads none.
+                Assert.Contains("\ndevice: not measured on this platform\n", host.DescribeState());
+                Assert.False(host.Watchdog != null && host.Watchdog.Device != null);
             }
             finally
             {

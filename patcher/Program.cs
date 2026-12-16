@@ -196,6 +196,10 @@ namespace McvsOffline.Patcher
                 "                          gsautosave  the GS World's periodic profile autosave can be left out during a\n" +
                 "                                   match (settings.json embedded.profile.gsMatchAutoSave, default false = left out;\n" +
                 "                                   the match end and leaving the match still save)\n" +
+                "                          fastsave  a profile save does not normalize the profile when the saved and the new\n" +
+                "                                   text are the same or differ in length, and the game's request log lines get a\n" +
+                "                                   summary of long parameters instead of their URL encoding (settings.json\n" +
+                "                                   embedded.profile.fastSave, default true; Gameloft.OnlinePlatform.dll)\n" +
                 "                        'none' = only the mandatory patches (server hook, headless TS/GS fixes, server physics),\n" +
                 "                        'all' = everything (the default set plus lan, forum and botmove), 'default' = the\n" +
                 "                        default set,\n" +

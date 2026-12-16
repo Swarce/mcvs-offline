@@ -126,6 +126,7 @@ namespace McvsOffline.Embedded
         private string fallbackLogDir;
         private bool isWindows;
         private IHostExtensions extensions;
+        private IDevicePlatform devicePlatform;   // build 34: Android's thermal status and CPU frequencies (null on PC)
         private volatile string argsWarning;
         private DateTime startedUtc;
         private IPAddress reservedAddress;
@@ -250,6 +251,7 @@ namespace McvsOffline.Embedded
                 if (Boot != null) sb.Append("boot: ").Append(Boot.Describe()).Append('\n');
                 if (Watchdog != null) sb.Append("watchdog: ").Append(Watchdog.Describe()).Append('\n');
                 else sb.Append("watchdog: ").Append(watchdogOff ?? "not started yet").Append('\n');
+                sb.Append(DescribeDevice()).Append('\n');
                 sb.Append("diagnostics: ").Append(DescribeDiagnosticsMode()).Append('\n');
                 if (bootstrapSink != null) sb.Append("log ").Append(bootstrapSink.File.Describe()).Append('\n');
                 McvsServer s = server;
@@ -260,7 +262,9 @@ namespace McvsOffline.Embedded
                 if (gameLogFile != null) sb.Append("log ").Append(gameLogFile.Describe()).Append('\n');
                 sb.Append("native online SDK init calls: ").Append(GameHooks.NativeOnlineCalls)
                   .Append(", headless-World exceptions: ").Append(GameHooks.HeadlessReports)
-                  .Append(", store items skipped: ").Append(GameHooks.StoreReports).Append('\n');
+                  .Append(", store items skipped: ").Append(GameHooks.StoreReports)
+                  .Append(CrashReporter.DescribeListenerAborts()).Append('\n');
+                sb.Append(MatchClock.Describe()).Append('\n');
                 sb.Append(GameHooks.DescribePhysics());
                 sb.Append('\n').Append(GameHooks.DescribeBots());
                 sb.Append('\n').Append(GameDataHooks.Describe());
@@ -366,6 +370,7 @@ namespace McvsOffline.Embedded
             diagnostics = platform as IPlatformDiagnostics;
             isWindows = platformName == "windows";
             extensions = platform as IHostExtensions;
+            devicePlatform = platform as IDevicePlatform;
             if (CrashReporter.Hooks != null) Logger.For("crash").Info("hooks: " + CrashReporter.Hooks);
             Boot = new BootTrace(Logger.For("boot"));
             Boot.Mark("MCVS Encore host started by the game (" + platform.EntryPoint + ")");
@@ -375,6 +380,9 @@ namespace McvsOffline.Embedded
             CrashReporter.SetCrashDirectory(Paths.LogsDir);
             CrashReporter.FlushLogs = FlushLogsNow;
             CrashReporter.Context = DescribeState;
+            // Build 34: a filtered listener fault leaves an INFO line in bootstrap.log too (it went to logcat only).
+            Log crashLog = Logger.For("crash");
+            CrashReporter.InfoLine = line => crashLog.Info(line);
             try
             {
                 Directory.CreateDirectory(Paths.LogsDir);
@@ -426,11 +434,20 @@ namespace McvsOffline.Embedded
             Log dataLog = Logger.For("game");
             GameDataHooks.Configure(line => dataLog.Info(line));
             // Build 33 (issue #21): the json normalize line names the thread and the status line counts the saves per match.
-            BootTrace boot = Boot;
-            GameDataHooks.MatchNumber = () => boot.GsLobbyConfigs;
+            // Build 34: the matches are the GS Worlds' (MatchClock: from a GS World's creation until the player left it; a volatile
+            // read), not the GS lobbyconfigs requests (two per automatch); a match's closing lines are written when it ends.
+            MatchClock.Info = line => dataLog.Info(line);
+            MatchClock.PeriodChanged = (before, now) =>
+            {
+                GameDataHooks.MatchPeriodChanged(before, now);
+                GameHooks.MatchPeriodChanged(before, now);
+            };
+            GameDataHooks.MatchPeriod = () => MatchClock.Period;
+            GameDataHooks.PeriodSpan = MatchClock.Span;
             GameDataHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
+            GameDataHooks.GameThreadName = () => GameThreadWatchdog.GameThreadName;
             // ... and the physics step counters by thread and per match.
-            GameHooks.MatchNumber = () => boot.GsLobbyConfigs;
+            GameHooks.MatchPeriod = () => MatchClock.Period;
             GameHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
             ConfigurePhysics();
             ConfigureBots();
@@ -746,6 +763,10 @@ namespace McvsOffline.Embedded
         /// out the GS World's periodic profile autosave during a match (the match end and a player leaving still save the whole
         /// profile; a process killed mid-match loses that match's progress since the last save); true is the game's autosave.
         /// Without the patch the key changes nothing.
+        /// settings.json <c>embedded.profile.fastSave</c> (patch 'fastsave', build 34, issue #21): true (the default) lets a profile
+        /// save skip the normalize of the profile when the saved and the new text are the same or differ in length, and the
+        /// game's request log lines skip the URL encoding of long parameters; false is the game's code for both (an A/B run, or a
+        /// fallback without reinstalling). Without the patch the key changes nothing.
         /// </summary>
         private void ConfigureProfileSaves()
         {
@@ -754,6 +775,12 @@ namespace McvsOffline.Embedded
             Log.Info("settings " + GameDataHooks.GsMatchAutoSaveKey + " " + (gsMatchAutoSave ? "true (the GS World autosaves during a match, as the game does)"
                                                                                                : "false (the GS World's periodic autosave is left out during a match; " +
                                                                                                  "the match end saves; needs patch 'gsautosave')"));
+            bool fastSave = Settings.GetBool(GameDataHooks.FastSaveKey, true);
+            GameDataHooks.ConfigureFastSave(fastSave);
+            Log.Info("settings " + GameDataHooks.FastSaveKey + " " + (fastSave ? "true (a profile save skips the normalize when the texts are the same or differ in " +
+                                                                                 "length, and request log lines skip the URL encoding of long parameters; needs patch 'fastsave')"
+                                                                               : "false (the game's normalized compare at every save and the URL encoding in every " +
+                                                                                 "request log line)"));
         }
 
         /// <summary>
@@ -948,6 +975,40 @@ namespace McvsOffline.Embedded
             "logs no game-thread tid, no stall report and no thread dump, and the hitch probe is off too (no HITCH: lines): it runs " +
             "in the watchdog, on its thread and its frame clock. Turn the switch on and restart the game to get them back.";
 
+        /// <summary>The status line's text when the platform reads no device state (PC, the test hosts).</summary>
+        internal const string DeviceNotMeasured = "device: not measured on this platform";
+
+        /// <summary>
+        /// Build 34: the status line's "device:" part: the watchdog's cached reading of the thermal status and CPU frequencies (Android),
+        /// "not measured on this platform" (PC), or why it is not read. Reads no file and calls no Java here (the status thread).
+        /// </summary>
+        private string DescribeDevice()
+        {
+            GameThreadWatchdog watchdog = Watchdog;
+            DeviceMonitor device = watchdog == null ? null : watchdog.Device;
+            if (device != null) return device.Describe();
+            if (devicePlatform == null) return DeviceNotMeasured;
+            return "device: not read (" + (watchdog == null ? "the watchdog is off or not started: it is the only reader" : "no thermal source and no CPU frequency files") + ")";
+        }
+
+        /// <summary>Build 34: the device monitor for the watchdog when the platform has one (Android), else null (PC). Never throws.</summary>
+        private DeviceMonitor CreateDeviceMonitor()
+        {
+            if (devicePlatform == null) return null;
+            try
+            {
+                IThermalSource thermal = devicePlatform.ThermalSource();
+                ISysfs files = devicePlatform.CpuFiles();
+                if (thermal == null && files == null) return null;
+                return new DeviceMonitor(thermal, files == null ? null : new CpuFreqReader(files));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("the device's thermal status and CPU frequencies cannot be read", ex);
+                return null;
+            }
+        }
+
         /// <summary>Why the watchdog is not running (null while it runs or before the diagnostics start).</summary>
         internal string WatchdogOffReason { get { return Watchdog == null ? watchdogOff : null; } }
 
@@ -1025,7 +1086,8 @@ namespace McvsOffline.Embedded
                         Notice = s => watchdogLog.Info(WithoutTag(s, "[watchdog] ")),
                         // Build 30: the 1-5 s blocks of the owner's results screen and match start are under the first stall
                         // report; a hitch notice (INFO) says where the game thread is, the first two with the native stacks.
-                        // Armed at the first match (the GS lobbyconfigs request): the loading blocks of the start are only counted.
+                        // Armed at the first match (the first GS lobbyconfigs request, the automatch's, about 2 s before the GS World:
+                        // build 34 keeps it there so the TS's pause save at Play stays armed): the start's loading blocks are only counted.
                         HitchMs = GameThreadWatchdog.DefaultHitchMs,
                         HitchArmed = () => Boot.GsLobbyConfigs > 0,
                         HitchDump = hitchDump,
@@ -1036,8 +1098,13 @@ namespace McvsOffline.Embedded
                         HitchManagedDump = hitchManagedDump,
                         HitchManagedDumps = hitchDumps,
                         EarlyHitchLines = EarlyHitchLinesPerStart,
-                        // Build 33: one frame-time histogram per match (the GS lobbyconfigs requests).
-                        MatchNumber = () => Boot.GsLobbyConfigs,
+                        // Build 33: one frame-time histogram per match; build 34: per match period (MatchClock: a match from its
+                        // GS World's creation until the player left it, then "after match N"), so the last match gets its line.
+                        MatchPeriod = () => MatchClock.Period,
+                        // Build 34: the game thread's native name when it has no managed one (/proc, read once; none on PC).
+                        NativeThreadName = !isWindows,
+                        // Build 34: the thermal status and CPU frequencies, read by the watchdog thread only (Android; null on PC).
+                        Device = CreateDeviceMonitor(),
                     };
                     if (extensions != null)
                     {
@@ -1157,6 +1224,8 @@ namespace McvsOffline.Embedded
             changed |= AddDefault("embedded.bots.moveFromRest", true);
             // Build 33 (patch 'gsautosave', issue #21): both platforms; false leaves out the GS World's autosave during a match.
             changed |= AddDefault(GameDataHooks.GsMatchAutoSaveKey, false);
+            // Build 34 (patch 'fastsave', issue #21): both platforms; true lets a save skip the needless normalize and log encodes.
+            changed |= AddDefault(GameDataHooks.FastSaveKey, true);
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS

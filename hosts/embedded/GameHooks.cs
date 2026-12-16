@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Threading;
+using McvsOffline.Embedded.Diagnostics;
 using McvsOffline.Server.Core;
 
 namespace McvsOffline
@@ -51,7 +52,7 @@ namespace McvsOffline
         private static int physicsInFlight, physicsUngatedInFlight;
         private static readonly StepCounters[] physicsTotal = { new StepCounters(), new StepCounters(), new StepCounters() };
         private static readonly StepCounters[] physicsMatchStats = { new StepCounters(), new StepCounters(), new StepCounters() };
-        private static int physicsMatch = -1;        // MatchNumber of physicsMatchStats (-1: not read yet)
+        private static int physicsMatch = -1;        // MatchPeriod of physicsMatchStats (-1: not read yet)
         private static int physicsMatchLines;
         [ThreadStatic] private static long stepStarted;   // Stopwatch timestamp of this thread's step in flight, 0 = none
         [ThreadStatic] private static int stepThread;      // its StepOnGameThread / StepOnOtherThread / StepThreadUnknown
@@ -84,11 +85,12 @@ namespace McvsOffline
         public static Func<int> GameThreadId { get; set; }
 
         /// <summary>
-        /// Build 33: the current match's number (the host: the GS lobbyconfigs requests so far; 0 before the first). When it
-        /// changes, the step counters of the match that ended go to one "physics: (match N ended)" line and start again. Null: no
-        /// per-match lines.
+        /// Build 34: the current match period (the host: <see cref="MatchClock.Period"/>: 0 before the first match, 2k-1 during
+        /// match k, from its GS World's creation until the player left it, 2k after it). When it goes up, the step counters of the
+        /// period that ended go to one "physics: (match N, ...)" line and start again. Read on every step's exit: must be a
+        /// lock-free read. Null: no per-match lines. (Build 33 counted the GS lobbyconfigs requests, two per automatch.)
         /// </summary>
-        public static Func<int> MatchNumber { get; set; }
+        public static Func<int> MatchPeriod { get; set; }
 
         /// <summary>One thread kind's physics step counters (under <see cref="physicsGate"/>).</summary>
         private sealed class StepCounters
@@ -331,6 +333,8 @@ namespace McvsOffline
             bool use = requested;
             try
             {
+                // Build 34: the match clock subscribes the game's WorldAdded/WorldRemoved at the first World (game thread).
+                MatchClock.Attach();
                 use = requested && (headless ? serverPhysicsMultithreaded : clientPhysicsMultithreaded);
                 if (headless && requested && !use) Interlocked.Increment(ref serverWorldsSingleThreaded);
                 if (headless) NoteServerWorld();
@@ -460,7 +464,8 @@ namespace McvsOffline
 
         /// <summary>
         /// Ends the step <see cref="EnterPhysicsStep"/> began on this thread (only when it returned true): releases the gate if
-        /// this thread holds it, counts the step's time, and writes the "physics: (match N ended)" line when a new match began.
+        /// this thread holds it, counts the step's time, and writes the "physics: (match N, ...)" line when its period ended (a
+        /// match began or ended: <see cref="MatchPeriod"/>): "physics: match N (...): steps ...".
         /// </summary>
         public static void ExitPhysicsStep()
         {
@@ -508,6 +513,26 @@ namespace McvsOffline
             }
         }
 
+        /// <summary>
+        /// Build 34: the match period changed (the host: <c>MatchClock.PeriodChanged</c>, on the game thread, outside any step):
+        /// the ended period's "physics:" line now, right after the match clock's "match N ended" line, instead of at the next step
+        /// (the steps still write it when this was not called; never twice). The bots' lines keep their own match (the ramp calls
+        /// of a GS World: its bots can go on for the 10 s before an empty GS World is removed). Never throws.
+        /// </summary>
+        public static void MatchPeriodChanged(int before, int now)
+        {
+            try
+            {
+                int endedMatch;
+                StepCounters[] ended;
+                lock (physicsGate) ended = NextPhysicsMatchLocked(now, out endedMatch);
+                if (ended != null) PhysicsInfo(EndedMatchLine(endedMatch, ended));
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         /// <summary>Held by another World's step, or ('auto') a step that began without the gate is still running.</summary>
         private static bool GateBusy(int mode)
         {
@@ -528,12 +553,12 @@ namespace McvsOffline
             return game == 0 ? StepThreadUnknown : game == managedThreadId ? StepOnGameThread : StepOnOtherThread;
         }
 
-        /// <summary>The current match's number, or -1 when not known (no <see cref="MatchNumber"/>, or it failed).</summary>
+        /// <summary>The current match period, or -1 when not known (no <see cref="MatchPeriod"/>, or it failed).</summary>
         private static int PhysicsMatch()
         {
             try
             {
-                Func<int> match = MatchNumber;
+                Func<int> match = MatchPeriod;
                 return match == null ? -1 : match();
             }
             catch (Exception)
@@ -558,10 +583,10 @@ namespace McvsOffline
         }
 
         /// <summary>
-        /// Under <see cref="physicsGate"/>: when <paramref name="match"/> is above the counted one, copies of the ended match's
-        /// counters for its line (null when it had no step or the line limit was reached; <paramref name="endedMatch"/> its number)
-        /// and fresh counters. A lower number is ignored (build 33 review: read before the lock, a thread can bring a number that
-        /// another thread's step has already moved past; match numbers only go up).
+        /// Under <see cref="physicsGate"/>: when the period <paramref name="match"/> is above the counted one, copies of the ended
+        /// period's counters for its line (null when it had no step or the line limit was reached; <paramref name="endedMatch"/>
+        /// its period) and fresh counters. A lower period is ignored (build 33 review: read before the lock, a thread can bring a
+        /// period that another thread's step has already moved past; periods only go up).
         /// </summary>
         private static StepCounters[] NextPhysicsMatchLocked(int match, out int endedMatch)
         {
@@ -578,10 +603,13 @@ namespace McvsOffline
             return ended;
         }
 
-        private static string EndedMatchLine(int match, StepCounters[] counters)
+        /// <summary>
+        /// "physics: match 2 (from the creation of its GS World until the player left it): steps ...; step gate always" (build 34;
+        /// also "after match 2 (until the next match's GS World): ..." and "before the first match: ...", as the "frames:" lines).
+        /// </summary>
+        private static string EndedMatchLine(int period, StepCounters[] counters)
         {
-            return "physics: (" + (match == 0 ? "before the first match" : "match " + match.ToString(CultureInfo.InvariantCulture) +
-                   " ended, from its GS lobbyconfigs to the next match's") + ") " + DescribeSteps(counters) + "; step gate " + StepGateMode;
+            return "physics: " + MatchClock.Span(period) + ": " + DescribeSteps(counters) + "; step gate " + StepGateMode;
         }
 
         private static bool HasSteps(StepCounters[] counters)
@@ -643,7 +671,8 @@ namespace McvsOffline
         /// many lasted 4 ms or more and 16 ms or more (a frame at 60 FPS), to tell an in-match stutter of the gate from noise.
         /// Since build 33 (issue #21): the gate's mode, and every step's time and gate waits split by the thread that stepped
         /// (the game thread steps the TS/GS Worlds; the client's deferred step usually runs on a loading-pool thread), with the
-        /// overlaps, for the whole process and for the current match (measured with the gate off too).
+        /// overlaps, for the whole process and for the current match period (measured with the gate off too; build 34: "match 2 so
+        /// far" from its GS World's creation, "after match 2 so far" once the player left it).
         /// </summary>
         public static string DescribePhysics()
         {
@@ -669,7 +698,7 @@ namespace McvsOffline
             text += "; " + DescribeSteps(total);
             if (match > 0 || counted > 0)
             {
-                text += "; match " + (match >= 0 ? match : counted).ToString(CultureInfo.InvariantCulture) + " so far: " +
+                text += "; " + MatchClock.Name(match >= 0 ? match : counted) + " so far: " +
                         ((match >= 0 && match != counted) || current == null ? "no step yet" : DescribeSteps(current));
             }
             return text;

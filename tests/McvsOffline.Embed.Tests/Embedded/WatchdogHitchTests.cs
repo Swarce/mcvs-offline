@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using McvsOffline.Embedded.Diagnostics;
+using McvsOffline.Embed.Tests.Support;
 using Xunit;
 
 namespace McvsOffline.Embed.Tests.Embedded
@@ -118,7 +119,9 @@ namespace McvsOffline.Embed.Tests.Embedded
 
         /// <summary>
         /// Build 33 (issue #21): the probe's polls sample the game's last frame time (<c>GameApplication.time</c>) into a histogram
-        /// that restarts at every match with one "frames:" line for the one that ended (before the first match included).
+        /// that restarts at every match with one "frames:" line for the one that ended (before the first match included). Build
+        /// 34: the matches are <see cref="MatchClock"/>'s (a GS World's, until the player leaves it), so a match's line comes when
+        /// it ends, the last one's too, and the time after it has its own.
         /// </summary>
         [Fact]
         public void FrameTimesGetAHistogramPerMatch()
@@ -126,41 +129,42 @@ namespace McvsOffline.Embed.Tests.Embedded
             var notices = new ConcurrentQueue<string>();
             var game = new HitchGame8();
             HitchGame8.Instance = game;
-            int match = 0;
+            MatchClockFakes.GameApplication app = MatchClockFakes.Attached();
             // 9.5 ms: a 120 FPS frame a little late (dt jitters around 8.3 ms at a steady 120 FPS) is not counted as late.
             game.FrameSeconds = 0.0095;
             var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, null)
             {
                 Notice = s => notices.Enqueue(s),
                 HitchMs = GameThreadWatchdog.DefaultHitchMs,
-                MatchNumber = () => Volatile.Read(ref match),
+                MatchPeriod = () => MatchClock.Period,
             };
             Assert.True(watchdog.Bind(typeof(HitchGame8)));
             game.Start();
             watchdog.Start();
             try
             {
+                Func<int> frameLines = () => notices.Count(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal));
                 Assert.True(SpinWait.SpinUntil(() => watchdog.FrameSamples >= 5, 10000));
                 Assert.Contains("; frames so far: ", watchdog.Describe());
-                Volatile.Write(ref match, 1);
-                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal)), 5000));
+                MatchClockFakes.World gs = app.Add(true, "gs");
+                Assert.True(SpinWait.SpinUntil(() => frameLines() == 1, 5000));
                 string before = notices.Single(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal));
                 Assert.StartsWith("[watchdog] frames: before the first match: ", before);
                 Assert.Contains(" frame-time samples (the game's last frame, one per 100 ms poll): mean 9.5 ms, longest 9.5 ms; over 10.0 ms 0.0% (0), " +
                                 "over 13.3 ms 0.0% (0), over 20.0 ms 0.0% (0), over 40.0 ms 0.0% (0); 0 hitches of 700 ms or more", before);
                 Assert.EndsWith("; the next histogram starts now", before);
 
-                // Match 1: 25 ms frames, then 50 ms ones; the line comes when match 2 begins.
+                // Match 1: 25 ms frames, then 50 ms ones; the line comes when the player leaves its GS World (no next match).
                 // (The poll that wrote the line may sample one last 9.5 ms frame into match 1.)
                 game.FrameSeconds = 0.025;
                 Thread.Sleep(600);
                 game.FrameSeconds = 0.050;
                 Thread.Sleep(400);
-                Assert.Contains("; frames of match 1: ", watchdog.Describe());
-                Volatile.Write(ref match, 2);
-                Assert.True(SpinWait.SpinUntil(() => notices.Count(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal)) == 2, 5000));
+                Assert.Contains("; frames in match 1: ", watchdog.Describe());
+                gs.Server.Close();
+                Assert.True(SpinWait.SpinUntil(() => frameLines() == 2, 5000));
                 string first = notices.Last(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal));
-                Assert.StartsWith("[watchdog] frames: match 1 (from its GS lobbyconfigs to the next match's): ", first);
+                Assert.StartsWith("[watchdog] frames: match 1 (from the creation of its GS World until the player left it): ", first);
                 Assert.Contains("longest 50.0 ms; over 10.0 ms ", first);
                 var over20 = Regex.Match(first, @"over 20\.0 ms \d+\.\d% \((\d+)\)");
                 Assert.True(over20.Success, first);
@@ -169,12 +173,210 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(over33.Success, first);
                 Assert.InRange(int.Parse(over33.Groups[2].Value), 1, 100);
                 Assert.True(double.Parse(over33.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) < 100.0, first);
+
+                // The menu after it, until the next match's GS World.
+                game.FrameSeconds = 0.0095;
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Describe().Contains("; frames after match 1: "), 5000));
+                app.Add(true, "gs");
+                Assert.True(SpinWait.SpinUntil(() => frameLines() == 3, 5000));
+                Assert.StartsWith("[watchdog] frames: after match 1 (until the next match's GS World): ",
+                                  notices.Last(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal)));
             }
             finally
             {
                 watchdog.Stop();
                 game.Stop();
                 HitchGame8.Instance = null;
+                MatchClockFakes.Detach();
+            }
+        }
+
+        /// <summary>
+        /// Build 34 (issue #21): the device's thermal status and CPU frequencies are read by the watchdog thread only (bound at its
+        /// start; never the game thread, never the test's thread), said once at the first read, shown fresh in each HITCH snapshot and
+        /// per match period in the "frames:" line (the thermal status at the start, at the end and the highest; the CPU MHz).
+        /// </summary>
+        [Fact]
+        public void TheDeviceIsReadByTheWatchdogThreadOnlyAndShownInTheHitchAndFramesLines()
+        {
+            var notices = new ConcurrentQueue<string>();
+            var game = new HitchGame12();
+            HitchGame12.Instance = game;
+            MatchClockFakes.GameApplication app = MatchClockFakes.Attached();
+            var thermal = new DeviceStateTests.FakeThermal { Statuses = { 1 }, Headrooms = { 0.62f } };
+            DeviceStateTests.FakeSysfs fs = DeviceStateTests.Phone();
+            var device = new DeviceMonitor(thermal, new CpuFreqReader(fs, CpuFreqReader.Root));
+            var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                HitchMs = 400,
+                MatchPeriod = () => MatchClock.Period,
+                Device = device,
+            };
+            Assert.True(watchdog.Bind(typeof(HitchGame12)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] device: ", StringComparison.Ordinal)), 10000));
+                Assert.Equal("[watchdog] device: thermal status from FakePowerManager (API 34), headroom (1.0: severe throttling) from getThermalHeadroom(0); " +
+                             "CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most 1785/2496/3000 MHz) from cpufreq/policy*/scaling_cur_freq; " +
+                             "read every 5 s and at each hitch, by the watchdog thread only",
+                             notices.Single(n => n.StartsWith("[watchdog] device: ", StringComparison.Ordinal)));
+                Assert.True(SpinWait.SpinUntil(() => watchdog.FrameSamples >= 3, 10000));
+
+                // The test's thread reads nothing (the status line only shows the cached reading).
+                int reads = fs.Reads;
+                Assert.False(device.Sample(Environment.TickCount + 60000, true));
+                Assert.True(device.RefusedCalls >= 1);
+                Assert.Equal(reads, fs.Reads);
+                Assert.StartsWith("device: thermal light, headroom 0.62; cpu MHz 1785/2400/2995 of 1785/2496/3000 (read ", device.Describe());
+
+                // A hitch more than a second after the last reading: read again, as the hitch finds the phone.
+                thermal.Statuses[0] = 2;
+                fs.Files[CpuFreqReader.Root + "/cpufreq/policy7/scaling_cur_freq"] = "1209600\n";
+                Thread.Sleep(1300);
+                game.Block(1200);
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)), 10000),
+                            string.Join("\n", notices));
+                string hitch = notices.Single(n => n.StartsWith("[watchdog] HITCH: ", StringComparison.Ordinal));
+                Assert.Contains("\n  server: server state\n  device: thermal moderate, headroom 0.62; cpu MHz 1785/2400/1209 of 1785/2496/3000 (read ", hitch);
+
+                // The period before the first match, then match 1: each "frames:" line has its device part.
+                MatchClockFakes.World gs = app.Add(true, "gs");
+                Func<string[]> frameLines = () => notices.Where(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal)).ToArray();
+                Assert.True(SpinWait.SpinUntil(() => frameLines().Length == 1, 5000));
+                string before = frameLines()[0];
+                Assert.StartsWith("[watchdog] frames: before the first match: ", before);
+                Assert.Contains("; 1 hitch of 400 ms or more; device: thermal light at the start, moderate at the end, highest moderate, headroom 0.62 at the end; " +
+                                "cpu MHz mean 1785/2400/", before);
+                Assert.Contains(", lowest 1785/2400/1209 of 1785/2496/3000 (", before);
+                Assert.Matches(@" \(\d+ reads?\); the next histogram starts now$", before);
+                thermal.Statuses[0] = 0;
+                Thread.Sleep(1200);
+                gs.Server.Close();
+                Assert.True(SpinWait.SpinUntil(() => frameLines().Length == 2, 5000));
+                Assert.Contains("; device: thermal moderate at the start, none at the end, highest moderate, headroom 0.62 at the end; cpu MHz mean ", frameLines()[1]);
+
+                // Every read of the device ran on the watchdog's thread.
+                Assert.NotEmpty(thermal.Threads);
+                Assert.Equal(new[] { "mcvs-watchdog" }, thermal.Threads.Distinct().ToArray());
+                Assert.Equal(new[] { "mcvs-watchdog" }, fs.Threads.Distinct().ToArray());
+                Assert.DoesNotContain(game.ThreadName, thermal.Threads);
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                HitchGame12.Instance = null;
+                MatchClockFakes.Detach();
+            }
+        }
+
+        /// <summary>
+        /// Build 34: the game thread has no managed name (the device's lines said '' and '?'); its native name is read once by the
+        /// watchdog thread (never per normalize, never on the game thread) and used by the status line and the normalize lines, with
+        /// one rendering ("'Thread-31'", or "(no name)"). Off (PC: Windows has no such name here), nothing changes.
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AnUnnamedGameThreadGetsItsNativeNameOnce(bool native)
+        {
+            var notices = new ConcurrentQueue<string>();
+            var game = new HitchGame11 { ThreadName = null };
+            HitchGame11.Instance = game;
+            var threads = new NamedThreads { Native = "Thread-31" };
+            var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                Threads = threads,
+                NativeThreadName = native,
+            };
+            Assert.True(watchdog.Bind(typeof(HitchGame11)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] game thread is tid ", StringComparison.Ordinal)), 10000));
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                string announced = notices.Single(n => n.StartsWith("[watchdog] game thread is tid ", StringComparison.Ordinal));
+                if (native)
+                {
+                    Assert.EndsWith(" 'Thread-31' (its native name: the managed one is not set)", announced);
+                    Assert.Contains(" 'Thread-31', last work item ", watchdog.Describe());
+                    Assert.Equal("Thread-31", GameThreadWatchdog.GameThreadName);
+                    Assert.Equal(1, threads.Reads);
+                }
+                else
+                {
+                    Assert.EndsWith(" (no name)", announced);
+                    Assert.Contains(" (no name), last work item ", watchdog.Describe());
+                    Assert.Null(GameThreadWatchdog.GameThreadName);
+                    Assert.Equal(0, threads.Reads);
+                }
+                Assert.Equal("(no name)", GameThreadWatchdog.ThreadLabel(null));
+                Assert.Equal("(no name)", GameThreadWatchdog.ThreadLabel(""));
+                Assert.Equal("'x'", GameThreadWatchdog.ThreadLabel("x"));
+                Assert.Equal(GameThreadWatchdog.ThreadLabel(null), GameDataHooks.ThreadLabel(null));
+                Assert.Equal(GameThreadWatchdog.ThreadLabel("Thread-31"), GameDataHooks.ThreadLabel("Thread-31"));
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                HitchGame11.Instance = null;
+            }
+        }
+
+        /// <summary>
+        /// Build 34 review: a HITCH snapshot reads the game thread's state and the busiest threads before it reads the device (a slow
+        /// Binder call or sysfs read on a hot phone must not delay the one piece of evidence the snapshot exists for); the device
+        /// line keeps its place under the server line.
+        /// </summary>
+        [Fact]
+        public void AHitchReadsTheGameThreadBeforeTheDevice()
+        {
+            var notices = new ConcurrentQueue<string>();
+            var events = new ConcurrentQueue<string>();
+            var game = new HitchGame13();
+            HitchGame13.Instance = game;
+            var thermal = new OrderedThermal { Events = events };
+            DeviceStateTests.FakeSysfs fs = DeviceStateTests.Phone();
+            var device = new DeviceMonitor(thermal, new CpuFreqReader(fs, CpuFreqReader.Root));
+            var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                HitchMs = 400,
+                Device = device,
+                Threads = new OrderedThreads { Events = events },
+            };
+            Assert.True(watchdog.Bind(typeof(HitchGame13)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] device: ", StringComparison.Ordinal)), 10000));
+                Assert.True(SpinWait.SpinUntil(() => watchdog.FrameSamples >= 3, 10000));
+                Thread.Sleep(1300);
+                while (events.TryDequeue(out _))
+                {
+                }
+                game.Block(1200);
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)), 10000),
+                            string.Join("\n", notices));
+                string hitch = notices.Single(n => n.StartsWith("[watchdog] HITCH: ", StringComparison.Ordinal));
+                Assert.Contains("\n  server: server state\n  device: thermal light; cpu MHz ", hitch);
+                Assert.Contains("\n  game thread ", hitch);
+                string[] order = events.ToArray();
+                int describe = Array.IndexOf(order, "describe"), busiest = Array.IndexOf(order, "busiest"), status = Array.IndexOf(order, "thermal");
+                Assert.True(describe >= 0 && busiest > describe && status > busiest, string.Join(", ", order));
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                HitchGame13.Instance = null;
             }
         }
 
@@ -562,6 +764,9 @@ namespace McvsOffline.Embed.Tests.Embedded
             /// <summary>The fake game thread's managed id.</summary>
             public int ThreadId;
 
+            /// <summary>The fake game thread's managed name (null: none, as the real game thread's).</summary>
+            public string ThreadName = "fake-game";
+
             /// <summary>Like <c>GameApplication.Interrupted</c>: true in the background, where no frame runs.</summary>
             public bool Interrupted { get; set; }
 
@@ -598,7 +803,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                         while (queue.TryDequeue(out var item)) item.Item1(item.Item2);
                         Thread.Sleep(16);
                     }
-                }) { IsBackground = true, Name = "fake-game" }.Start();
+                }) { IsBackground = true, Name = ThreadName }.Start();
             }
 
             public void Block(int ms)
@@ -675,6 +880,101 @@ namespace McvsOffline.Embed.Tests.Embedded
         private sealed class HitchGame10 : GameLoop
         {
             public static HitchGame10 Instance { get; set; }
+        }
+
+        private sealed class HitchGame11 : GameLoop
+        {
+            public static HitchGame11 Instance { get; set; }
+        }
+
+        private sealed class HitchGame12 : GameLoop
+        {
+            public static HitchGame12 Instance { get; set; }
+        }
+
+        private sealed class HitchGame13 : GameLoop
+        {
+            public static HitchGame13 Instance { get; set; }
+        }
+
+        /// <summary>A thermal source that says when it is read, in one queue with <see cref="OrderedThreads"/>.</summary>
+        private sealed class OrderedThermal : IThermalSource
+        {
+            public ConcurrentQueue<string> Events;
+
+            public string Name { get { return "FakePowerManager (API 34)"; } }
+
+            public bool HasHeadroom { get { return false; } }
+
+            public string Open()
+            {
+                return null;
+            }
+
+            public int Status()
+            {
+                Events.Enqueue("thermal");
+                return 1;
+            }
+
+            public float Headroom(int forecastSeconds)
+            {
+                return DeviceSample.NoValue;
+            }
+        }
+
+        /// <summary>A snapshot that says when the game thread and the busiest threads are read.</summary>
+        private sealed class OrderedThreads : IThreadSnapshot
+        {
+            public ConcurrentQueue<string> Events;
+
+            public string Name(int tid)
+            {
+                return "Thread-31";
+            }
+
+            public string Describe(int tid)
+            {
+                Events.Enqueue("describe");
+                return "'Thread-31' state R";
+            }
+
+            public string BusiestTitle { get { return "busiest"; } }
+
+            public string Source { get { return "fake"; } }
+
+            public System.Collections.Generic.List<string> Busiest(int gameTid, int max)
+            {
+                Events.Enqueue("busiest");
+                return new System.Collections.Generic.List<string>();
+            }
+        }
+
+        /// <summary>A snapshot whose native names are given (Android: /proc/self/task/&lt;tid&gt;/comm; Windows: none).</summary>
+        private sealed class NamedThreads : IThreadSnapshot
+        {
+            public string Native;
+            public int Reads;
+
+            public string Name(int tid)
+            {
+                Interlocked.Increment(ref Reads);
+                return Native;
+            }
+
+            public string Describe(int tid)
+            {
+                return "'" + Native + "' state R";
+            }
+
+            public string BusiestTitle { get { return "busiest"; } }
+
+            public string Source { get { return "fake"; } }
+
+            public System.Collections.Generic.List<string> Busiest(int gameTid, int max)
+            {
+                return new System.Collections.Generic.List<string>();
+            }
         }
     }
 

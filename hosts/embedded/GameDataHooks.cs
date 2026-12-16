@@ -49,6 +49,12 @@ namespace McvsOffline
     /// once per due periodic autosave of a server World's profile (issue #21: the GS World's autosave during a match, a profile
     /// save on the game thread). Settings <c>embedded.profile.gsMatchAutoSave</c> (<see cref="ConfigureProfileSaves"/>, default
     /// false) leaves out the GS World's; the TS World's and every other save are the game's.</item>
+    /// <item>Patch 'fastsave', build 34 (Gameloft.OnlinePlatform <c>ProfileSection.IsModified</c>, <c>Federation.SendRequest</c>,
+    /// <c>FedRequestMessage.PrepareToSend</c>): <see cref="ProfileModified"/> answers a save's "is the profile modified?" without a
+    /// normalize when the saved and the new text are the same (not modified) or differ in length (modified), and
+    /// <see cref="RequestLogParameters"/> gives the game's request log lines a summary of long parameters instead of their URL
+    /// encoding (the body keeps its own). Settings <c>embedded.profile.fastSave</c> (<see cref="ConfigureFastSave"/>, default true);
+    /// false is the game's code for both.</item>
     /// </list>
     /// </summary>
     public static class GameDataHooks
@@ -99,6 +105,36 @@ namespace McvsOffline
         /// <summary>settings.json key of <see cref="ConfigureProfileSaves"/> (patch 'gsautosave', build 33).</summary>
         public const string GsMatchAutoSaveKey = "embedded.profile.gsMatchAutoSave";
 
+        /// <summary>settings.json key of <see cref="ConfigureFastSave"/> (patch 'fastsave', build 34).</summary>
+        public const string FastSaveKey = "embedded.profile.fastSave";
+
+        /// <summary>
+        /// Build 34 (patch 'fastsave'): <see cref="ProfileModified"/> answers "modified" for texts of other lengths only for the
+        /// gameProfile (<see cref="GameProfileSectionType"/>) and only when the longer one has at least this many characters. Build 34
+        /// review: the other sections (the standard, snapshot and matchers sections of <c>SaveSections</c>; some of them 16 K to 64 K
+        /// characters on the owner's unlock-all profile) keep the game's compare whatever their length.
+        /// </summary>
+        public const int FastSaveMinChars = NormalizeCacheMinChars;
+
+        /// <summary>
+        /// Build 34 review: the name of the game's gameProfile section type (Game.dll <c>Game.GameProfileSection</c>, whose
+        /// <c>ProfileString</c> is the writer's stored text): the only section <see cref="ProfileModified"/> answers "modified" for by
+        /// the lengths, and the only one its status counters count. A type derived from it counts too.
+        /// </summary>
+        public const string GameProfileSectionType = "GameProfileSection";
+
+        /// <summary>Build 34: request parameters of at most this many characters (names and values) keep the game's log text.</summary>
+        public const int LogParametersMaxChars = 4096;
+
+        /// <summary>Build 34: at most this many parameter names in a summary.</summary>
+        public const int LogParametersNames = 12;
+
+        /// <summary>Build 34: at most this many "json normalize: ... (fastsave)" lines per process (then only the status counters).</summary>
+        public const int FastSaveLineLimit = 60;
+
+        /// <summary>Build 34: at most this many "fastsave: a game log line ..." lines per process (then only the status counters).</summary>
+        public const int LogParametersLineLimit = 10;
+
         /// <summary>A template read of this source gets its callers in its "templates:" line (the profile text's reads).</summary>
         public const string ProfileTemplateSource = "DefaultProfile.tx";
 
@@ -146,14 +182,22 @@ namespace McvsOffline
         private static string lastSave;
         private static string lastSaveWorld;
         private static readonly Dictionary<string, int> savesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
-        private static readonly Dictionary<string, int> matchSavesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
-        private static int savesMatch = -1;
+        private static readonly Dictionary<string, int> periodSavesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static int savesPeriod = -1;      // the match period of periodSavesByWorld (build 34)
+        private static int notSaves;             // FromObject(GameObject) calls that are not saves (GameObject's default template)
+        private static int matchLines;
         // gsautosave (the counts under gate). Until the host configures it: the game's autosave.
         private static volatile bool gsMatchAutoSave = true;
         private static int autoSaveLines;
         private static readonly Dictionary<string, int> autoSavesDue = new Dictionary<string, int>(StringComparer.Ordinal);
         private static int autoSavesSkipped, matchAutoSavesSkipped;
-        private static int autoSavesMatch = -1;
+        private static readonly Dictionary<string, int> matchAutoSavesDue = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static int autoSavesMatch = -1;   // the match number (not the period) of matchAutoSaves*
+        // fastsave (Interlocked). Until the host configures it: on (the patch is only there when the player chose it).
+        private static volatile bool fastSave = true;
+        private static int fastSame, fastLengths, fastCompared, fastOff, fastLines;
+        private static int paramsSummarized, paramsLines;
+        private static long paramsCharsNotEncoded;
         // The reads that ended on this thread, newest last (start, inclusive ticks): a read that ends takes out those that started
         // after it (they ran inside it: a non-local @base, BindBase -> TemplateManager.GetTemplate -> a nested ReadDefaultTemplate).
         private const int NestedSlots = 32;
@@ -168,13 +212,30 @@ namespace McvsOffline
         }
 
         /// <summary>
-        /// Build 33: the current match's number (the host: the GS lobbyconfigs requests so far; 0 before the first) for the status
-        /// line's profile saves per World "this match"; null: totals only. Must not block.
+        /// Build 34: the current match period (the host: <c>MatchClock.Period</c>): 0 before the first match, 2k-1 during match k
+        /// (from the creation of its GS World until the player left it), 2k after it, until the next match. For the status line's
+        /// profile saves per World in the current period and the autosaves per match; null: totals only. Must not block. (Build
+        /// 33 counted the GS lobbyconfigs requests, two per automatch.)
         /// </summary>
-        public static Func<int> MatchNumber { get; set; }
+        public static Func<int> MatchPeriod { get; set; }
+
+        /// <summary>
+        /// Build 34: a period's text for the closing line of a match (the host: <c>MatchClock.Span</c>, which says how the match
+        /// ended); null: "match 2".
+        /// </summary>
+        public static Func<int, string> PeriodSpan { get; set; }
+
+        /// <summary>At most this many "profile: match N" closing lines per process.</summary>
+        public const int MatchLineLimit = 200;
 
         /// <summary>The managed thread id of the game thread, 0 when not known (the host: the watchdog's first heartbeat).</summary>
         public static Func<int> GameThreadId { get; set; }
+
+        /// <summary>
+        /// Build 34: the game thread's name for the "json normalize" lines when it has no managed name (the host: the watchdog's
+        /// copy of its native name, read once off the game thread); null: none.
+        /// </summary>
+        public static Func<string> GameThreadName { get; set; }
 
         // ------------------------------------------------------------------------------------------------ crmtables
 
@@ -559,7 +620,20 @@ namespace McvsOffline
                 catch (Exception)
                 {
                 }
-                sb.Append("; thread '").Append(thread.Name ?? "").Append("' #").Append(id.ToString(CultureInfo.InvariantCulture))
+                string name = thread.Name;
+                if (string.IsNullOrEmpty(name) && gameId != 0 && id == gameId)
+                {
+                    // Build 34: the game thread has no managed name; the watchdog read its native one once (no file read here).
+                    try
+                    {
+                        Func<string> gameName = GameThreadName;
+                        if (gameName != null) name = gameName();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                sb.Append("; thread ").Append(ThreadLabel(name)).Append(" #").Append(id.ToString(CultureInfo.InvariantCulture))
                   .Append(gameId == 0 ? " (game thread not known yet)" : id == gameId ? " (the game thread)" : " (not the game thread)");
                 if (started != 0)
                 {
@@ -595,6 +669,207 @@ namespace McvsOffline
             {
                 return "";
             }
+        }
+
+        // ------------------------------------------------------------------------------------------------ fastsave
+
+        /// <summary>
+        /// settings.json <c>embedded.profile.fastSave</c> (patch 'fastsave', build 34): true (the default the host writes) lets
+        /// <see cref="ProfileModified"/> and <see cref="RequestLogParameters"/> answer; false is the game's code for both (the
+        /// normalized compare of every save, the URL encoding in every request log line). Read at start.
+        /// </summary>
+        public static void ConfigureFastSave(bool on)
+        {
+            fastSave = on;
+        }
+
+        /// <summary>The value <see cref="ConfigureFastSave"/> set (true until then).</summary>
+        public static bool FastSave { get { return fastSave; } }
+
+        /// <summary>
+        /// Called by the patched <c>ProfileSection.IsModified</c> (patch 'fastsave', <c>McvsFastSave.IsModified</c>) with the section and
+        /// the texts the game's getters gave (<c>SavedProfileString</c>, then <c>ProfileString</c>), on the thread that saves (the
+        /// game thread for every profile save). 0: not modified, 1: modified, 2: the game's compare
+        /// (<c>Json.NormalizeJsonString(saved) != Json.NormalizeJsonString(current)</c>, on the same two strings).
+        /// <list type="bullet">
+        /// <item>0 for the same text (ordinal; the same object or the same characters): <c>NormalizeJsonString</c> is a pure function
+        /// of its string (a parse, a sort of every object's properties by name, a compact write), so the game's two results are equal
+        /// and its answer is false. Both null is the same text too (the game: null != null, false).</item>
+        /// <item>1 when the section is the gameProfile (<see cref="GameProfileSectionType"/>), both texts are non-empty, their lengths
+        /// differ and the longer has at least <see cref="FastSaveMinChars"/> characters. Normalized texts that are equal can come from raw texts of other lengths only through formatting (whitespace,
+        /// escapes, number or date spellings) the game's writers (<c>TObject.ToString("j")</c>, <c>ToCompactString</c>) do not
+        /// produce for the same data; if it happens, the answer adds a save of the same data, it never leaves one out. The one
+        /// other difference: a text the game's Newtonsoft cannot read makes the game's compare throw (the save's caller swallows
+        /// it: no save); here the save goes ahead with it.</item>
+        /// <item>2 otherwise: equal lengths with other characters (a number changed to another of the same length), a null or empty
+        /// text, small texts, every other section of other text whatever its length (the standard, snapshot and matchers sections),
+        /// the switch off, any failure here.</item>
+        /// </list>
+        /// Large texts (at least <see cref="NormalizeLogMinChars"/>) get a "json normalize:" line (at most <see cref="FastSaveLineLimit"/>
+        /// per process) that says what was decided; the gameProfile's answers for texts of <see cref="FastSaveMinChars"/> or more count
+        /// in the status line. Never throws (2 on any failure).
+        /// </summary>
+        public static int ProfileModified(object section, string saved, string current)
+        {
+            try
+            {
+                int savedLength = saved == null ? -1 : saved.Length, currentLength = current == null ? -1 : current.Length;
+                bool profile = IsGameProfileSection(section);
+                bool large = profile && Math.Max(savedLength, currentLength) >= FastSaveMinChars;
+                int answer;
+                string why;
+                if (!fastSave)
+                {
+                    answer = 2;
+                    why = "the game's compare (" + FastSaveKey + " false)";
+                    if (large) Interlocked.Increment(ref fastOff);
+                }
+                else if (ReferenceEquals(saved, current) || (savedLength == currentLength && string.Equals(saved, current, StringComparison.Ordinal)))
+                {
+                    answer = 0;
+                    why = "the same text: not modified, no normalize (fastsave)";
+                    if (large) Interlocked.Increment(ref fastSame);
+                }
+                else if (savedLength > 0 && currentLength > 0 && savedLength != currentLength && large)
+                {
+                    answer = 1;
+                    why = "the lengths differ: modified, no normalize (fastsave)";
+                    Interlocked.Increment(ref fastLengths);
+                }
+                else
+                {
+                    answer = 2;
+                    why = savedLength == currentLength && savedLength > 0
+                        ? "the same length, other text: the game's compare (both texts normalized; fastsave answers only for the same text or other lengths)"
+                        : profile
+                            ? "the game's compare (fastsave answers only for the same text or other lengths of a large text)"
+                            : "the game's compare (fastsave answers other lengths only for the gameProfile)";
+                    if (large) Interlocked.Increment(ref fastCompared);
+                }
+                if (Math.Max(savedLength, currentLength) >= NormalizeLogMinChars && Interlocked.Increment(ref fastLines) <= FastSaveLineLimit)
+                {
+                    Info("json normalize: " + (answer == 2 ? "" : "skipped: ") + "ProfileSection.IsModified of a " +
+                         (section == null ? "null section" : section.GetType().Name) + ", " + Chars(savedLength) + " saved and " +
+                         Chars(currentLength) + " now: " + why + NormalizeContext(0));
+                }
+                return answer;
+            }
+            catch (Exception)
+            {
+                return 2;
+            }
+        }
+
+        /// <summary>True for the game's gameProfile section (<see cref="GameProfileSectionType"/>, or a type derived from it).</summary>
+        private static bool IsGameProfileSection(object section)
+        {
+            if (section == null) return false;
+            for (Type t = section.GetType(); t != null && t != typeof(object); t = t.BaseType)
+            {
+                if (string.Equals(t.Name, GameProfileSectionType, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        private static string Chars(int length)
+        {
+            return length < 0 ? "null" : length.ToString(CultureInfo.InvariantCulture) + " chars";
+        }
+
+        /// <summary>
+        /// Called by the patched log lines of <c>Federation.SendRequest</c> ("Send http request: ... with parameters") and
+        /// <c>FedRequestMessage.PrepareToSend</c> ("Send POST/DELETE request ... with parameters") (patch 'fastsave',
+        /// <c>McvsFastSave.LogParameters</c>) in place of <c>Parameters.ToString()</c>, the URL encoding of every parameter that only
+        /// those lines use (<c>Gameloft.Log.Info</c> takes a string: the encode always runs; game.log cuts the line at 8,192 characters).
+        /// Null: the game's own text (parameters of at most <see cref="LogParametersMaxChars"/> characters, names and values; the
+        /// switch off; anything this cannot read). Else a bounded summary instead: "(not URL-encoded for this log line by MCVS Encore:
+        /// 2 parameters, 624361 chars: data 624321 chars, access_token 40 chars)". The values are read through
+        /// <c>RequestValue.StringValue</c> (the text the encode would get), never encoded. The first <see cref="LogParametersLineLimit"/>
+        /// summaries get a line; all count in the status line. Never throws (null on any failure).
+        /// </summary>
+        public static string RequestLogParameters(object parameters)
+        {
+            try
+            {
+                if (!fastSave) return null;
+                var dictionary = parameters as IDictionary;
+                if (dictionary == null) return null;
+                // Build 34 review: every request comes here twice (SendRequest, PrepareToSend); most are short, so the lengths are
+                // summed first and the names listed only for the long ones (the values' text is read again then: a property read).
+                long total = 0;
+                foreach (DictionaryEntry entry in dictionary)
+                {
+                    string key = entry.Key as string;
+                    total += (key == null ? 0 : key.Length) + ValueLength(entry.Value);
+                }
+                if (total <= LogParametersMaxChars) return null;
+                var names = new List<string>();
+                var lengths = new List<int>();
+                total = 0;
+                foreach (DictionaryEntry entry in dictionary)
+                {
+                    string key = entry.Key as string;
+                    int length = ValueLength(entry.Value);
+                    total += (key == null ? 0 : key.Length) + length;
+                    names.Add(key ?? "(null)");
+                    lengths.Add(length);
+                }
+                if (total <= LogParametersMaxChars) return null;
+                var sb = new System.Text.StringBuilder();
+                sb.Append(names.Count.ToString(CultureInfo.InvariantCulture)).Append(names.Count == 1 ? " parameter, " : " parameters, ")
+                  .Append(total.ToString(CultureInfo.InvariantCulture)).Append(" chars: ");
+                for (int i = 0; i < names.Count && i < LogParametersNames; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    string name = names[i];
+                    sb.Append(name.Length > 64 ? name.Substring(0, 64) + "..." : name).Append(' ')
+                      .Append(lengths[i].ToString(CultureInfo.InvariantCulture)).Append(" chars");
+                }
+                if (names.Count > LogParametersNames) sb.Append(", and ").Append((names.Count - LogParametersNames).ToString(CultureInfo.InvariantCulture)).Append(" more");
+                string summary = sb.ToString();
+                int n = Interlocked.Increment(ref paramsSummarized);
+                Interlocked.Add(ref paramsCharsNotEncoded, total);
+                if (Interlocked.Increment(ref paramsLines) <= LogParametersLineLimit)
+                {
+                    Info("fastsave: a game log line got a summary of its request parameters instead of their URL encoding (" + summary + "; " +
+                         n.ToString(CultureInfo.InvariantCulture) + " this start; the request body is encoded as before)");
+                }
+                return "(not URL-encoded for this log line by MCVS Encore: " + summary + ")";
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>The length of a request value's text (a string, or <c>RequestValue.StringValue</c>); 0 for null.</summary>
+        private static int ValueLength(object value)
+        {
+            if (value == null) return 0;
+            string text = value as string ?? Get(value, "StringValue") as string;
+            return text == null ? 0 : text.Length;
+        }
+
+        /// <summary>
+        /// "; fastsave: IsModified of large gameProfile texts: 2 the same text, 5 other lengths (no normalize), 1 the game's compare; request log
+        /// lines: 6 summarized (3745926 chars not URL-encoded)", or "; fastsave: off (embedded.profile.fastSave false): ...".
+        /// </summary>
+        private static string DescribeFastSave()
+        {
+            int same = Interlocked.CompareExchange(ref fastSame, 0, 0), lengths = Interlocked.CompareExchange(ref fastLengths, 0, 0);
+            int compared = Interlocked.CompareExchange(ref fastCompared, 0, 0), off = Interlocked.CompareExchange(ref fastOff, 0, 0);
+            int summarized = Interlocked.CompareExchange(ref paramsSummarized, 0, 0);
+            string text = "; fastsave: " + (fastSave ? "" : "off (" + FastSaveKey + " false): ");
+            if (same + lengths + compared + off == 0) text += "no IsModified of a large gameProfile text yet (or no 'fastsave' patch)";
+            else
+            {
+                text += "IsModified of large gameProfile texts: " + same.ToString(CultureInfo.InvariantCulture) + " the same text, " +
+                        lengths.ToString(CultureInfo.InvariantCulture) + " other lengths (no normalize), " +
+                        compared.ToString(CultureInfo.InvariantCulture) + " the game's compare" +
+                        (off > 0 ? ", " + off.ToString(CultureInfo.InvariantCulture) + " with the switch off" : "");
+            }
+            return text + "; request log lines: " + summarized.ToString(CultureInfo.InvariantCulture) + " summarized (" +
+                   Interlocked.Read(ref paramsCharsNotEncoded).ToString(CultureInfo.InvariantCulture) + " chars not URL-encoded)";
         }
 
         // ------------------------------------------------------------------------------------------------ templates
@@ -731,12 +1006,26 @@ namespace McvsOffline
             if (instance == null || instance.GetType().Name != "GameObject") return;
             string world = WorldOf(instance);
             long now = Stopwatch.GetTimestamp();
-            int match = CurrentMatch();
+            if (IsDefaultTemplateBuild(instance))
+            {
+                // Build 34: the first GameObject of a process builds GameObject's default template with FromObject
+                // (GameObject.InitTemplate, from World..ctor in GameApplication..ctor): not a save, not counted as one.
+                Interlocked.Increment(ref notSaves);
+                if (Interlocked.Increment(ref profileLines) <= ProfileLineLimit)
+                {
+                    string callers = Callers();
+                    Info("profile: TObject.FromObject(GameObject) in the " + world + " World, for " + (callers.Length > 0 ? callers : "?") + "; FromObject " +
+                         Ms(ticks) + "; not a profile save (GameObject's default template, built once per process), not counted as one");
+                }
+                return;
+            }
+            int match = CurrentPeriod();
             bool line = Interlocked.Increment(ref profileLines) <= ProfileLineLimit;
             string chain = line ? Callers() : null;
             string self = line ? world + ": " + (chain.Length > 0 ? chain : "?") : null;
             long previousStamp;
             string previous;
+            string closing;
             lock (gate)
             {
                 previousStamp = lastSaveStamp;
@@ -744,15 +1033,12 @@ namespace McvsOffline
                 lastSaveStamp = now;
                 lastSave = self ?? world + ": (no line: over the limit)";
                 lastSaveWorld = world;
-                // Build 33: the status line's saves per World, in all and in the current match (issue #21: the GS World's autosave).
-                if (match > savesMatch)   // build 33 review: match numbers only go up; a stale (lower) or failed (-1) read is ignored
-                {
-                    matchSavesByWorld.Clear();
-                    savesMatch = match;
-                }
+                // Build 33: the status line's saves per World, in all and in the current period (issue #21: the GS World's autosave).
+                closing = NextPeriodLocked(match);
                 Count(savesByWorld, world);
-                Count(matchSavesByWorld, world);
+                Count(periodSavesByWorld, world);
             }
+            if (closing != null) Info(closing);
             if (!line) return;
             string after = previous == null ? "the first of this start"
                 : Ms(now - previousStamp) + " after the previous one (" + previous + ")";
@@ -768,12 +1054,12 @@ namespace McvsOffline
             counts[key] = n + 1;
         }
 
-        /// <summary>The current match's number (0 without <see cref="MatchNumber"/>), or -1 when it failed (ignored by the counters).</summary>
-        private static int CurrentMatch()
+        /// <summary>The current match period (0 without <see cref="MatchPeriod"/>), or -1 when it failed (ignored by the counters).</summary>
+        private static int CurrentPeriod()
         {
             try
             {
-                Func<int> match = MatchNumber;
+                Func<int> match = MatchPeriod;
                 return match == null ? 0 : match();
             }
             catch (Exception)
@@ -782,21 +1068,130 @@ namespace McvsOffline
             }
         }
 
-        /// <summary>"; profile saves by World: GS 5, TS 3, client 2 (match 4: GS 2)" ("none yet").</summary>
+        /// <summary>Build 34: true during a match (odd period), as <c>MatchClock.IsMatch</c>.</summary>
+        private static bool IsMatchPeriod(int period)
+        {
+            return period > 0 && (period & 1) == 1;
+        }
+
+        /// <summary>The match a period belongs to (k for match k and the time after it), as <c>MatchClock.MatchOf</c>.</summary>
+        private static int MatchOfPeriod(int period)
+        {
+            return period <= 0 ? 0 : (period + 1) / 2;
+        }
+
+        /// <summary>"before the first match", "match 3", "after match 3", as <c>MatchClock.Name</c>.</summary>
+        private static string PeriodName(int period)
+        {
+            if (period <= 0) return "before the first match";
+            string k = MatchOfPeriod(period).ToString(CultureInfo.InvariantCulture);
+            return IsMatchPeriod(period) ? "match " + k : "after match " + k;
+        }
+
+        /// <summary>
+        /// Under <see cref="gate"/>: when <paramref name="period"/> is above the counted one, the period's saves start again and the
+        /// autosaves too when a new match began; returns the closing line of the match that ended ("profile: match 2 (...): profile
+        /// saves by World GS 3; periodic autosaves due GS 1 (left out 1)"), or null. A lower or failed (-1) period is ignored (build 33
+        /// review: periods only go up; read before the lock, a thread can bring one that another has already moved past).
+        /// </summary>
+        private static string NextPeriodLocked(int period)
+        {
+            if (period <= savesPeriod) return null;
+            string closing = null;
+            if (IsMatchPeriod(savesPeriod) && matchLines < MatchLineLimit)
+            {
+                matchLines++;
+                string span = PeriodName(savesPeriod);
+                try
+                {
+                    Func<int, string> spanOf = PeriodSpan;
+                    if (spanOf != null) span = spanOf(savesPeriod) ?? span;
+                }
+                catch (Exception)
+                {
+                }
+                bool sameMatch = autoSavesMatch == MatchOfPeriod(savesPeriod);
+                closing = "profile: " + span + ": profile saves by World " + (periodSavesByWorld.Count == 0 ? "none" : JoinCounts(periodSavesByWorld)) +
+                          "; periodic autosaves due " + (!sameMatch || matchAutoSavesDue.Count == 0 ? "none" : JoinCounts(matchAutoSavesDue)) +
+                          " (GS left out " + (sameMatch ? matchAutoSavesSkipped : 0).ToString(CultureInfo.InvariantCulture) + "; gsMatchAutoSave " +
+                          (gsMatchAutoSave ? "true" : "false") + ")";
+            }
+            periodSavesByWorld.Clear();
+            savesPeriod = period;
+            NextAutoSaveMatchLocked(MatchOfPeriod(period));
+            return closing;
+        }
+
+        /// <summary>Under <see cref="gate"/>: a new match number starts the per-match autosave counters again.</summary>
+        private static void NextAutoSaveMatchLocked(int match)
+        {
+            if (match <= autoSavesMatch) return;
+            matchAutoSavesSkipped = 0;
+            matchAutoSavesDue.Clear();
+            autoSavesMatch = match;
+        }
+
+        /// <summary>
+        /// Build 34: the match period changed (the host: <c>MatchClock.PeriodChanged</c>, on the game thread). When a match ended, its
+        /// closing line now ("profile: match 2 (...): profile saves by World ...; periodic autosaves due ..."), so the last match of a
+        /// start gets one too; the next save or autosave would write it otherwise. Never throws.
+        /// </summary>
+        public static void MatchPeriodChanged(int before, int now)
+        {
+            try
+            {
+                string closing;
+                lock (gate) closing = NextPeriodLocked(now);
+                if (closing != null) Info(closing);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// "; profile saves by World: GS 5, TS 3, client 2 (match 4 so far: GS 2)" ("none yet"; "after match 4 so far: TS 1" once
+        /// the player left the match's GS World).
+        /// </summary>
         private static string DescribeSaves()
         {
-            int match = MatchNumber != null ? CurrentMatch() : 0;
+            int period = MatchPeriod != null ? CurrentPeriod() : 0;
             lock (gate)
             {
-                if (savesByWorld.Count == 0) return "; profile saves by World: none yet";
+                string skipped = notSaves > 0 ? "; " + notSaves.ToString(CultureInfo.InvariantCulture) + " FromObject(GameObject) not a save (GameObject's default template)" : "";
+                if (savesByWorld.Count == 0) return "; profile saves by World: none yet" + skipped;
                 string text = "; profile saves by World: " + JoinCounts(savesByWorld);
-                if (match > 0)
+                if (period > 0)
                 {
-                    text += " (match " + match.ToString(CultureInfo.InvariantCulture) + " so far: " +
-                            (match != savesMatch || matchSavesByWorld.Count == 0 ? "none" : JoinCounts(matchSavesByWorld)) + ")";
+                    text += " (" + PeriodName(period) + " so far: " +
+                            (period != savesPeriod || periodSavesByWorld.Count == 0 ? "none" : JoinCounts(periodSavesByWorld)) + ")";
                 }
-                return text;
+                return text + skipped;
             }
+        }
+
+        /// <summary>
+        /// True for <c>GameObject.InitTemplate</c>'s FromObject (the first GameObject of the process builds GameObject's static
+        /// default template; <c>DefaultTemplate</c> is still null while FromObject runs, and set for every later one, the saves
+        /// among them). A GameObject without that property (another build, a test look-alike) counts as a save, as before.
+        /// </summary>
+        private static bool IsDefaultTemplateBuild(object gameObject)
+        {
+            try
+            {
+                PropertyInfo p = gameObject.GetType().GetProperty("DefaultTemplate", BindingFlags.Instance | BindingFlags.Public);
+                return p != null && p.GetIndexParameters().Length == 0 && p.GetValue(gameObject, null) == null;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>"'Thread-31'", or "(no name)": the same rendering as the watchdog's (GameThreadWatchdog.ThreadLabel).</summary>
+        internal static string ThreadLabel(string name)
+        {
+            return string.IsNullOrEmpty(name) ? "(no name)" : "'" + name + "'";
         }
 
         private static string JoinCounts(Dictionary<string, int> counts)
@@ -839,29 +1234,37 @@ namespace McvsOffline
             {
                 string world = WorldOf(profile);
                 bool skip = world == "GS" && !gsMatchAutoSave;
-                int match = CurrentMatch();
+                int period = CurrentPeriod();
+                // Build 34 review: only an autosave due during a match counts for that match (its closing line, "N this match",
+                // "N in match K"); one due after it (period 2k) counts in the totals only. The period counted is the highest seen
+                // (a stale or failed read counts where the clock already is).
+                bool inMatch;
+                int counted;
                 int skippedThisMatch;
+                string closing;
                 lock (gate)
                 {
+                    closing = NextPeriodLocked(period);
+                    counted = savesPeriod;
+                    inMatch = IsMatchPeriod(counted);
                     Count(autoSavesDue, world);
-                    if (match > autoSavesMatch)
-                    {
-                        matchAutoSavesSkipped = 0;
-                        autoSavesMatch = match;
-                    }
+                    if (inMatch) Count(matchAutoSavesDue, world);
                     if (skip)
                     {
                         autoSavesSkipped++;
-                        matchAutoSavesSkipped++;
+                        if (inMatch) matchAutoSavesSkipped++;
                     }
                     skippedThisMatch = matchAutoSavesSkipped;
                 }
+                if (closing != null) Info(closing);
                 if (Interlocked.Increment(ref autoSaveLines) <= AutoSaveLineLimit)
                 {
                     Info(skip
                         ? "profile: the GS World's periodic autosave is due: left out (" + GsMatchAutoSaveKey + " false; the match end and a player " +
-                          "leaving save the whole profile; asked again in AutoSaveIntervalMinutes; " + skippedThisMatch.ToString(CultureInfo.InvariantCulture) +
-                          " left out this match)"
+                          "leaving save the whole profile; asked again in AutoSaveIntervalMinutes; " +
+                          (inMatch ? skippedThisMatch.ToString(CultureInfo.InvariantCulture) + " left out this match)"
+                                   : (counted > 0 ? "after match " + MatchOfPeriod(counted).ToString(CultureInfo.InvariantCulture) : "not during a match") +
+                                     ": not counted for a match)")
                         : "profile: the " + world + " World's periodic autosave is due: the game's save (" +
                           (world == "GS" ? GsMatchAutoSaveKey + " true" : "only the GS World's can be left out") + ")");
                 }
@@ -873,15 +1276,20 @@ namespace McvsOffline
             }
         }
 
-        /// <summary>"; periodic autosaves due: GS 2, TS 1 (GS left out 2, 1 this match)" or "" when none was due yet.</summary>
+        /// <summary>
+        /// "; periodic autosaves due: GS 2, TS 1 (GS left out 2, 1 this match)" ("1 in match 3" once the player left it: those left
+        /// out during match 3, build 34 review) or "none yet" when none was due yet.
+        /// </summary>
         private static string DescribeAutoSaves()
         {
-            int match = MatchNumber != null ? CurrentMatch() : 0;
+            int period = MatchPeriod != null ? CurrentPeriod() : 0;
+            int match = MatchOfPeriod(period);
             lock (gate)
             {
                 if (autoSavesDue.Count == 0) return "; periodic autosaves due: none yet (gsMatchAutoSave " + (gsMatchAutoSave ? "true" : "false") + ")";
                 return "; periodic autosaves due: " + JoinCounts(autoSavesDue) + " (GS left out " + autoSavesSkipped.ToString(CultureInfo.InvariantCulture) +
-                       (match > 0 ? ", " + (match == autoSavesMatch ? matchAutoSavesSkipped : 0).ToString(CultureInfo.InvariantCulture) + " this match" : "") +
+                       (match > 0 ? ", " + (match == autoSavesMatch ? matchAutoSavesSkipped : 0).ToString(CultureInfo.InvariantCulture) +
+                                    (IsMatchPeriod(period) ? " this match" : " in match " + match.ToString(CultureInfo.InvariantCulture)) : "") +
                        "; gsMatchAutoSave " + (gsMatchAutoSave ? "true" : "false") + ")";
             }
         }
@@ -1073,7 +1481,7 @@ namespace McvsOffline
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
                    "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
-                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves();
+                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave();
         }
 
         /// <summary>"; templates: none read (no 'templates' patch)" or "; templates: 412 read (...)".</summary>
@@ -1135,14 +1543,21 @@ namespace McvsOffline
                 lastSave = null;
                 lastSaveWorld = null;
                 savesByWorld.Clear();
-                matchSavesByWorld.Clear();
-                savesMatch = -1;
+                periodSavesByWorld.Clear();
+                savesPeriod = -1;
+                notSaves = 0;
+                matchLines = 0;
                 autoSavesDue.Clear();
+                matchAutoSavesDue.Clear();
                 autoSavesSkipped = matchAutoSavesSkipped = 0;
                 autoSavesMatch = -1;
             }
             autoSaveLines = 0;
             gsMatchAutoSave = true;
+            fastSave = true;
+            fastSame = fastLengths = fastCompared = fastOff = fastLines = 0;
+            paramsSummarized = paramsLines = 0;
+            paramsCharsNotEncoded = 0;
         }
 
         // ------------------------------------------------------------------------------------------------ helpers

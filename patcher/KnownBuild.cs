@@ -35,6 +35,7 @@ namespace McvsOffline.Patcher
             ["Gameloft.Engine.dll"] = new Guid("e4f25834-594a-49fc-9afd-8767ed2d9d03"),
             ["Gameloft.Util.dll"] = new Guid("fa21a3ea-bb70-4229-9e02-7fc537749a0c"),
             ["Gameloft.Templates.dll"] = new Guid("ca358d5d-c9d1-4ed0-b5c1-19e3b6e72350"),
+            ["Gameloft.OnlinePlatform.dll"] = new Guid("6ea070f4-ff6d-4048-b414-8dd39ae8a7a9"),
         };
 
         /// <summary>The only assemblies McvsOffline.Server.dll may reference: the game's own copies (verify-C7 §6).</summary>

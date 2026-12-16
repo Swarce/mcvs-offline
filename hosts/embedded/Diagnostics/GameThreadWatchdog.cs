@@ -47,7 +47,21 @@ namespace McvsOffline.Embedded.Diagnostics
     /// <c>time</c>, the dt UpdateWorlds added to <c>totalTime</c>) when the clock moved, a sample of about one frame per poll at no cost
     /// on the game thread, and counts it in a histogram (over 10.0, 13.3, 20.0 and 40.0 ms: 1.2 times the frame time of 120, 90, 60
     /// and 30 FPS, so that a steady 120 FPS, whose dt jitters around 8.3 ms, is not counted as late). The engine may clamp or
-    /// smooth that dt (not checked). The histogram restarts at every match (<see cref="MatchNumber"/>) with one "frames:" line for the one that ended.
+    /// smooth that dt (not checked). The histogram restarts at every change of the match period (<see cref="MatchPeriod"/>, build
+    /// 34: a match begins when its GS World is created and ends when the player leaves it) with one "frames:" line for the period
+    /// that ended, so the last match of a start gets its line when it ends.
+    /// </para>
+    /// <para>
+    /// Thread name (build 34): the game thread has no managed name (Mono leaves the native thread it attached unnamed); its
+    /// native name (<c>/proc/self/task/&lt;tid&gt;/comm</c>, e.g. "Thread-31") is read once, on this thread, after the first beat,
+    /// and used for the status line and <see cref="GameThreadName"/>. Windows has no such name here: nothing changes on PC.
+    /// </para>
+    /// <para>
+    /// Device state (build 34, Android only: <see cref="Device"/> is null on PC): this thread is the only reader of the device's
+    /// thermal status and CPU frequencies (<see cref="DeviceMonitor"/>, bound to it at its start): every
+    /// <see cref="DeviceMonitor.SampleIntervalMs"/>, fresh at each HITCH or STALL snapshot (a "device:" line in it), and at each change of
+    /// the match period (a "device:" part in the "frames:" line: thermal at the start and the end of the period, the highest, the CPU
+    /// frequencies' mean and lowest). The status line shows the cached reading.
     /// </para>
     /// </summary>
     public sealed class GameThreadWatchdog
@@ -95,6 +109,7 @@ namespace McvsOffline.Embedded.Diagnostics
         private string hitchDumped;            // watchdog thread only: what the open hitch got ("dumped: a native thread dump", ...)
         private FieldInfo timeField;
         private static volatile int gameManagedThreadId;
+        private static volatile string gameThreadNameShared;
 
         // Frame-time samples (build 33): written by the watchdog thread only; Describe reads them unlocked (a status line).
         // Build 33 review: 1.2 times each frame budget (120, 90, 60, 30 FPS). At the budget itself a steady 120 FPS counted about half
@@ -105,7 +120,7 @@ namespace McvsOffline.Embedded.Diagnostics
         private int frameSamples;
         private double frameSumMs;
         private double frameMaxMs;
-        private int frameMatch = -1;                     // MatchNumber of the current histogram (-1: not read yet)
+        private int frameMatch = -1;                     // MatchPeriod of the current histogram (-1: not read yet)
         private int frameHitchBase;                      // hitches when the current histogram started
         private int frameLines;
 
@@ -165,11 +180,25 @@ namespace McvsOffline.Embedded.Diagnostics
         public int Hitches { get { return hitches; } }
 
         /// <summary>
-        /// Build 33: the current match's number (the host: the GS lobbyconfigs requests so far; 0 before the first). When it changes,
-        /// the frame-time histogram of the one before gets its "frames:" line and starts again. Null: one histogram for the
-        /// whole start (no lines). Polled by the watchdog thread; must not block. Set before <see cref="Start"/>.
+        /// Build 34: the current match period (the host: <see cref="MatchClock.Period"/>; 0 before the first match, 2k-1 during
+        /// match k, 2k after it). When it changes, the frame-time histogram of the period before gets its "frames:" line and starts
+        /// again. Null: one histogram for the whole start (no lines). Polled by the watchdog thread; must not block. Set before
+        /// <see cref="Start"/>. (Build 33 counted the GS lobbyconfigs requests: two per automatch.)
         /// </summary>
-        public Func<int> MatchNumber { get; set; }
+        public Func<int> MatchPeriod { get; set; }
+
+        /// <summary>
+        /// Build 34: when the game thread has no managed name, read its native name once (<see cref="IThreadSnapshot.Name"/>, on
+        /// this thread; /proc on Android and Linux; null on Windows, so nothing on PC). Default true. Set before <see cref="Start"/>.
+        /// </summary>
+        public bool NativeThreadName { get; set; } = true;
+
+        /// <summary>
+        /// Build 34: the device's thermal status and CPU frequencies (Android; null on PC and by default: no device lines). Read on this
+        /// watchdog's thread only (bound at <see cref="Start"/>'s thread start). Its <see cref="DeviceMonitor.Note"/> lines go to
+        /// <see cref="Notice"/> when it has none. Set before <see cref="Start"/>.
+        /// </summary>
+        public DeviceMonitor Device { get; set; }
 
         /// <summary>At most this many "frames:" lines per process (one per match).</summary>
         public int FrameLineLimit { get; set; } = 200;
@@ -179,6 +208,18 @@ namespace McvsOffline.Embedded.Diagnostics
         /// gate's counters, which tell the game thread's waits from the pool's. Process-wide (the last watchdog that saw a first beat).
         /// </summary>
         public static int GameManagedThreadId { get { return gameManagedThreadId; } }
+
+        /// <summary>
+        /// Build 34: the game thread's name: its managed name, else its native name (read once by the watchdog thread; never on the
+        /// game thread), null until known. For the "json normalize" lines.
+        /// </summary>
+        public static string GameThreadName { get { return gameThreadNameShared; } }
+
+        /// <summary>One rendering of a thread name in every line: "'Thread-31'", or "(no name)" when there is none.</summary>
+        public static string ThreadLabel(string name)
+        {
+            return string.IsNullOrEmpty(name) ? "(no name)" : "'" + name + "'";
+        }
 
         /// <summary>Frame-time samples in the current histogram (tests).</summary>
         public int FrameSamples { get { return frameSamples; } }
@@ -249,10 +290,10 @@ namespace McvsOffline.Embedded.Diagnostics
                   " ms or more (" + (early > 0 ? early.ToString(CultureInfo.InvariantCulture) + " before the probe was armed; " : "") +
                   "longest " + longestHitchMs.ToString(CultureInfo.InvariantCulture) + " ms)"
                 : "";
-            string frames = frameSamples > 0 ? "; frames " + (frameMatch > 0 ? "of match " + frameMatch.ToString(CultureInfo.InvariantCulture) : "so far") +
-                                                 ": " + DescribeFrames() : "";
-            return "game thread tid " + gameTid.ToString(CultureInfo.InvariantCulture) + " ('" + (gameThreadName ?? "?") +
-                   "'), last work item " + (Environment.TickCount - lastBeat).ToString(CultureInfo.InvariantCulture) + " ms ago, " +
+            string frames = frameSamples > 0 ? "; frames " + (frameMatch <= 0 ? "so far" : MatchClock.IsMatch(frameMatch) ? "in " + MatchClock.Name(frameMatch)
+                                                                : MatchClock.Name(frameMatch)) + ": " + DescribeFrames() : "";
+            return "game thread tid " + gameTid.ToString(CultureInfo.InvariantCulture) + " " + ThreadLabel(gameThreadName) +
+                   ", last work item " + (Environment.TickCount - lastBeat).ToString(CultureInfo.InvariantCulture) + " ms ago, " +
                    beats.ToString(CultureInfo.InvariantCulture) + " beats" + hitchText + paused + frames;
         }
 
@@ -306,6 +347,13 @@ namespace McvsOffline.Embedded.Diagnostics
 
         private void Run()
         {
+            DeviceMonitor device = Device;
+            if (device != null)
+            {
+                // Build 34: this thread is the device's only reader (never the game thread).
+                device.BindReaderThread();
+                if (device.Note == null) device.Note = Note;
+            }
             try
             {
                 if (instanceProperty == null)
@@ -337,6 +385,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 try
                 {
                     Thread.Sleep(tick);
+                    if (device != null) device.Sample(Environment.TickCount, false);   // cached: reads every DeviceMonitor.SampleIntervalMs
                     object app = instanceProperty.GetValue(null, null);
                     if (app == null)
                     {
@@ -353,7 +402,7 @@ namespace McvsOffline.Embedded.Diagnostics
                     if (!announced && gameTid != 0)
                     {
                         announced = true;
-                        Note("[watchdog] game thread is tid " + gameTid.ToString(CultureInfo.InvariantCulture) + " '" + gameThreadName + "'");
+                        Note("[watchdog] game thread is tid " + gameTid.ToString(CultureInfo.InvariantCulture) + " " + NameGameThread());
                     }
                     if (!otherBeatReported && otherBeatTid != 0)
                     {
@@ -559,11 +608,11 @@ namespace McvsOffline.Embedded.Diagnostics
         /// <summary>
         /// Build 33 (watchdog thread, every poll of the hitch probe): one frame-time sample when the frame clock moved since the last
         /// poll (the game's last dt, read by reflection here, nothing on the game thread), and the per-match histogram's line when
-        /// <see cref="MatchNumber"/> changed.
+        /// <see cref="MatchPeriod"/> went up.
         /// </summary>
         private void SampleFrame(object app, bool sample)
         {
-            Func<int> match = MatchNumber;
+            Func<int> match = MatchPeriod;
             if (match != null)
             {
                 int current;
@@ -575,13 +624,17 @@ namespace McvsOffline.Embedded.Diagnostics
                 {
                     current = frameMatch;
                 }
-                if (current != frameMatch)
+                // Periods only go up; a lower value (none expected: one reader) is ignored like a failed read.
+                if (current > frameMatch)
                 {
+                    // Build 34: the device's part of the period that ended (thermal at its start and end, the highest, the CPU MHz).
+                    DeviceMonitor device = Device;
+                    string devicePart = device == null ? null : device.EndPeriod(Environment.TickCount, frameMatch < 0);
                     if (frameMatch >= 0 && frameSamples > 0 && frameLines < FrameLineLimit)
                     {
                         frameLines++;
-                        Note("[watchdog] frames: " + (frameMatch == 0 ? "before the first match" : "match " + frameMatch.ToString(CultureInfo.InvariantCulture) +
-                             " (from its GS lobbyconfigs to the next match's)") + ": " + DescribeFrames() + "; the next histogram starts now");
+                        Note("[watchdog] frames: " + MatchClock.Span(frameMatch) + ": " + DescribeFrames() +
+                             (devicePart == null ? "" : "; " + devicePart) + "; the next histogram starts now");
                     }
                     ResetFrames();
                     frameMatch = current;
@@ -631,6 +684,28 @@ namespace McvsOffline.Embedded.Diagnostics
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Watchdog thread, once after the first beat: the game thread's name for the lines, its managed name or else (build 34,
+        /// <see cref="NativeThreadName"/>) its native one; published in <see cref="GameThreadName"/>. "'Thread-31' (its native
+        /// name: the managed one is not set)", "'name'", or "(no name)".
+        /// </summary>
+        private string NameGameThread()
+        {
+            string name = gameThreadName;
+            string suffix = "";
+            if (string.IsNullOrEmpty(name) && NativeThreadName)
+            {
+                string native = ThreadName(gameTid);
+                if (!string.IsNullOrEmpty(native))
+                {
+                    name = gameThreadName = native;
+                    suffix = " (its native name: the managed one is not set)";
+                }
+            }
+            gameThreadNameShared = string.IsNullOrEmpty(name) ? null : name;
+            return ThreadLabel(name) + suffix;
+        }
+
         /// <summary>Runs ON the game thread inside GameSynchronizationContext.ExecuteItems: must never throw.</summary>
         private void Beat(object state)
         {
@@ -641,9 +716,13 @@ namespace McvsOffline.Embedded.Diagnostics
                 int tid = NativeThreads.CurrentTid();
                 if (gameTid == 0)
                 {
-                    gameTid = tid;
-                    gameThreadName = Thread.CurrentThread.Name;
+                    // Build 34 review: the names first and the tid last (volatile writes): the watchdog thread names the game thread
+                    // once it sees the tid, and a name written after that would overwrite its native name with the empty managed one.
+                    string managed = Thread.CurrentThread.Name;
+                    gameThreadName = managed;
+                    if (!string.IsNullOrEmpty(managed)) gameThreadNameShared = managed;
                     gameManagedThreadId = Thread.CurrentThread.ManagedThreadId;
+                    gameTid = tid;
                 }
                 else if (tid != 0 && tid != gameTid && otherBeatTid == 0)
                 {
@@ -692,6 +771,10 @@ namespace McvsOffline.Embedded.Diagnostics
             catch (Exception)
             {
             }
+            // Build 34: the device as the hitch or stall finds it (read again when the cached reading is over a second old). Build 34
+            // review: read after the game thread's state, the busiest threads and the Java stacks (a slow Binder call or sysfs read
+            // must not delay them), and put in its place under the server line.
+            int deviceAt = sb.Length;
             int tid = gameTid;
             string comm = null;
             IThreadSnapshot source = Snapshotter();
@@ -724,6 +807,19 @@ namespace McvsOffline.Embedded.Diagnostics
                 catch (Exception ex)
                 {
                     sb.Append("  Java stacks unavailable: ").Append(ex.GetType().Name).Append('\n');
+                }
+            }
+            DeviceMonitor device = Device;
+            if (device != null)
+            {
+                try
+                {
+                    int now = Environment.TickCount;
+                    device.Sample(now, true);
+                    sb.Insert(deviceAt, "  " + device.Line(now) + "\n");
+                }
+                catch (Exception)
+                {
                 }
             }
             return sb.ToString();

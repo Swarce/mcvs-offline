@@ -236,13 +236,18 @@ namespace McvsOffline.Embed.Tests.Embedded
 
         /// <summary>
         /// Build 32 review: Gameloft.Templates is the fifth redirected game DLL, so it gets its "assemblies:" line, a load from the
-        /// game folder is NOT ACTIVE, and the watch ends only once it was seen too.
+        /// game folder is NOT ACTIVE, and the watch ends only once it was seen too. Build 34: the same for the sixth,
+        /// Gameloft.OnlinePlatform (patch 'fastsave').
         /// </summary>
-        [Fact]
-        public void GameloftTemplatesIsWatchedLikeTheOtherRedirectedDlls()
+        [Theory]
+        [InlineData("Gameloft.Templates", "Gameloft.OnlinePlatform")]
+        [InlineData("Gameloft.OnlinePlatform", "Gameloft.Templates")]
+        public void GameloftTemplatesAndOnlinePlatformAreWatchedLikeTheOtherRedirectedDlls(string fromGameFolder, string fromBin)
         {
             Assert.Contains(GamePatchProbe.TemplatesAssembly, GamePatchProbe.WatchedAssemblies);
             Assert.Equal("Gameloft.Templates", GamePatchProbe.TemplatesAssembly);
+            Assert.Contains(GamePatchProbe.OnlinePlatformAssembly, GamePatchProbe.WatchedAssemblies);
+            Assert.Equal("Gameloft.OnlinePlatform", GamePatchProbe.OnlinePlatformAssembly);
             Assert.Equal(McvsOffline.Patcher.Pc.GameFolder.PatchedFiles.Concat(new[] { McvsOffline.Patcher.Pc.GameFolder.ServerFile })
                              .Select(f => f.Substring(0, f.Length - ".dll".Length)).OrderBy(n => n, StringComparer.Ordinal),
                          GamePatchProbe.WatchedAssemblies.OrderBy(n => n, StringComparer.Ordinal));
@@ -250,22 +255,23 @@ namespace McvsOffline.Embed.Tests.Embedded
             using (FixtureCompiler.Sandbox sandbox = Start(EngineSource, GameSource)
                 .With("Gameloft.Util", FixtureCompiler.Compile("Gameloft.Util", "namespace Gameloft.Util { public class U { } }"))
                 .With("McvsOffline.Server", FixtureCompiler.Compile("McvsOffline.Server", "namespace McvsOffline { public class S { } }"))
-                .With("Gameloft.Templates", FixtureCompiler.Compile("Gameloft.Templates", "namespace Gameloft.Templates { public class T { } }")))
+                .With("Gameloft.Templates", FixtureCompiler.Compile("Gameloft.Templates", "namespace Gameloft.Templates { public class T { } }"))
+                .With("Gameloft.OnlinePlatform", FixtureCompiler.Compile("Gameloft.OnlinePlatform", "namespace Gameloft.OnlinePlatform { public class O { } }")))
             {
                 var loads = new Loads();
                 var target = new ClientCapabilities();
                 PatchWatcher watcher = GamePatchProbe.Watch(target, logger.For("game"), loads.Watch, boot, Root, Nothing);
-                watcher.LocationOf = Locations("Gameloft.Templates");
-                foreach (string name in new[] { "EngineBridge", "Gameloft.Engine", "Game", "Gameloft.Util", "McvsOffline.Server" }) loads.Callback(sandbox.Get(name));
+                watcher.LocationOf = Locations(fromGameFolder);
+                foreach (string name in new[] { "EngineBridge", "Gameloft.Engine", "Game", "Gameloft.Util", "McvsOffline.Server", fromBin }) loads.Callback(sandbox.Get(name));
                 Assert.Null(target.NotActive);
-                Assert.Equal(0, loads.Unsubscribed);       // Gameloft.Templates not seen yet
+                Assert.Equal(0, loads.Unsubscribed);       // the last one not seen yet
                 Assert.True(watcher.Watching);
-                loads.Callback(sandbox.Get("Gameloft.Templates"));
-                Assert.Equal(1, loads.Unsubscribed);       // all six seen
-                Assert.Equal("Gameloft.Templates loaded from the game folder", target.NotActive);
+                loads.Callback(sandbox.Get(fromGameFolder));
+                Assert.Equal(1, loads.Unsubscribed);       // all seven seen
+                Assert.Equal(fromGameFolder + " loaded from the game folder", target.NotActive);
                 Assert.Contains(sink.Snapshot(), e => e.Level == LogLevel.Warn &&
-                                                      e.Message.Contains("assemblies: Gameloft.Templates " + Root + "\\Gameloft.Templates.dll (GAME FOLDER): the .exe.config redirect did not apply"));
-                Assert.Single(sink.Snapshot(), e => e.Level == LogLevel.Error && e.Message.Contains("install: installed, NOT ACTIVE (Gameloft.Templates loaded from the game folder)"));
+                                                      e.Message.Contains("assemblies: " + fromGameFolder + " " + Root + "\\" + fromGameFolder + ".dll (GAME FOLDER): the .exe.config redirect did not apply"));
+                Assert.Single(sink.Snapshot(), e => e.Level == LogLevel.Error && e.Message.Contains("install: installed, NOT ACTIVE (" + fromGameFolder + " loaded from the game folder)"));
             }
         }
 
