@@ -68,6 +68,15 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("server.log: ", host.DescribeState());
                 Assert.Contains("watchdog: game thread tid ", host.DescribeState());
                 Assert.DoesNotContain("[watchdog] off", bootstrap);
+                // Build 34: the per-match readers follow the match clock (the GS Worlds), the status line has its part, and a
+                // filtered listener fault goes to bootstrap.log.
+                Assert.Contains("\nmatches: ", host.DescribeState());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.GameHooks.MatchPeriod());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.GameDataHooks.MatchPeriod());
+                Assert.NotNull(McvsOffline.GameDataHooks.PeriodSpan);
+                Assert.NotNull(McvsOffline.Embedded.Diagnostics.MatchClock.PeriodChanged);
+                Assert.NotNull(McvsOffline.Embedded.Diagnostics.CrashReporter.InfoLine);
+                Assert.True(host.Watchdog.NativeThreadName);   // Android/Linux: the game thread's native name when it has no managed one
             }
             finally
             {

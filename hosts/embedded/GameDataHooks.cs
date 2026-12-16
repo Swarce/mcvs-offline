@@ -146,14 +146,17 @@ namespace McvsOffline
         private static string lastSave;
         private static string lastSaveWorld;
         private static readonly Dictionary<string, int> savesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
-        private static readonly Dictionary<string, int> matchSavesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
-        private static int savesMatch = -1;
+        private static readonly Dictionary<string, int> periodSavesByWorld = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static int savesPeriod = -1;      // the match period of periodSavesByWorld (build 34)
+        private static int notSaves;             // FromObject(GameObject) calls that are not saves (GameObject's default template)
+        private static int matchLines;
         // gsautosave (the counts under gate). Until the host configures it: the game's autosave.
         private static volatile bool gsMatchAutoSave = true;
         private static int autoSaveLines;
         private static readonly Dictionary<string, int> autoSavesDue = new Dictionary<string, int>(StringComparer.Ordinal);
         private static int autoSavesSkipped, matchAutoSavesSkipped;
-        private static int autoSavesMatch = -1;
+        private static readonly Dictionary<string, int> matchAutoSavesDue = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static int autoSavesMatch = -1;   // the match number (not the period) of matchAutoSaves*
         // The reads that ended on this thread, newest last (start, inclusive ticks): a read that ends takes out those that started
         // after it (they ran inside it: a non-local @base, BindBase -> TemplateManager.GetTemplate -> a nested ReadDefaultTemplate).
         private const int NestedSlots = 32;
@@ -168,13 +171,30 @@ namespace McvsOffline
         }
 
         /// <summary>
-        /// Build 33: the current match's number (the host: the GS lobbyconfigs requests so far; 0 before the first) for the status
-        /// line's profile saves per World "this match"; null: totals only. Must not block.
+        /// Build 34: the current match period (the host: <c>MatchClock.Period</c>): 0 before the first match, 2k-1 during match k
+        /// (from the creation of its GS World until the player left it), 2k after it, until the next match. For the status line's
+        /// profile saves per World in the current period and the autosaves per match; null: totals only. Must not block. (Build
+        /// 33 counted the GS lobbyconfigs requests, two per automatch.)
         /// </summary>
-        public static Func<int> MatchNumber { get; set; }
+        public static Func<int> MatchPeriod { get; set; }
+
+        /// <summary>
+        /// Build 34: a period's text for the closing line of a match (the host: <c>MatchClock.Span</c>, which says how the match
+        /// ended); null: "match 2".
+        /// </summary>
+        public static Func<int, string> PeriodSpan { get; set; }
+
+        /// <summary>At most this many "profile: match N" closing lines per process.</summary>
+        public const int MatchLineLimit = 200;
 
         /// <summary>The managed thread id of the game thread, 0 when not known (the host: the watchdog's first heartbeat).</summary>
         public static Func<int> GameThreadId { get; set; }
+
+        /// <summary>
+        /// Build 34: the game thread's name for the "json normalize" lines when it has no managed name (the host: the watchdog's
+        /// copy of its native name, read once off the game thread); null: none.
+        /// </summary>
+        public static Func<string> GameThreadName { get; set; }
 
         // ------------------------------------------------------------------------------------------------ crmtables
 
@@ -559,7 +579,20 @@ namespace McvsOffline
                 catch (Exception)
                 {
                 }
-                sb.Append("; thread '").Append(thread.Name ?? "").Append("' #").Append(id.ToString(CultureInfo.InvariantCulture))
+                string name = thread.Name;
+                if (string.IsNullOrEmpty(name) && gameId != 0 && id == gameId)
+                {
+                    // Build 34: the game thread has no managed name; the watchdog read its native one once (no file read here).
+                    try
+                    {
+                        Func<string> gameName = GameThreadName;
+                        if (gameName != null) name = gameName();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                sb.Append("; thread ").Append(ThreadLabel(name)).Append(" #").Append(id.ToString(CultureInfo.InvariantCulture))
                   .Append(gameId == 0 ? " (game thread not known yet)" : id == gameId ? " (the game thread)" : " (not the game thread)");
                 if (started != 0)
                 {
@@ -731,12 +764,26 @@ namespace McvsOffline
             if (instance == null || instance.GetType().Name != "GameObject") return;
             string world = WorldOf(instance);
             long now = Stopwatch.GetTimestamp();
-            int match = CurrentMatch();
+            if (IsDefaultTemplateBuild(instance))
+            {
+                // Build 34: the first GameObject of a process builds GameObject's default template with FromObject
+                // (GameObject.InitTemplate, from World..ctor in GameApplication..ctor): not a save, not counted as one.
+                Interlocked.Increment(ref notSaves);
+                if (Interlocked.Increment(ref profileLines) <= ProfileLineLimit)
+                {
+                    string callers = Callers();
+                    Info("profile: TObject.FromObject(GameObject) in the " + world + " World, for " + (callers.Length > 0 ? callers : "?") + "; FromObject " +
+                         Ms(ticks) + "; not a profile save (GameObject's default template, built once per process), not counted as one");
+                }
+                return;
+            }
+            int match = CurrentPeriod();
             bool line = Interlocked.Increment(ref profileLines) <= ProfileLineLimit;
             string chain = line ? Callers() : null;
             string self = line ? world + ": " + (chain.Length > 0 ? chain : "?") : null;
             long previousStamp;
             string previous;
+            string closing;
             lock (gate)
             {
                 previousStamp = lastSaveStamp;
@@ -744,15 +791,12 @@ namespace McvsOffline
                 lastSaveStamp = now;
                 lastSave = self ?? world + ": (no line: over the limit)";
                 lastSaveWorld = world;
-                // Build 33: the status line's saves per World, in all and in the current match (issue #21: the GS World's autosave).
-                if (match > savesMatch)   // build 33 review: match numbers only go up; a stale (lower) or failed (-1) read is ignored
-                {
-                    matchSavesByWorld.Clear();
-                    savesMatch = match;
-                }
+                // Build 33: the status line's saves per World, in all and in the current period (issue #21: the GS World's autosave).
+                closing = NextPeriodLocked(match);
                 Count(savesByWorld, world);
-                Count(matchSavesByWorld, world);
+                Count(periodSavesByWorld, world);
             }
+            if (closing != null) Info(closing);
             if (!line) return;
             string after = previous == null ? "the first of this start"
                 : Ms(now - previousStamp) + " after the previous one (" + previous + ")";
@@ -768,12 +812,12 @@ namespace McvsOffline
             counts[key] = n + 1;
         }
 
-        /// <summary>The current match's number (0 without <see cref="MatchNumber"/>), or -1 when it failed (ignored by the counters).</summary>
-        private static int CurrentMatch()
+        /// <summary>The current match period (0 without <see cref="MatchPeriod"/>), or -1 when it failed (ignored by the counters).</summary>
+        private static int CurrentPeriod()
         {
             try
             {
-                Func<int> match = MatchNumber;
+                Func<int> match = MatchPeriod;
                 return match == null ? 0 : match();
             }
             catch (Exception)
@@ -782,21 +826,130 @@ namespace McvsOffline
             }
         }
 
-        /// <summary>"; profile saves by World: GS 5, TS 3, client 2 (match 4: GS 2)" ("none yet").</summary>
+        /// <summary>Build 34: true during a match (odd period), as <c>MatchClock.IsMatch</c>.</summary>
+        private static bool IsMatchPeriod(int period)
+        {
+            return period > 0 && (period & 1) == 1;
+        }
+
+        /// <summary>The match a period belongs to (k for match k and the time after it), as <c>MatchClock.MatchOf</c>.</summary>
+        private static int MatchOfPeriod(int period)
+        {
+            return period <= 0 ? 0 : (period + 1) / 2;
+        }
+
+        /// <summary>"before the first match", "match 3", "after match 3", as <c>MatchClock.Name</c>.</summary>
+        private static string PeriodName(int period)
+        {
+            if (period <= 0) return "before the first match";
+            string k = MatchOfPeriod(period).ToString(CultureInfo.InvariantCulture);
+            return IsMatchPeriod(period) ? "match " + k : "after match " + k;
+        }
+
+        /// <summary>
+        /// Under <see cref="gate"/>: when <paramref name="period"/> is above the counted one, the period's saves start again and the
+        /// autosaves too when a new match began; returns the closing line of the match that ended ("profile: match 2 (...): profile
+        /// saves by World GS 3; periodic autosaves due GS 1 (left out 1)"), or null. A lower or failed (-1) period is ignored (build 33
+        /// review: periods only go up; read before the lock, a thread can bring one that another has already moved past).
+        /// </summary>
+        private static string NextPeriodLocked(int period)
+        {
+            if (period <= savesPeriod) return null;
+            string closing = null;
+            if (IsMatchPeriod(savesPeriod) && matchLines < MatchLineLimit)
+            {
+                matchLines++;
+                string span = PeriodName(savesPeriod);
+                try
+                {
+                    Func<int, string> spanOf = PeriodSpan;
+                    if (spanOf != null) span = spanOf(savesPeriod) ?? span;
+                }
+                catch (Exception)
+                {
+                }
+                bool sameMatch = autoSavesMatch == MatchOfPeriod(savesPeriod);
+                closing = "profile: " + span + ": profile saves by World " + (periodSavesByWorld.Count == 0 ? "none" : JoinCounts(periodSavesByWorld)) +
+                          "; periodic autosaves due " + (!sameMatch || matchAutoSavesDue.Count == 0 ? "none" : JoinCounts(matchAutoSavesDue)) +
+                          " (GS left out " + (sameMatch ? matchAutoSavesSkipped : 0).ToString(CultureInfo.InvariantCulture) + "; gsMatchAutoSave " +
+                          (gsMatchAutoSave ? "true" : "false") + ")";
+            }
+            periodSavesByWorld.Clear();
+            savesPeriod = period;
+            NextAutoSaveMatchLocked(MatchOfPeriod(period));
+            return closing;
+        }
+
+        /// <summary>Under <see cref="gate"/>: a new match number starts the per-match autosave counters again.</summary>
+        private static void NextAutoSaveMatchLocked(int match)
+        {
+            if (match <= autoSavesMatch) return;
+            matchAutoSavesSkipped = 0;
+            matchAutoSavesDue.Clear();
+            autoSavesMatch = match;
+        }
+
+        /// <summary>
+        /// Build 34: the match period changed (the host: <c>MatchClock.PeriodChanged</c>, on the game thread). When a match ended, its
+        /// closing line now ("profile: match 2 (...): profile saves by World ...; periodic autosaves due ..."), so the last match of a
+        /// start gets one too; the next save or autosave would write it otherwise. Never throws.
+        /// </summary>
+        public static void MatchPeriodChanged(int before, int now)
+        {
+            try
+            {
+                string closing;
+                lock (gate) closing = NextPeriodLocked(now);
+                if (closing != null) Info(closing);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// "; profile saves by World: GS 5, TS 3, client 2 (match 4 so far: GS 2)" ("none yet"; "after match 4 so far: TS 1" once
+        /// the player left the match's GS World).
+        /// </summary>
         private static string DescribeSaves()
         {
-            int match = MatchNumber != null ? CurrentMatch() : 0;
+            int period = MatchPeriod != null ? CurrentPeriod() : 0;
             lock (gate)
             {
-                if (savesByWorld.Count == 0) return "; profile saves by World: none yet";
+                string skipped = notSaves > 0 ? "; " + notSaves.ToString(CultureInfo.InvariantCulture) + " FromObject(GameObject) not a save (GameObject's default template)" : "";
+                if (savesByWorld.Count == 0) return "; profile saves by World: none yet" + skipped;
                 string text = "; profile saves by World: " + JoinCounts(savesByWorld);
-                if (match > 0)
+                if (period > 0)
                 {
-                    text += " (match " + match.ToString(CultureInfo.InvariantCulture) + " so far: " +
-                            (match != savesMatch || matchSavesByWorld.Count == 0 ? "none" : JoinCounts(matchSavesByWorld)) + ")";
+                    text += " (" + PeriodName(period) + " so far: " +
+                            (period != savesPeriod || periodSavesByWorld.Count == 0 ? "none" : JoinCounts(periodSavesByWorld)) + ")";
                 }
-                return text;
+                return text + skipped;
             }
+        }
+
+        /// <summary>
+        /// True for <c>GameObject.InitTemplate</c>'s FromObject (the first GameObject of the process builds GameObject's static
+        /// default template; <c>DefaultTemplate</c> is still null while FromObject runs, and set for every later one, the saves
+        /// among them). A GameObject without that property (another build, a test look-alike) counts as a save, as before.
+        /// </summary>
+        private static bool IsDefaultTemplateBuild(object gameObject)
+        {
+            try
+            {
+                PropertyInfo p = gameObject.GetType().GetProperty("DefaultTemplate", BindingFlags.Instance | BindingFlags.Public);
+                return p != null && p.GetIndexParameters().Length == 0 && p.GetValue(gameObject, null) == null;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>"'Thread-31'", or "(no name)": the same rendering as the watchdog's (GameThreadWatchdog.ThreadLabel).</summary>
+        internal static string ThreadLabel(string name)
+        {
+            return string.IsNullOrEmpty(name) ? "(no name)" : "'" + name + "'";
         }
 
         private static string JoinCounts(Dictionary<string, int> counts)
@@ -839,16 +992,14 @@ namespace McvsOffline
             {
                 string world = WorldOf(profile);
                 bool skip = world == "GS" && !gsMatchAutoSave;
-                int match = CurrentMatch();
+                int period = CurrentPeriod();
                 int skippedThisMatch;
+                string closing;
                 lock (gate)
                 {
+                    closing = NextPeriodLocked(period);
                     Count(autoSavesDue, world);
-                    if (match > autoSavesMatch)
-                    {
-                        matchAutoSavesSkipped = 0;
-                        autoSavesMatch = match;
-                    }
+                    Count(matchAutoSavesDue, world);
                     if (skip)
                     {
                         autoSavesSkipped++;
@@ -856,6 +1007,7 @@ namespace McvsOffline
                     }
                     skippedThisMatch = matchAutoSavesSkipped;
                 }
+                if (closing != null) Info(closing);
                 if (Interlocked.Increment(ref autoSaveLines) <= AutoSaveLineLimit)
                 {
                     Info(skip
@@ -873,15 +1025,20 @@ namespace McvsOffline
             }
         }
 
-        /// <summary>"; periodic autosaves due: GS 2, TS 1 (GS left out 2, 1 this match)" or "" when none was due yet.</summary>
+        /// <summary>
+        /// "; periodic autosaves due: GS 2, TS 1 (GS left out 2, 1 this match)" ("1 in match 3" once the player left it) or "none
+        /// yet" when none was due yet.
+        /// </summary>
         private static string DescribeAutoSaves()
         {
-            int match = MatchNumber != null ? CurrentMatch() : 0;
+            int period = MatchPeriod != null ? CurrentPeriod() : 0;
+            int match = MatchOfPeriod(period);
             lock (gate)
             {
                 if (autoSavesDue.Count == 0) return "; periodic autosaves due: none yet (gsMatchAutoSave " + (gsMatchAutoSave ? "true" : "false") + ")";
                 return "; periodic autosaves due: " + JoinCounts(autoSavesDue) + " (GS left out " + autoSavesSkipped.ToString(CultureInfo.InvariantCulture) +
-                       (match > 0 ? ", " + (match == autoSavesMatch ? matchAutoSavesSkipped : 0).ToString(CultureInfo.InvariantCulture) + " this match" : "") +
+                       (match > 0 ? ", " + (match == autoSavesMatch ? matchAutoSavesSkipped : 0).ToString(CultureInfo.InvariantCulture) +
+                                    (IsMatchPeriod(period) ? " this match" : " in match " + match.ToString(CultureInfo.InvariantCulture)) : "") +
                        "; gsMatchAutoSave " + (gsMatchAutoSave ? "true" : "false") + ")";
             }
         }
@@ -1135,9 +1292,12 @@ namespace McvsOffline
                 lastSave = null;
                 lastSaveWorld = null;
                 savesByWorld.Clear();
-                matchSavesByWorld.Clear();
-                savesMatch = -1;
+                periodSavesByWorld.Clear();
+                savesPeriod = -1;
+                notSaves = 0;
+                matchLines = 0;
                 autoSavesDue.Clear();
+                matchAutoSavesDue.Clear();
                 autoSavesSkipped = matchAutoSavesSkipped = 0;
                 autoSavesMatch = -1;
             }

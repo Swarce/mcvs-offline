@@ -183,9 +183,10 @@ namespace McvsOffline.Server.Core
         }
 
         /// <summary>
-        /// How many GS lobbyconfigs requests came so far (the "GS match: lobbyconfigs gs #n" milestones): above 0 once the first
-        /// match was being set up. The watchdog's hitch probe is armed from then on. Build 33: a volatile copy, read without the
-        /// lock (the physics step hooks read it on every step, on the game thread, and must not wait for a request's milestone).
+        /// How many GS lobbyconfigs requests came so far (the "GS lobbyconfigs #n" milestones): above 0 once the first match was
+        /// being set up. The watchdog's hitch probe is armed from then on. Build 33: a volatile copy, read without the lock. Build
+        /// 34: not a match count (an automatch makes two: the automatch's settings, then the controller's connect that creates the
+        /// GS World; a room its own); the embedded host counts matches by their GS Worlds (MatchClock).
         /// </summary>
         public int GsLobbyConfigs
         {
@@ -296,7 +297,8 @@ namespace McvsOffline.Server.Core
                 case "matchmaker.lobbyconfigs":
                     {
                         if (path.EndsWith("/gs", StringComparison.Ordinal))
-                            return "GS match: lobbyconfigs gs #" + Count(GsLobbyKey).ToString(CultureInfo.InvariantCulture);
+                            return "GS lobbyconfigs #" + Count(GsLobbyKey).ToString(CultureInfo.InvariantCulture) +
+                                   " (two or more per match: the automatch or room, then the connect that creates its GS World)";
                         int n = Count("lobby.ts");
                         if (n == 1) return "QuickLaunch: lobbyconfigs ts";
                         if (n == 2) return "Controller 'connect game': creating the TS World (Args = cmd_args)";

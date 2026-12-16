@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using McvsOffline;
+using McvsOffline.Embed.Tests.Support;
+using McvsOffline.Embedded.Diagnostics;
 using McvsOffline.Server.Core;
 using Xunit;
 
@@ -21,7 +23,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             logger.AddSink(sink);
             GameHooks.Configure(false, logger.For("game"), null);
             GameHooks.GameThreadId = null;   // a host test leaves its own
-            GameHooks.MatchNumber = null;
+            GameHooks.MatchPeriod = null;
             GameHooks.ResetPhysicsSteps();
         }
 
@@ -29,9 +31,10 @@ namespace McvsOffline.Embed.Tests.Embedded
         {
             GameHooks.ConfigurePhysics(false, true, true, GameHooks.DefaultStepGateTimeoutMs);
             GameHooks.GameThreadId = null;
-            GameHooks.MatchNumber = null;
+            GameHooks.MatchPeriod = null;
             GameHooks.ResetPhysicsSteps();
             GameHooks.Configure(false, null, null);
+            MatchClockFakes.Detach();
         }
 
         private List<string> Lines()
@@ -421,64 +424,79 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
 
         /// <summary>
-        /// Build 33: the step counters start again at every match (the GS lobbyconfigs requests) with one "physics: (match N
-        /// ended)" line for the one that ended; the status line has the process totals and the current match.
+        /// Build 33: the step counters start again at every match with one "physics:" line for the one that ended; the status line
+        /// has the process totals and the current match. Build 34: a match is its GS World's (<see cref="MatchClock"/>), from its
+        /// creation until the player left it, and its line comes when it ends (the last match of a start gets one too); the time
+        /// after it is counted as "after match N" until the next match.
         /// </summary>
         [Fact]
-        public void EachMatchGetsItsOwnLineAndCounters()
+        public void EachMatchGetsItsOwnLineAndCountersWhenItEnds()
         {
             GameHooks.ConfigurePhysics(false, true, false, GameHooks.DefaultStepGateTimeoutMs);
             GameHooks.PhysicsMultithreading(headless: false, requested: true);
             int main = Thread.CurrentThread.ManagedThreadId;
-            int match = 0;
+            MatchClockFakes.GameApplication app = MatchClockFakes.Attached();
             GameHooks.GameThreadId = () => main;
-            GameHooks.MatchNumber = () => match;
+            GameHooks.MatchPeriod = () => MatchClock.Period;
             Step();
             Step();
             Assert.DoesNotContain("so far", GameHooks.DescribePhysics());
-            match = 1;
+            MatchClockFakes.World gs = app.Add(true, "gs");
             Step();
-            Assert.Contains(Lines(), l => l.StartsWith("physics: (before the first match) steps on the game thread 2 (", StringComparison.Ordinal) &&
+            Assert.Contains(Lines(), l => l.StartsWith("physics: before the first match: steps on the game thread 2 (", StringComparison.Ordinal) &&
                                           l.EndsWith("; step gate off", StringComparison.Ordinal));
             Assert.Contains("; match 1 so far: steps on the game thread 1 (", GameHooks.DescribePhysics());
-            match = 2;
-            Assert.Contains("; match 2 so far: no step yet", GameHooks.DescribePhysics());
+
+            // The player leaves the GS World: the match's line comes with the next step (the client World steps every frame).
+            gs.Server.Close();
+            Assert.Contains("; after match 1 so far: no step yet", GameHooks.DescribePhysics());
             Step();
-            Assert.Contains(Lines(), l => l.StartsWith("physics: (match 1 ended, from its GS lobbyconfigs to the next match's) steps on the game thread 1 (", StringComparison.Ordinal));
+            Assert.Contains(Lines(), l => l.StartsWith("physics: match 1 (from the creation of its GS World until the player left it): steps on the game thread 1 (",
+                                                       StringComparison.Ordinal));
             string status = GameHooks.DescribePhysics();
             Assert.Contains("step gate off; steps on the game thread 4 (", status);
-            Assert.Contains("; match 2 so far: steps on the game thread 1 (", status);
-            Assert.Equal(2, Lines().Count(l => l.StartsWith("physics: (", StringComparison.Ordinal)));
+            Assert.Contains("; after match 1 so far: steps on the game thread 1 (", status);
+
+            // The next match closes the time after the first; with the host's callback the line comes at once, and the next step
+            // writes none.
+            MatchClock.PeriodChanged = GameHooks.MatchPeriodChanged;
+            app.Add(true, "gs");
+            Assert.Contains(Lines(), l => l.StartsWith("physics: after match 1 (until the next match's GS World): steps on the game thread 1 (", StringComparison.Ordinal));
+            Step();
+            Assert.Contains("; match 2 so far: steps on the game thread 1 (", GameHooks.DescribePhysics());
+            Assert.Equal(3, Lines().Count(l => l.StartsWith("physics: ", StringComparison.Ordinal) && l.Contains(": steps on ")));
         }
 
         /// <summary>
-        /// Build 33 review: the match number is read before the lock, so a step on another thread can bring the number of the
-        /// match that already ended (lower) or none (MatchNumber threw). Neither ends the current match nor clears its counters.
+        /// Build 33 review: the match period is read before the lock, so a step on another thread can bring the period of a
+        /// match that already ended (lower) or none (MatchPeriod threw). Neither ends the current one nor clears its counters.
         /// </summary>
         [Fact]
-        public void AStaleOrFailedMatchNumberDoesNotSwitchMatches()
+        public void AStaleOrFailedMatchPeriodDoesNotSwitchMatches()
         {
             GameHooks.ConfigurePhysics(false, true, false, GameHooks.DefaultStepGateTimeoutMs);
+            MatchClock.Reset();
             int main = Thread.CurrentThread.ManagedThreadId;
-            int match = 4;
+            int period = 7;   // match 4
             GameHooks.GameThreadId = () => main;
-            GameHooks.MatchNumber = () => match >= 0 ? match : throw new InvalidOperationException("no match");
+            GameHooks.MatchPeriod = () => period >= 0 ? period : throw new InvalidOperationException("no match");
             Step();
-            match = 5;
+            period = 9;       // match 5
             Step();
-            Assert.Single(Lines(), l => l.StartsWith("physics: (match 4 ended", StringComparison.Ordinal));
-            match = 4;   // a stale read
+            Assert.Single(Lines(), l => l.StartsWith("physics: match 4 ", StringComparison.Ordinal));
+            period = 7;       // a stale read
             Step();
-            match = -1;  // MatchNumber throws
+            period = -1;      // MatchPeriod throws
             Step();
-            match = 5;
+            period = 9;
             Step();
-            Assert.Equal(1, Lines().Count(l => l.StartsWith("physics: (", StringComparison.Ordinal)));
+            Assert.Equal(1, Lines().Count(l => l.StartsWith("physics: ", StringComparison.Ordinal) && l.Contains(": steps on ")));
             Assert.Contains("; match 5 so far: steps on the game thread 4 (", GameHooks.DescribePhysics());
-            match = 6;
+            period = 10;      // after match 5
             Step();
-            Assert.Contains(Lines(), l => l.StartsWith("physics: (match 5 ended, from its GS lobbyconfigs to the next match's) steps on the game thread 4 (",
+            Assert.Contains(Lines(), l => l.StartsWith("physics: match 5 (from the creation of its GS World until now: no end yet): steps on the game thread 4 (",
                                                        StringComparison.Ordinal));
+            Assert.Contains("; after match 5 so far: steps on the game thread 1 (", GameHooks.DescribePhysics());
             Assert.Equal(0, GameHooks.PhysicsStepsInFlight);
         }
     }

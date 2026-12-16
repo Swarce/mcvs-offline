@@ -166,7 +166,8 @@ game's own saves. Not tried on Windows yet.
 
 **Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
 thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and
-the current match, and each match ends with one `[game] physics: (match N ended ...)` line. The
+the current match, and each match ends with one `[game] physics: match N (...)` line (since build 34 when the match ends,
+the last one too; a match is the match server's World, from its creation until you leave it). The
 new `embedded.physics.stepGateMode` (`always` by default, unchanged) is for testing only; on PC every World's Havok is
 single-threaded, so `auto` never turns the gate on there.
 

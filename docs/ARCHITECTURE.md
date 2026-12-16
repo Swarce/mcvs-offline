@@ -121,7 +121,8 @@ gate only once two multithreaded Havok worlds were built, a monotonic count from
 `PhysicsComponent` rebuilt at a level load would start it; a step already running without the gate is waited for) or `off` (as `stepGate` false); no IL change: `EnterPhysicsStep` now answers true
 for every step that is not a re-entry, so the patched `finally` always calls `ExitPhysicsStep`, which releases the gate
 only when its thread holds it and counts the steps in flight, their hold time and the gate's waits by thread (the game
-thread from the watchdog's heartbeat, or another thread), the overlaps, and per match (`physics: (match N ended ...)`).
+thread from the watchdog's heartbeat, or another thread), the overlaps, and per match (`physics: match N (...): ...`; since
+build 34 written when the match ends, see Diagnostics in §3).
 
 Recommended extra patches (all optional, `--patch`; the default set is `nativeonline`, `waits`, `geo`,
 `finder`, `store`, `signatures`, `inbox`, `debloat`, `adminpage`, `adminlink`, `graphics`, `targetsdk`, `game`, since build 30
@@ -349,6 +350,18 @@ reports, STALL thread dumps (`diagnostics.threadDump`), HITCH lines and a per-ma
 `diagnostics.mode` ("Diagnostics mode (for bug reports)") is counted per start by the host
 (`Settings.BeginDiagnosticsModeStart`, `diagnostics.modeStartsLeft`) and gives 3 starts with server.log at debug
 (`ServerOptions.FileLevelAtLeast`, the stored level unchanged) and at least 3 hitch dumps.
+Matches (build 34, `hosts/embedded/Diagnostics/MatchClock.cs`, no IL change): the per-match lines and counters (the
+watchdog's `frames:`, the `physics:` steps, the profile saves and autosaves) follow the game's own Worlds instead of the GS
+lobbyconfigs requests (two per automatch). The clock subscribes `GameApplication.WorldAdded`/`WorldRemoved` by reflection at
+the first World's physics hook; a headless World whose `Server.ServerType` is `gs` (else any headless World after the first,
+the TS) begins a match, which ends at the first of: its server's last connection closed (`ServerComponent.ConnectionClosed`,
+`IsConnected` false: the player left it), the World removed (10 s after its last player left), the next GS World. One
+volatile int, the period (0 before the first match, 2k-1 during match k, 2k after it), is what the hot paths read; each
+period's closing lines are written when it ends, so the last match of a start has them too. The firing range has no GS World
+and is not a match; the hitch probe is still armed at the first GS lobbyconfigs request. The watchdog also reads the game
+thread's native name once (`/proc/self/task/<tid>/comm`; none on Windows) for the status and normalize lines, and
+`CrashReporter` filters a second listener fault (a NullReferenceException in `StreamReader.ReadBufferAsync` of a reader
+disposed under its abandoned read, only StreamReader and async frames) with an INFO line in bootstrap.log and a status count.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

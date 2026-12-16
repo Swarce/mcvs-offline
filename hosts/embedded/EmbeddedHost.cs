@@ -260,7 +260,9 @@ namespace McvsOffline.Embedded
                 if (gameLogFile != null) sb.Append("log ").Append(gameLogFile.Describe()).Append('\n');
                 sb.Append("native online SDK init calls: ").Append(GameHooks.NativeOnlineCalls)
                   .Append(", headless-World exceptions: ").Append(GameHooks.HeadlessReports)
-                  .Append(", store items skipped: ").Append(GameHooks.StoreReports).Append('\n');
+                  .Append(", store items skipped: ").Append(GameHooks.StoreReports)
+                  .Append(CrashReporter.DescribeListenerAborts()).Append('\n');
+                sb.Append(MatchClock.Describe()).Append('\n');
                 sb.Append(GameHooks.DescribePhysics());
                 sb.Append('\n').Append(GameHooks.DescribeBots());
                 sb.Append('\n').Append(GameDataHooks.Describe());
@@ -375,6 +377,9 @@ namespace McvsOffline.Embedded
             CrashReporter.SetCrashDirectory(Paths.LogsDir);
             CrashReporter.FlushLogs = FlushLogsNow;
             CrashReporter.Context = DescribeState;
+            // Build 34: a filtered listener fault leaves an INFO line in bootstrap.log too (it went to logcat only).
+            Log crashLog = Logger.For("crash");
+            CrashReporter.InfoLine = line => crashLog.Info(line);
             try
             {
                 Directory.CreateDirectory(Paths.LogsDir);
@@ -426,11 +431,20 @@ namespace McvsOffline.Embedded
             Log dataLog = Logger.For("game");
             GameDataHooks.Configure(line => dataLog.Info(line));
             // Build 33 (issue #21): the json normalize line names the thread and the status line counts the saves per match.
-            BootTrace boot = Boot;
-            GameDataHooks.MatchNumber = () => boot.GsLobbyConfigs;
+            // Build 34: the matches are the GS Worlds' (MatchClock: from a GS World's creation until the player left it; a volatile
+            // read), not the GS lobbyconfigs requests (two per automatch); a match's closing lines are written when it ends.
+            MatchClock.Info = line => dataLog.Info(line);
+            MatchClock.PeriodChanged = (before, now) =>
+            {
+                GameDataHooks.MatchPeriodChanged(before, now);
+                GameHooks.MatchPeriodChanged(before, now);
+            };
+            GameDataHooks.MatchPeriod = () => MatchClock.Period;
+            GameDataHooks.PeriodSpan = MatchClock.Span;
             GameDataHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
+            GameDataHooks.GameThreadName = () => GameThreadWatchdog.GameThreadName;
             // ... and the physics step counters by thread and per match.
-            GameHooks.MatchNumber = () => boot.GsLobbyConfigs;
+            GameHooks.MatchPeriod = () => MatchClock.Period;
             GameHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
             ConfigurePhysics();
             ConfigureBots();
@@ -1025,7 +1039,8 @@ namespace McvsOffline.Embedded
                         Notice = s => watchdogLog.Info(WithoutTag(s, "[watchdog] ")),
                         // Build 30: the 1-5 s blocks of the owner's results screen and match start are under the first stall
                         // report; a hitch notice (INFO) says where the game thread is, the first two with the native stacks.
-                        // Armed at the first match (the GS lobbyconfigs request): the loading blocks of the start are only counted.
+                        // Armed at the first match (the first GS lobbyconfigs request, the automatch's, about 2 s before the GS World:
+                        // build 34 keeps it there so the TS's pause save at Play stays armed): the start's loading blocks are only counted.
                         HitchMs = GameThreadWatchdog.DefaultHitchMs,
                         HitchArmed = () => Boot.GsLobbyConfigs > 0,
                         HitchDump = hitchDump,
@@ -1036,8 +1051,11 @@ namespace McvsOffline.Embedded
                         HitchManagedDump = hitchManagedDump,
                         HitchManagedDumps = hitchDumps,
                         EarlyHitchLines = EarlyHitchLinesPerStart,
-                        // Build 33: one frame-time histogram per match (the GS lobbyconfigs requests).
-                        MatchNumber = () => Boot.GsLobbyConfigs,
+                        // Build 33: one frame-time histogram per match; build 34: per match period (MatchClock: a match from its
+                        // GS World's creation until the player left it, then "after match N"), so the last match gets its line.
+                        MatchPeriod = () => MatchClock.Period,
+                        // Build 34: the game thread's native name when it has no managed one (/proc, read once; none on PC).
+                        NativeThreadName = !isWindows,
                     };
                     if (extensions != null)
                     {

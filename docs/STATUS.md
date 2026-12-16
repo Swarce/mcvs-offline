@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 34 (December 2026, in progress: part 1 of 3 on `wip/b34`): build 34's first part fixes the log bugs the owner's build-33 log on the Galaxy S22 showed (each automatch was counted as two matches, the last match never got its closing `frames:`/`physics:` lines, the game thread's name printed as `''`/`?`, the game definition's `FromObject` counted as a profile save) by counting one match per GS World, and filters the game's listener fault that left a false exception file (a NullReferenceException in `StreamReader.ReadBufferAsync`), with a line in bootstrap.log; nothing of it is confirmed on a device yet; see "Build 34". Build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
 same text and tree; their gain on a phone is not measured yet), answers a profile lock left by a start that was killed as
 released (the 7.4 s ownership loop at boot; to be confirmed on a device), names the World and callers of every profile
 save in the log, and takes managed thread dumps at the first hitches of a start; see "Build 32". Build 31 removes the main cost of the stutter every 5 s during agent selection (each bot the match adds made the game parse `MCVS_Meta.xlsx` three times; a file read before is now restored from memory; to be confirmed on a device, see "Build 31" for the per-bot work that is left) and says in the log when the watchdog is off by the settings; see "Build 31". Build 30 removes two hitches of ours (the game no longer reloads `MCVS_Meta.xlsx` at every match, and a profile save normalizes its JSON once instead of four times), adds a hitch probe for the rest, and ships the in-match bot names off; see "Build 30". Build 29 is **the 1.0 release** (players already use it; the owner approved every open device check of builds 22-29, the Cosmetic crate included): build 29 replaces the generic gamer tags with about 2,000 hand-written names; see "Build 29". Build 28 gives the leaderboard rivals gamer-tag names and their own emblems, and the in-match bots thousands of names; see "Build 28". The owner confirmed build 27's bot fix on Steam. Build 27 fixes the Steam bots (a resting bot could not start on frames shorter than 1/60 s) and adds a Steam frame rate setting up to unlimited; see "Build 27". Build 26 starts normally when another program holds the server's port (it moves to a free one and everything follows); see "Build 26". Build 25 brings the project's own launcher icon (the owner's art), a dark red launch screen and a new background for the game's data installer (kept outside the repository); see "Build 25". Build 24 keeps ABOUT centred on the return from a tab (the owner's build-23 log: the tile just tapped was still in its pressed animation and our width check refused it); see "Build 24". Build 23 fixes what the owner saw on the phone in build 22 (the PERFORMANCE title drawn over its icon, ABOUT right of centre, a small stutter on the gear tap) and adds timings to the `settings menu:` log lines; Steam is unchanged apart from log text; not yet tested on a phone or on Windows; see "Build 23". The Steam bots' report (they idle at spawn and sometimes stop moving) is open: its investigation was stopped before any result, see "Build 23". Build 22: on the owner's phone build 21 still flashed
@@ -68,6 +68,164 @@ HD texture probe and a Windows test kit for the Steam version. Build 11 installs
 version into the game's own data. Build 12 accepts a full ASTC data pack with 2,215 PC textures in it: **device test 9:
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
+
+## Build 34 (December 2026, in progress): issue #21 follow-up after the owner's build-33 log: one count per match, closing lines for the last match, thread names, the listener NRE filtered (part 1)
+
+On `wip/b34` (`McvsVersion.Build` is `34`; it starts from `wip/b33`, open as PR #23). Build 34 is planned in three parts
+(agreed with the owner): (1) the build-33 log bugs and the listener filter (this part), (2) cheaper profile saves with one
+new IL patch, (3) thermal status and CPU frequency in the status and HITCH lines. Out of scope: the step gate (still
+`always`), `FromObject` speed, the bot spawn, leaving out any save, LAN. Nothing here is claimed to fix a dip or a hitch.
+
+**The evidence (the owner's Galaxy S22, build 33, one start with one bot match; and a build-32 start, same phone).** The log
+analysis is kept outside the repository (it holds player names); what it showed, in short:
+
+- **Two "matches" per match.** Each automatch makes two GS lobbyconfigs requests: the first about 35 ms after the automatch
+  (the Finder's `AutomatchSettings.Parse` → `GameConfig.FindGame`), the second 2.1 s later, after the TS's pause save,
+  from the controller's `DoConnectGame` (`GameConfig.FindGame`, then `ServerManager.AddClientAsync`, which creates the GS
+  World: build 33's `physics: server (headless) World #3` line 30 ms after the second request). Build 33 counted a match at
+  every one of them (`BootTrace.GsLobbyConfigs`), so `frames: match 1` was the 2.1 s hand-off (8 samples) and match 2 the
+  real one; the build-32 start shows the same pair (about 1.95 s apart). The TS has the same pair at boot (QuickLaunch, then
+  the controller), which the boot trace already named apart.
+- **No closing lines for the last match.** The `frames:` and `physics:` lines of a match were written when the next match
+  began; the log ends about 40 s after the only match, so its lines are not there (the last `[status]` line has `match 2 so
+  far`).
+- **The game thread's name**: `''` in the `json normalize` lines and `'?'` in the status line (Mono leaves the native thread
+  it attached without a managed name), while the HITCH snapshot reads `'Thread-31'` from `/proc`.
+- **`profile saves by World: ? 1, ...`**: the `?` entry is the first GameObject of the process building GameObject's static
+  default template (`GameObject.InitTemplate` → `TObject.FromObject(this)`, from `World..ctor` in `GameApplication..ctor`;
+  48.6 ms), not a save.
+- **The exception file** (non-fatal, from the finalizer about 277 s into the start): an AggregateException whose only inner
+  exception is a NullReferenceException with the frames `System.IO.StreamReader.ReadBufferAsync () [0x0023a]` ←
+  `ReadLineAsyncInternal () [0x00093]` and nothing else. The game's listeners read with `ReadLineAsync().WithCancellation`
+  (Gameloft.Util `MoreStreamReader`) inside a `using` of the reader (`ChatRoom`, `AlertListener`): a stop cancels the wait and
+  disposes the reader while its read is still pending, and `Dispose` sets the decoder that `ReadBufferAsync` uses next to null.
+  Build 30's filter accepted only the IOException "Operation aborted" kind of the same listeners, and its lines went to logcat
+  only, so the logs cannot say how many build 32 had.
+
+**The changes (part 1, no IL change, both platforms):**
+
+- **One match per GS World** (`hosts/embedded/Diagnostics/MatchClock.cs`). The decompiled 1.17.32 Gameloft.Engine (the Steam
+  1.17.30 one has the same members, checked by a test): every match runs in a GS World of its own (`_AddClientAsync` creates a
+  headless World for each new room's slot, automatch and private room alike), the TS World is the first headless World of a
+  process, and `GameApplication` raises `WorldAdded` and `WorldRemoved` for every `Worlds.Add`/`Remove`. The clock subscribes
+  both by reflection at the first World's physics hook (`GameHooks.PhysicsMultithreading`, where `GameApplication.Instance`
+  is already set; at most 8 tries, then one `matches: not counted (...)` line). A headless World whose `Server.ServerType` is
+  `gs` (when the type cannot be read: any headless World after the first) begins a match; it ends at the first of: its
+  server's last connection closed (`ServerComponent.ConnectionClosed` with `IsConnected` false: the player left it from the
+  results screen or the pause menu), the World removed (the game removes an empty GS World 10 s after its last player left:
+  `EmptyConnectionsGracePeriodInSeconds`), or the next GS World created (`no end seen`). An old GS World that goes away after
+  the next match began never ends the new one. Handlers are `(object, object)` methods bound to the events' own delegate types
+  (Mono's `Delegate.arg_type_match` in the game's mscorlib accepts a reference-type parameter it is assignable to;
+  `MethodInfo.MakeGenericMethod`, the exact-signature way, is a linker stub there, which `EmbeddedDllResolutionTests`
+  caught). The result is one volatile int, the **period**: 0 before the first match, 2k-1 during match k, 2k after it (results
+  left, the menu, the firing range) until the next match; it only goes up, and the physics step hooks read it under the step
+  gate's lock without any other lock (as build 33's review required for the lobbyconfigs count).
+- Lines: `[game] match 2 began: a GS World was created (headless World 3 of this start, server type gs); the per-match lines
+  and counters start again` and `[game] match 2 ended: the player left its GS World (the results screen or the pause menu),
+  185.2 s after its GS World was created; its closing lines follow, and the counters count 'after match 2' until the next
+  match` (or `its GS World was removed`; at most 200 per process). The `[status]` lines have a `matches: 2, now match 2 (its GS
+  World created 35.2 s ago)` / `matches: 2, now after match 2 (until the next match's GS World)` line.
+- **Closing lines at the match end, every period its own.** `[watchdog] frames: match 2 (from the creation of its GS World
+  until the player left it): ...` (the watchdog thread, within one 100 ms poll of the end), `[game] physics: match 2 (...):
+  steps ...` (at once, from the clock's callback on the game thread; a step writes it when the callback did not run, never
+  twice) and a new `[game] profile: match 2 (...): profile saves by World GS 3; periodic autosaves due GS 1 (GS left out 1;
+  gsMatchAutoSave false)` (the saves of the match and the autosaves due in it, the closing line build 33 did not have). The time
+  after a match gets its own `frames:` and `physics:` lines (`after match 2 (until the next match's GS World): ...`) when the
+  next match begins, as `before the first match` before. So "match N" covers its GS World from its creation (lobby, agent
+  select, battle, results screen) until the player leaves it; the menu, the TS's reload and save on the return and the firing
+  range are "after match N". The status line's parts follow the same periods: `match 2 so far: ...` during a match, `after
+  match 2 so far: ...` after it (physics steps, saves by World), `GS left out 3, 1 this match` / `1 in match 2` (autosaves),
+  `frames in match 2` / `frames after match 2` (watchdog).
+- Kept as it was: the hitch probe is still armed at the first GS lobbyconfigs request (the automatch's, about 2 s before the GS
+  World; the TS's pause save at Play, build 33's first armed hitch of 1.5 s, stays in it); the boot trace's milestone is now
+  `GS lobbyconfigs #n (two or more per match: the automatch or room, then the connect that creates its GS World)`
+  (`BootTrace.GsLobbyConfigs` still counts them, only for the arming). The bots' `bots: (match ended)` lines keep their own
+  match (the ramp calls of a GS World; its bots can go on for the 10 s before an empty GS World is removed, so the clock's end
+  would start a false bot match).
+- **The game thread's name.** The watchdog reads the game thread's native name once, on its own thread, after the first
+  heartbeat (`IThreadSnapshot.Name`: `/proc/self/task/<tid>/comm` on Android; `WindowsThreads.Name` is null and the host turns
+  the fallback off on Windows, so nothing changes on PC) and publishes it (`GameThreadWatchdog.GameThreadName`); no file is
+  read on the game thread or per normalize. One rendering everywhere: `'Thread-31'`, or `(no name)` when there is none:
+  `[watchdog] game thread is tid 30439 'Thread-31' (its native name: the managed one is not set)`, `watchdog: game thread tid
+  30439 'Thread-31', last work item ...` and `json normalize: ...; thread 'Thread-31' #23 (the game thread)` (another thread
+  without a managed name: `thread (no name) #41`).
+- **Not a save.** A `FromObject` of a GameObject whose `DefaultTemplate` is still null (exactly GameObject's own
+  `InitTemplate`: the static field is set after its `FromObject` returns, and every later GameObject, the saves among them,
+  sees it set) gets `profile: TObject.FromObject(GameObject) in the ? World, for GameObject.InitTemplate <- ...; FromObject
+  48.6 ms; not a profile save (GameObject's default template, built once per process), not counted as one`, is not the "last
+  save" of the normalize lines, and the status line says `; 1 FromObject(GameObject) not a save (GameObject's default
+  template)` after `profile saves by World`.
+- **The listener's NullReferenceException filtered** (`CrashReporter.IsDisposedListenerRead`): only a NullReferenceException
+  (not a subclass) with no inner exception whose stack's innermost frame is `System.IO.StreamReader.ReadBufferAsync` (or its
+  state machine) and every frame `System.IO.StreamReader` or async plumbing (`System.Runtime.CompilerServices`,
+  `System.Runtime.ExceptionServices`, `System.Threading.Tasks`, `System.Threading.ExecutionContext`; separator lines allowed),
+  in an AggregateException whose every inner exception is that (or every one build 30's IOException kind; a mix of kinds is
+  reported). Not an ObjectDisposedException, not with a game, project or wrapper frame. A filtered fault (either kind) now
+  also writes `[crash] unobserved task fault: a listener's abandoned read whose StreamReader was disposed under it
+  (NullReferenceException in StreamReader.ReadBufferAsync; the game's chat/alert listener: ReadLineAsync().WithCancellation in
+  a using), not reported (1 this start)` into bootstrap.log (the first 10; still logcat too), and the status line's
+  `native online SDK init calls: ...` line ends with `, listener reads filtered: N (unobserved task faults of the game's
+  chat/alert listeners, not reported)`.
+- `McvsVersion.Build` 34.
+
+**Evidence (tests).** `MatchClockTests` (look-alikes of the game's events): the boot (client and TS Worlds) is no match; the
+GS World begins match 1, the last connection closing ends it, the World's removal 10 s later ends nothing more and drops the
+handler; a GS World removed while its match is on ends it; a GS World without an end before the next closes the one before
+(`no end seen`), and an old World closing or going away later does not end the new match; a connection that closes while
+another is open is no end; without a readable server type the first headless World is the TS; an application or events of
+another shape are not counted and say so once; a callback that throws changes nothing. `RealGameReflectionTests` on the real
+assemblies of both builds: every member the clock reads exists with the expected type, a handler of each event's own
+delegate type is made (`ItemEventHandler<World>`, `EventHandler<Connection>`), and `GameObject.DefaultTemplate` is there.
+`PhysicsHooksTests.EachMatchGetsItsOwnLineAndCountersWhenItEnds` (through the clock: `before the first match`, the match's
+line when the player leaves, then `after match 1`, written at once by the callback and not again by the next step) and the
+stale-period test; `WatchdogHitchTests.FrameTimesGetAHistogramPerMatch` (the match's `frames:` line when the player leaves,
+with no next match, then the `after match 1` line) and `AnUnnamedGameThreadGetsItsNativeNameOnce` (native name read once; off:
+`(no name)`, no read); `ProfileAutoSaveHookTests.AMatchGetsItsClosingLineWhenItEnds` (the closing line at the change, once;
+written by the next autosave when the change was not passed), the autosave counts per match during and after it;
+`ProfileSaveLineTests` (the game thread's native name in the normalize line, `(no name)` for another thread, the saves per
+period; `TheDefaultTemplateBuildIsNotCountedAsASave` on a fixture `Game` assembly); `DiagnosticsTests.
+TheDisposedReaderFaultOfAListenerIsALineAndEveryLookAlikeAReport` (the device's two frames as Mono prints them, synthetic, no
+names: .NET 8's StreamReader completes the same race without a fault, so the frames are given; also with .NET's async
+plumbing; reported: a `Gameloft.Util.MoreStreamReader` frame, a project frame, a wrapper frame, an inner exception, an
+ObjectDisposedException, another type, a subclass, another innermost frame, no frames, an IOException ConnectionReset with the
+same frames, a mix with the IOException kind or with another fault; the INFO line through `CrashReporter.InfoLine`, the first
+10 only, the status count); `EmbeddedHostTests` (the host wires the clock, the status line's `matches:` part, the crash line's
+sink, the native name on); `BootTraceTests` (the milestone's new text).
+
+**Tests (part 1).** Tests 1667 (1651 passed), Embed 1462 (1459 passed), PcKit 63 (all passed), PcSpike 62 (61 passed); the
+solution, the embedded DLL against the APK's assemblies and the PC server DLL built; ILVerify ran (`ilverify` installed:
+the PC server DLL, 646 types, all verified; Embed's 10 ILVerify tests and PcSpike's `MarkerPatchTests` passed, none
+skipped). The 20 failures are the environmental ones of build 33 (they fail the same way on `ceaa68c` and `829abed`): 13 need
+the Android data pack, 2 real-client end-to-end tests fall back to the synthetic dump with a too-large `Profile.Big`, and 5
+read Steam files this partial copy lacks (Tests `RealPcDataPackDecodes`; Embed `TheDepotTopLevelIsTheRealInstalls`,
+`TheDepotNamesAreTheRealOnes`, `RealPcGameLoadTests`; PcSpike the data view). No APK or PC kit was built for this part.
+
+**Defaults after this part:** unchanged from build 33 (no setting added or changed).
+
+**Not checked:** on a phone or on Windows (the game was not run). In particular: that `ServerComponent.ConnectionClosed`
+fires with `IsConnected` false when the player leaves the results screen and the pause menu (from the decompiled
+`RemoveConnectionAsync`; if it does not, the match ends 10 s later with `its GS World was removed`, the TS's return work then
+counted in the match), and that a private match, a training match or a reconnect behave as described (a reconnect to the
+same GS World after its match ended is counted in `after match N`).
+
+**Checklist (phone, part 1):** play 2 bot matches and go back to the menu after the second: one `[game] match N began: a GS
+World was created (headless World …, server type gs)` line per match right after the second `GS lobbyconfigs #` milestone of
+that match, and one `match N ended: the player left its GS World` line when you tap continue on the results screen (not 10 s
+later); after it, at once, `[game] physics: match N (...)`, `[game] profile: match N (...)` and, within a tenth of a second,
+`[watchdog] frames: match N (...)`, also for the last match, with no next match started; the next match's start writes the
+`after match N` lines and no second line for match N; `frames: match 1` is the real match (thousands of samples at 120 Hz in a
+5-minute match), no 2 s match; the `[status]` lines say `matches: N, now match N ...` during a match and `now after match N`
+in the menu, and `match N so far` / `after match N so far` in their `physics:` and `profile saves by World` parts. Leave a
+match from the pause menu once: `match N ended: the player left its GS World`. Open the firing range: no match line. The
+watchdog line `game thread is tid N 'Thread-NN' (its native name: ...)`, the status `game thread tid N 'Thread-NN'` and the
+normalize lines `thread 'Thread-NN' #...` (no `''`, no `'?'`). The status line's `profile saves by World` has no `?` entry
+and one `profile: TObject.FromObject(GameObject) in the ? World ... not a profile save` line at the boot. Change screens a few
+times (the chat and alert listeners stop): no new `exception-*.txt` with `StreamReader.ReadBufferAsync`; `[crash] unobserved
+task fault: a listener's ...` lines in bootstrap.log and `listener reads filtered: N` in the status line instead. Send the
+logs.
+
+**Open (part 1):** parts 2 and 3; the bots' lines keep their own matches; whether a training match runs in a GS World (it
+would count as a match) is not checked; LAN is not covered by the clock (a LAN guest's GS World is in the host's process).
 
 ## Build 33 (December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1), no GS autosave during a match (part 2), the physics steps timed by thread and the step gate's modes (part 3)
 

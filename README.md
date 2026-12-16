@@ -285,7 +285,9 @@ server.log at `info` instead of `debug`), adds a **Diagnostics mode (for bug rep
 starts, logs a frame-time summary per match, more about the mid-match JSON normalizes and the physics steps' timing
 by thread, and leaves out the match
 server's periodic save of the profile during a match (the match end still saves it; setting "Save the profile during a
-match", off by default). Whether the dips change is not confirmed on a device yet.
+match", off by default). Whether the dips change is not confirmed on a device yet. Build 34 (in progress) fixes the
+per-match log lines of build 33 (one match per match server World instead of two, the last match's lines written when it
+ends, the game thread's name) and stops reporting a second harmless fault of the game's chat and alert listeners.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

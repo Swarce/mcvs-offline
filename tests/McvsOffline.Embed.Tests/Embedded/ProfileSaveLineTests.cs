@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using McvsOffline.Embed.Tests.Support;
@@ -25,7 +26,19 @@ namespace Gameloft.Engine
 {
     public class ServerComponent { public string ServerType { get; set; } }
     public class World { public bool? IsServer { get; set; } public ServerComponent Server { get; set; } }
-    public class GameObject { public World World { get; set; } }
+    public class GameObject
+    {
+        public World World { get; set; }
+        // As Gameloft.Engine: the static default template, null only while the first GameObject's InitTemplate builds it.
+        public object DefaultTemplate { get; set; } = new object();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public void InitTemplate()
+        {
+            long started = McvsOffline.GameDataHooks.TemplateClock();
+            McvsOffline.GameDataHooks.TemplateFromObject(this, started);
+        }
+    }
 }
 namespace Game
 {
@@ -186,10 +199,11 @@ namespace Game
                 hooks.GetMethod("Reset", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
                 var lines = new List<string>();
                 hooks.GetMethod("Configure").Invoke(null, new object[] { new Action<string>(l => { lock (lines) lines.Add(l); }) });
-                int match = 0;
-                int gameThread = Environment.CurrentManagedThreadId;
-                hooks.GetProperty("MatchNumber").SetValue(null, new Func<int>(() => match));
+                int match = 0;   // build 34: the match period (match k is 2k-1)
+                int gameThread = 0;
+                hooks.GetProperty("MatchPeriod").SetValue(null, new Func<int>(() => match));
                 hooks.GetProperty("GameThreadId").SetValue(null, new Func<int>(() => gameThread));
+                hooks.GetProperty("GameThreadName").SetValue(null, new Func<string>(() => "Thread-31"));
                 try
                 {
                     object request = Activator.CreateInstance(g.GetType("Game.ProfileSaveRequest", true));
@@ -197,18 +211,27 @@ namespace Game
                     int min = (int)hooks.GetField("NormalizeLogMinChars").GetValue(null);
                     string Big(char c) => "{\"k\":\"" + new string(c, min) + "\"}";
 
-                    // No save yet, on this (the "game") thread.
-                    Assert.Equal("normalized", build.Invoke(request, new object[] { Big('a') }));
+                    // No save yet, on the "game" thread: no managed name (as the game's), so its native one (build 34).
+                    object result = null;
+                    var gameWorker = new System.Threading.Thread(() =>
+                    {
+                        gameThread = Environment.CurrentManagedThreadId;
+                        result = build.Invoke(request, new object[] { Big('a') });
+                    });
+                    gameWorker.Start();
+                    gameWorker.Join();
+                    Assert.Equal("normalized", result);
                     string first = lines.Find(l => l.StartsWith("json normalize: ", StringComparison.Ordinal));
                     Assert.NotNull(first);
-                    Assert.Contains(" (the game thread)", first);
+                    Assert.Contains("; thread 'Thread-31' #" + gameThread + " (the game thread)", first);
+                    gameThread = -5;   // that thread is gone and its id may be given to the next one: no game thread from here on
                     Assert.Matches(@"; GC gen0 \+[1-9]\d*(, gen\d+ \+\d+)? during it", first);
                     Assert.Contains("; for JsonHelper.NormalizeJsonString <- ProfileSaveRequest.Build", first);
                     Assert.EndsWith("; the last profile save: none yet", first);
                     Assert.Contains("profile saves by World: none yet", (string)hooks.GetMethod("Describe").Invoke(null, null));
 
                     // A GS save in match 2, then a normalize on another thread.
-                    match = 2;
+                    match = 3;
                     object server0 = Activator.CreateInstance(g.GetType("Gameloft.Engine.ServerComponent", true));
                     server0.GetType().GetProperty("ServerType").SetValue(server0, "gs");
                     object world = Activator.CreateInstance(g.GetType("Gameloft.Engine.World", true));
@@ -235,7 +258,13 @@ namespace Game
 
                     string status = (string)hooks.GetMethod("Describe").Invoke(null, null);
                     Assert.Contains("; profile saves by World: GS 2 (match 2 so far: GS 2)", status);
-                    match = 3;
+                    var unnamed = new System.Threading.Thread(() => build.Invoke(request, new object[] { Big('c') }));
+                    unnamed.Start();
+                    unnamed.Join();
+                    Assert.Contains("; thread (no name) #", lines.FindLast(l => l.StartsWith("json normalize: ", StringComparison.Ordinal)));
+                    match = 4;
+                    Assert.Contains("; profile saves by World: GS 2 (after match 2 so far: none)", (string)hooks.GetMethod("Describe").Invoke(null, null));
+                    match = 5;
                     Assert.Contains("; profile saves by World: GS 2 (match 3 so far: none)", (string)hooks.GetMethod("Describe").Invoke(null, null));
                     // Counted past the line limit too.
                     int limit = (int)hooks.GetField("ProfileLineLimit").GetValue(null);
@@ -246,8 +275,62 @@ namespace Game
                 }
                 finally
                 {
-                    hooks.GetProperty("MatchNumber").SetValue(null, null);
+                    hooks.GetProperty("MatchPeriod").SetValue(null, null);
                     hooks.GetProperty("GameThreadId").SetValue(null, null);
+                    hooks.GetProperty("GameThreadName").SetValue(null, null);
+                    hooks.GetMethod("Reset", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+                    hooks.GetMethod("Configure").Invoke(null, new object[] { null });
+                }
+            }
+        }
+
+        /// <summary>
+        /// Build 34: the device's "profile saves by World: ? 1" was the first GameObject of the process building GameObject's
+        /// default template (<c>GameObject.InitTemplate</c>, from World..ctor in GameApplication..ctor), not a save: it keeps its
+        /// line, says so, and is counted apart; the saves after it are counted as before.
+        /// </summary>
+        [Fact]
+        public void TheDefaultTemplateBuildIsNotCountedAsASave()
+        {
+            byte[] game = FixtureCompiler.Compile("Game", GameSource, FixtureCompiler.RepoSource("hosts", "embedded", "GameDataHooks.cs"));
+            using (var box = new FixtureCompiler.Sandbox().With("Game", game))
+            {
+                Assembly g = box.Get("Game");
+                Type hooks = g.GetType("McvsOffline.GameDataHooks", true);
+                hooks.GetMethod("Reset", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+                var lines = new List<string>();
+                hooks.GetMethod("Configure").Invoke(null, new object[] { new Action<string>(l => { lock (lines) lines.Add(l); }) });
+                try
+                {
+                    object first = Activator.CreateInstance(g.GetType("Gameloft.Engine.GameObject", true));
+                    first.GetType().GetProperty("World").SetValue(first, Activator.CreateInstance(g.GetType("Gameloft.Engine.World", true)));
+                    first.GetType().GetProperty("DefaultTemplate").SetValue(first, null);
+                    first.GetType().GetMethod("InitTemplate").Invoke(first, null);
+                    string line = lines.Single(l => l.StartsWith("profile: ", StringComparison.Ordinal));
+                    Assert.StartsWith("profile: TObject.FromObject(GameObject) in the ? World, for GameObject.InitTemplate; FromObject ", line);
+                    Assert.EndsWith(" ms; not a profile save (GameObject's default template, built once per process), not counted as one", line);
+                    string status = (string)hooks.GetMethod("Describe").Invoke(null, null);
+                    Assert.Contains("; profile saves by World: none yet; 1 FromObject(GameObject) not a save (GameObject's default template)", status);
+
+                    // A save after it: counted, and the first save of the start.
+                    object server0 = Activator.CreateInstance(g.GetType("Gameloft.Engine.ServerComponent", true));
+                    server0.GetType().GetProperty("ServerType").SetValue(server0, "ts");
+                    object world = Activator.CreateInstance(g.GetType("Gameloft.Engine.World", true));
+                    world.GetType().GetProperty("IsServer").SetValue(world, (bool?)true);
+                    world.GetType().GetProperty("Server").SetValue(world, server0);
+                    object go = Activator.CreateInstance(g.GetType("Gameloft.Engine.GameObject", true));
+                    go.GetType().GetProperty("World").SetValue(go, world);
+                    object profile = Activator.CreateInstance(g.GetType("Game.PlayerProfileComponent", true));
+                    profile.GetType().GetField("GameObject").SetValue(profile, go);
+                    ((Task)g.GetType("Game.ProfileComponent", true).GetMethod("SaveProfile").Invoke(profile, new object[] { false })).Wait();
+                    string save = lines.Last(l => l.StartsWith("profile: ", StringComparison.Ordinal));
+                    Assert.StartsWith("profile: save in the TS World, for ", save);
+                    Assert.EndsWith("; the first of this start", save);
+                    Assert.Contains("; profile saves by World: TS 1; 1 FromObject(GameObject) not a save (GameObject's default template)",
+                                    (string)hooks.GetMethod("Describe").Invoke(null, null));
+                }
+                finally
+                {
                     hooks.GetMethod("Reset", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
                     hooks.GetMethod("Configure").Invoke(null, new object[] { null });
                 }

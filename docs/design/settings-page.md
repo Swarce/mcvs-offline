@@ -349,7 +349,7 @@ settings.json keeps the key; nothing reads it.)
 | Diagnostics | `gameLog.levels` | Game log levels | tokens of `error`, `warning`, `info`, `debug` | `error warning` | restart | A build patched with `--game-log all` logs every level anyway. |
 | Diagnostics | `gameLog.mute` | Muted game log categories | string `^([A-Za-z]+:(all|debug|info|warning|error))?( [A-Za-z]+:(all|debug|info|warning|error))*$`, ≤ 512 | `profile:debug` | restart | |
 | Diagnostics | `gameLog.file` | Copy the game's log to logs/game.log | bool | true | restart | The game's own log lines (the levels above, Fatal always) in logs/game.log, next to server.log. |
-| Diagnostics | `diagnostics.watchdog` | Freeze watchdog | bool | true | restart | Stall reports after 5 s, HITCH lines (0.7 s and more) and the per-match frame-time summary (build 33). |
+| Diagnostics | `diagnostics.watchdog` | Freeze watchdog | bool | true | restart | Stall reports after 5 s, HITCH lines (0.7 s and more) and the per-match frame-time summary (build 33; since build 34 one per match server World, written when the player leaves it). |
 | Diagnostics | `diagnostics.threadDump` | Thread dumps on freezes | bool | true | restart | Since build 33 the STALL dumps only (15 s and 180 s). Android only. |
 | Diagnostics | `diagnostics.hitchDumps` | Thread dumps of hitches per start | int 0–10 | 0 | restart | Build 33 (issue #21): the first N hitches after the first match began get a thread dump (Mono's managed dump, at least 5 s apart, else the native view; the two kinds counted together); 0 takes none; the diagnostics mode uses at least 3. Android only. |
 | Diagnostics | `diagnostics.publicLogCopy` | Log copies in Downloads/MCVS-Offline | bool | true | restart | Android 11 and later. |

@@ -441,6 +441,8 @@ works): the listing records its size and time without hashing it, and `collect` 
 | `[embedded] MCVS Encore <v> embedded host starting (platform windows, pid <n>)` | host (`HostProcess`, PC only) | once per start; bootstrap.log holds every start (WR2 F3) |
 | `[watchdog] STALL: no game-thread work item ran for <n> ms; frame clock …; suspendUpdateInBackground=…; pid <n>` | watchdog (pid on PC only) | at 5, 15, 60, 180 s of a stall; the kit's `watch` dumps the pid it names at 60 s (§9.2, WR2 F4) |
 | `[crash] hooks: AppDomain ok, unobserved-tasks ok (event), native filter ok (previous filter 0x…)` | host | once at start (PC: the native filter of §6.4) |
+| `[crash] unobserved task fault: a listener's … , not reported (<n> this start)` | `CrashReporter` (both platforms) | the first 10 filtered listener faults (build 30 kind, build 34 kind); the `[status]` line's `listener reads filtered: <n>` |
+| `[game] match <n> began: a GS World was created (headless World <w> of this start, server type gs) …`, `[game] match <n> ended: the player left its GS World …` / `its GS World was removed …` | `MatchClock` (build 34, both platforms, no IL change) | at each GS World's creation and end; then the closing `[watchdog] frames: match <n> (…): …`, `[game] physics: match <n> (…): …` and `[game] profile: match <n> (…): profile saves by World …` lines; the `[status]` part `matches: <n>, now match <n> …` / `now after match <n> …` |
 
 ### 3.9 Patch witnesses
 

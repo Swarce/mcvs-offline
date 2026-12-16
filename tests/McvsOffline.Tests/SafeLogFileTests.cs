@@ -345,7 +345,7 @@ namespace McvsOffline.Tests
                 "QuickLaunch: lobbyconfigs ts (#5)", "Controller login of the client (verify system:Anubis) (#6)",
                 "Controller 'connect game': creating the TS World (Args = cmd_args) (#7)", "TS World: game-server session (the TS World exists) (#8)",
                 "first CRM config: /configs/users/me/game", "TS lobby login: the TS World now loads Levels/Menus.level (#10)",
-                "request failed: GET /profiles/me/myprofile -> 404 (#11)", "TS handshake: first profile read (Seshat) (#12)", "GS match: lobbyconfigs gs #1 (#13)",
+                "request failed: GET /profiles/me/myprofile -> 404 (#11)", "TS handshake: first profile read (Seshat) (#12)", "GS lobbyconfigs #1 (two or more per match: the automatch or room, then the connect that creates its GS World) (#13)",
             })
             {
                 Assert.Contains(expected, text);

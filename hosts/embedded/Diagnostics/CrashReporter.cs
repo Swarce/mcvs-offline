@@ -71,6 +71,13 @@ namespace McvsOffline.Embedded.Diagnostics
         /// <summary>Copies a crash file to the phone-readable folder (best effort, non-blocking).</summary>
         public static Action<string> Mirror;
 
+        /// <summary>
+        /// Build 34: where the INFO line of a filtered listener fault goes once the host has its logs (bootstrap.log, "[crash]");
+        /// the line also goes to logcat (SelfLog), which was its only place before (the build-33 device logs could not say whether
+        /// build 32 had any).
+        /// </summary>
+        public static Action<string> InfoLine;
+
         /// <summary>The installed hooks, e.g. "AppDomain ok, unobserved-tasks ok" (for the start-up line and the tests).</summary>
         public static string Hooks { get; private set; }
 
@@ -161,6 +168,13 @@ namespace McvsOffline.Embedded.Diagnostics
         /// <summary>Unobserved faults recognised as an aborted listener read (<see cref="IsAbortedListenerRead"/>) this process.</summary>
         public static int ListenerAborts { get { return listenerAborts; } }
 
+        /// <summary>"listener reads filtered: 2 (not reported)" for the status line; "" when there was none.</summary>
+        public static string DescribeListenerAborts()
+        {
+            int n = listenerAborts;
+            return n == 0 ? "" : ", listener reads filtered: " + n.ToString(CultureInfo.InvariantCulture) + " (unobserved task faults of the game's chat/alert listeners, not reported)";
+        }
+
         /// <summary>At most this many INFO lines for aborted listener reads per process (then only the counter).</summary>
         public const int ListenerAbortLines = 10;
 
@@ -168,56 +182,133 @@ namespace McvsOffline.Embedded.Diagnostics
         /// An unobserved task fault: a report, unless it is the game's own listener loop whose stream was closed on purpose
         /// (build 30: the owner's log had two "exception" files, each an AggregateException of an IOException "Operation aborted"
         /// in <c>StreamReader.ReadLineAsync</c> over a chunked HTTP stream: <c>ChatRoom.Listen</c> / <c>Alerts.StartListen</c>
-        /// after <c>StopListening</c> closed it; the finalizer only reports them at the next GC). Those get one INFO line in the
-        /// logs, no report file and no copy in Downloads.
+        /// after <c>StopListening</c> closed it; the finalizer only reports them at the next GC), or (build 34) the same loop's
+        /// read that was abandoned and whose reader was disposed under it (<see cref="IsDisposedListenerRead"/>). Those get one
+        /// INFO line in bootstrap.log (<see cref="InfoLine"/>; the first <see cref="ListenerAbortLines"/>) and logcat, a count in
+        /// the status line, no report file and no copy in Downloads.
         /// </summary>
         internal static void Unobserved(object exception)
         {
-            if (IsAbortedListenerRead(exception as Exception))
+            string kind = ListenerReadKind(exception as Exception);
+            if (kind != null)
             {
                 int n = Interlocked.Increment(ref listenerAborts);
                 if (n <= ListenerAbortLines)
                 {
-                    SelfLog.Write(SelfLog.Info, "unobserved task fault: a listener's read of a closed HTTP stream (IOException 'Operation aborted' in " +
-                                                "StreamReader.ReadLineAsync; the game's chat/alert listener after StopListening), not reported (" +
-                                                n.ToString(CultureInfo.InvariantCulture) + " this start)");
+                    string line = "unobserved task fault: " + kind + ", not reported (" + n.ToString(CultureInfo.InvariantCulture) + " this start)";
+                    SelfLog.Write(SelfLog.Info, line);
+                    try
+                    {
+                        Action<string> info = InfoLine;
+                        if (info != null) info(line);
+                    }
+                    catch (Exception)
+                    {
+                    }
                 }
                 return;
             }
             Report("TaskScheduler.UnobservedTaskException", exception, false);
         }
 
+        private const string AbortedReadKind = "a listener's read of a closed HTTP stream (IOException 'Operation aborted' in " +
+                                               "StreamReader.ReadLineAsync; the game's chat/alert listener after StopListening)";
+
+        private const string DisposedReadKind = "a listener's abandoned read whose StreamReader was disposed under it (NullReferenceException in " +
+                                                "StreamReader.ReadBufferAsync; the game's chat/alert listener: ReadLineAsync().WithCancellation in a using)";
+
         /// <summary>
-        /// True for an AggregateException whose every inner exception (flattened) is an IOException caused by a SocketException
-        /// "Operation aborted" and thrown under <c>StreamReader.ReadLineAsync</c> or a chunked HTTP read stream: a listener whose
-        /// connection was closed under it. Anything else, or a mix, is false.
+        /// True for an AggregateException whose every inner exception (flattened) is one of the two listener faults: an IOException
+        /// caused by a SocketException "Operation aborted" and thrown under <c>StreamReader.ReadLineAsync</c> or a chunked HTTP read
+        /// stream (a listener whose connection was closed under it), or (build 34) <see cref="IsDisposedListenerRead"/>. Anything
+        /// else, or a mix of kinds, is false.
         /// </summary>
         internal static bool IsAbortedListenerRead(Exception exception)
+        {
+            return ListenerReadKind(exception) != null;
+        }
+
+        /// <summary>The line text of the listener fault <paramref name="exception"/> is, or null (see <see cref="IsAbortedListenerRead"/>).</summary>
+        private static string ListenerReadKind(Exception exception)
         {
             try
             {
                 var aggregate = exception as AggregateException;
-                if (aggregate == null) return false;
+                if (aggregate == null) return null;
                 var inner = aggregate.Flatten().InnerExceptions;
-                if (inner.Count == 0) return false;
+                if (inner.Count == 0) return null;
+                string kind = null;
                 foreach (Exception ex in inner)
                 {
-                    if (!(ex is IOException)) return false;
-                    var socket = ex.InnerException as System.Net.Sockets.SocketException;
-                    if (socket == null) return false;
-                    if (socket.SocketErrorCode != System.Net.Sockets.SocketError.OperationAborted &&
-                        (socket.Message ?? "").IndexOf("Operation aborted", StringComparison.OrdinalIgnoreCase) < 0)
-                        return false;
-                    string stack = ex.StackTrace ?? "";
-                    if (stack.IndexOf("ReadLineAsync", StringComparison.Ordinal) < 0 && stack.IndexOf("ChunkedEncodingReadStream", StringComparison.Ordinal) < 0)
-                        return false;
+                    string one = IsAbortedSocketRead(ex) ? AbortedReadKind : IsDisposedListenerRead(ex) ? DisposedReadKind : null;
+                    if (one == null || (kind != null && !ReferenceEquals(kind, one))) return null;
+                    kind = one;
                 }
-                return true;
+                return kind;
             }
             catch (Exception)
             {
-                return false;
+                return null;
             }
+        }
+
+        /// <summary>Build 30's kind: an IOException from a SocketException "Operation aborted" under ReadLineAsync or a chunked read.</summary>
+        private static bool IsAbortedSocketRead(Exception ex)
+        {
+            if (!(ex is IOException)) return false;
+            var socket = ex.InnerException as System.Net.Sockets.SocketException;
+            if (socket == null) return false;
+            if (socket.SocketErrorCode != System.Net.Sockets.SocketError.OperationAborted &&
+                (socket.Message ?? "").IndexOf("Operation aborted", StringComparison.OrdinalIgnoreCase) < 0)
+                return false;
+            string stack = ex.StackTrace ?? "";
+            return stack.IndexOf("ReadLineAsync", StringComparison.Ordinal) >= 0 || stack.IndexOf("ChunkedEncodingReadStream", StringComparison.Ordinal) >= 0;
+        }
+
+        /// <summary>
+        /// Build 34 (the owner's build-33 exception file): the game's listeners read through <c>ReadLineAsync().WithCancellation</c>
+        /// (Gameloft.Util <c>MoreStreamReader</c>) inside a <c>using</c> of the reader (<c>ChatRoom</c>, <c>AlertListener</c>); on
+        /// a stop the wait is cancelled and the reader disposed while its read is still pending, and when that read completes,
+        /// <c>ReadBufferAsync</c> uses the decoder <c>Dispose</c> set to null: a NullReferenceException nobody observes. True only
+        /// for exactly that: a NullReferenceException (not a subclass) with no inner exception whose stack's innermost frame is
+        /// <c>System.IO.StreamReader.ReadBufferAsync</c> and every frame <c>System.IO.StreamReader</c> or async plumbing
+        /// (<c>System.Runtime.CompilerServices</c>, <c>System.Runtime.ExceptionServices</c>, <c>System.Threading.Tasks</c>,
+        /// <c>System.Threading.ExecutionContext</c>): no game or project frame, no ObjectDisposedException or other type.
+        /// </summary>
+        internal static bool IsDisposedListenerRead(Exception ex)
+        {
+            if (ex == null || ex.GetType() != typeof(NullReferenceException) || ex.InnerException != null) return false;
+            string stack = ex.StackTrace;
+            if (string.IsNullOrEmpty(stack)) return false;
+            int frames = 0;
+            foreach (string raw in stack.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("---", StringComparison.Ordinal)) continue;   // "--- End of stack trace ..."
+                if (!line.StartsWith("at ", StringComparison.Ordinal)) return false;
+                string frame = line.Substring(3).TrimStart();
+                int paren = frame.IndexOf('(');
+                string method = (paren < 0 ? frame : frame.Substring(0, paren)).Trim();
+                if (frames == 0 && !method.StartsWith("System.IO.StreamReader.ReadBufferAsync", StringComparison.Ordinal) &&
+                    !method.StartsWith("System.IO.StreamReader+<ReadBufferAsync>", StringComparison.Ordinal))
+                    return false;
+                if (!IsReaderOrPlumbing(method)) return false;
+                frames++;
+            }
+            return frames > 0;
+        }
+
+        private static bool IsReaderOrPlumbing(string method)
+        {
+            foreach (string prefix in new[]
+                     {
+                         "System.IO.StreamReader.", "System.IO.StreamReader+<", "System.Runtime.CompilerServices.",
+                         "System.Runtime.ExceptionServices.", "System.Threading.Tasks.", "System.Threading.ExecutionContext.",
+                     })
+            {
+                if (method.StartsWith(prefix, StringComparison.Ordinal)) return true;
+            }
+            return false;
         }
 
         /// <summary>UnobservedTaskExceptionEventArgs.Exception is trimmed from the game's mscorlib: property, else its field.</summary>
