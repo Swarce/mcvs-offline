@@ -33,7 +33,7 @@ namespace McvsOffline.Patcher.Pc
             InstallerName = "McvsOffline.Patcher";
         }
 
-        /// <summary>The Steam install folder (ModernCombatVersus.exe, the five patched DLLs, Data\MCVS.game).</summary>
+        /// <summary>The Steam install folder (ModernCombatVersus.exe, the six patched DLLs, Data\MCVS.game).</summary>
         public string GameFolder { get; set; }
 
         /// <summary>The PC McvsOffline.Server.dll (the kit's embedded copy, or --server).</summary>
@@ -213,7 +213,7 @@ namespace McvsOffline.Patcher.Pc
         /// <summary>Files whose SHA-256 or MVID is not build 6372049's.</summary>
         public List<string> UnknownFiles { get; private set; }
 
-        /// <summary>The build identity, file by file (exe, the five patched DLLs, the witnesses, Gameloft.Logs).</summary>
+        /// <summary>The build identity, file by file (exe, the six patched DLLs, the witness, Gameloft.Logs).</summary>
         public List<PcFileIdentity> Identity { get; private set; }
 
         /// <summary>A foreign or spike config, an args.txt block while not installed, *.mcvs-tmp files, the spike's data folder.</summary>
@@ -276,9 +276,9 @@ namespace McvsOffline.Patcher.Pc
 
     /// <summary>
     /// Install / Uninstall / Status / Verify of the offline mode in a Steam install (docs/design/pc-port.md §7.4-§7.6), used by
-    /// the patcher's <c>pc</c> verb and the kit. Option A: patched copies of EngineBridge, Game, Gameloft.Engine and
-    /// Gameloft.Util plus the PC server DLL in <c>McvsOffline\bin\</c>, <c>install.json</c> beside them, and
-    /// <c>ModernCombatVersus.exe.config</c> redirecting the five assemblies there; no Steam file is changed (P1). Everything is
+    /// the patcher's <c>pc</c> verb and the kit. Option A: patched copies of EngineBridge, Game, Gameloft.Engine,
+    /// Gameloft.Util, Gameloft.Templates (build 32) and Gameloft.OnlinePlatform (build 34) plus the PC server DLL in <c>McvsOffline\bin\</c>, <c>install.json</c> beside them, and
+    /// <c>ModernCombatVersus.exe.config</c> redirecting the six patched assemblies and the server there; no Steam file is changed (P1). Everything is
     /// checked and patched in memory before the first byte is written, the files are written in an order that never leaves a
     /// config pointing at a missing file, and every write goes through <c>&lt;name&gt;.mcvs-tmp</c> + rename.
     /// </summary>
@@ -1346,7 +1346,7 @@ namespace McvsOffline.Patcher.Pc
             return utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
         }
 
-        /// <summary>The paths install.json must list: the five bin files and the config.</summary>
+        /// <summary>The paths install.json must list: the bin files (the patched DLLs and the server) and the config.</summary>
         private static IEnumerable<string> ExpectedWritten()
         {
             return GameFolder.PatchedFiles.Concat(new[] { GameFolder.ServerFile }).Select(GameFolder.BinRelative).Concat(new[] { PcExeConfig.FileName });

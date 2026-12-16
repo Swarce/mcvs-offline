@@ -126,7 +126,7 @@ build 34 written when the match ends, see Diagnostics in §3).
 
 Recommended extra patches (all optional, `--patch`; the default set is `nativeonline`, `waits`, `geo`,
 `finder`, `store`, `signatures`, `inbox`, `debloat`, `adminpage`, `adminlink`, `graphics`, `targetsdk`, `game`, since build 30
-`crmtables` and `jsonnorm`, since build 32 `templates` and since build 33 `gsautosave`; `lan`, `forum` and `botmove` only on request; `--art` is a separate option):
+`crmtables` and `jsonnorm`, since build 32 `templates`, since build 33 `gsautosave` and since build 34 `fastsave`; `lan`, `forum` and `botmove` only on request; `--art` is a separate option):
 - `crmtables` (default, build 30, Android and PC, one fingerprint for both, `patcher/Patches/CrmTablesPatch.cs`): every CRM
   refresh hands `Gameloft.Engine.Database.Changer` a new `CRMDatabaseChanger`, so the setter's reference test never held and a
   database with CRM cells re-read and re-parsed its whole file each time (MCVS_Meta.xlsx, 1.6 MB of JSON, ~34 MB of garbage per
@@ -185,6 +185,42 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   (`hooksMissing` latch). One fingerprint per build for `OnUpdateOnline` (the bodies differ only in a source path string),
   one for `ResetAutoSaveTimer`. Log: `[game] profile: the GS World's periodic autosave is due: left out (...)`; status
   `periodic autosaves due: GS n, TS m (GS left out n, k this match; gsMatchAutoSave false)`.
+- `fastsave` (default, build 34, Android and PC, `patcher/Patches/FastSavePatch.cs`; issue #21; the first patch of
+  `Gameloft.OnlinePlatform.dll`): two kinds of work every profile save did whose result was known or never used. (1)
+  `ProfileSection.IsModified` is `Json.NormalizeJsonString(SavedProfileString) != Json.NormalizeJsonString(ProfileString)`; with
+  `jsonnorm` a save still computed one normalization, the new text's (260-384 ms on the owner's S22 in build 33). The patched
+  getter reads the two texts once and asks `McvsFastSave.IsModified(this, saved, current)` → `GameDataHooks.ProfileModified`:
+  0 (not modified) for the same text (ordinal; `NormalizeJsonString` is a pure function of its string, so the game's answer is
+  false too), 1 (modified) when both are non-empty, their lengths differ and the longer has at least 16,384 characters, else
+  2: the game's compare on the same two strings (equal lengths with other characters, small sections, a null or empty text,
+  `embedded.profile.fastSave` false, a missing server DLL: `hooksMissing` latch). Normalized texts that are equal can differ in
+  length only by formatting (whitespace, escapes, number or date spellings) the game's writers (`TObject.ToString("j")`,
+  `ToCompactString`) do not produce for the same data; if it ever happens the answer adds a save of the same data and never
+  leaves one out. A text the game's Newtonsoft cannot read makes the game's compare throw (`DoSaveProfile` swallows it: no
+  save); with the fast path a length change saves it (the game reads the gameProfile back with its `TemplateReader`, not
+  Newtonsoft). Callers: `PlayerProfileComponent.DoSaveProfile` (every save of every World: TS, GS, the autosaves),
+  `ProfileSection.SaveImplementation` (the second evaluation), `BinaryProfileSection.SaveImplementation` and the `SaveSections`
+  filter (the small standard, snapshot and matchers sections: the game's compare). (2) The game URL-encodes the parameters
+  of a POST three times: once for the body (`Parameters.Content`) and twice only for log lines (`Federation.SendRequest`'s "Send
+  http request: ... with parameters {3}" and `FedRequestMessage.PrepareToSend`'s "Send POST request ... with parameters {2}",
+  plus its DELETE twin), and `Gameloft.Log.Info` takes a string, so the encode, the formatting and the copy to logcat and
+  game.log (cut at 8,192 characters) always ran: for a gameProfile save twice ~1.2 million characters. Those three
+  `callvirt Object::ToString()` become `call McvsFastSave.LogParameters(parameters)` (same stack shape): the game's own text
+  when `GameDataHooks.RequestLogParameters` answers null (at most 4,096 characters of names and values, the switch off),
+  else `(not URL-encoded for this log line by MCVS Encore: 3 parameters, 624361 chars: data 624321 chars, ...)`, the names and
+  lengths read through `RequestValue.StringValue`. The body, the GET and DELETE query strings and the error-path lines
+  (`SendRequest failed ... with parameters`) keep the game's `ToString()`, so the request is the same byte for byte. One
+  fingerprint for `get_IsModified` on both builds, one per build for the two state machines (`<SendRequest>d__70`,
+  `<PrepareToSend>d__12`; source path strings and the error paths differ). The patched DLL loses its AOT image like every
+  modified assembly; that image was already rejected (it references the modified Gameloft.Util), so the JIT cost is the
+  same as in build 33, and the APK no longer carries it (about 1.1 MB per ABI before compression). On PC `Gameloft.OnlinePlatform.dll` becomes the sixth redirected
+  DLL (`McvsOffline\bin\`, a seventh codeBase; it was an unchanged witness of the build before). Log: `[game] json normalize:
+  skipped: ProfileSection.IsModified of a GameProfileSection, 617825 chars saved and 624478 chars now: the lengths differ:
+  modified, no normalize (fastsave); thread ...; for <callers>` (or `the same text: not modified, no normalize`, or `the same
+  length, other text: the game's compare`; at most 60, texts of 64 K characters or more), `[game] fastsave: a game log line got
+  a summary of its request parameters instead of their URL encoding (...)` (the first 10); status `fastsave: IsModified of
+  large texts: a the same text, b other lengths (no normalize), c the game's compare; request log lines: n summarized (m chars
+  not URL-encoded)`.
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
   `World.OnLoadedScene` raises no `WorkItemAdded`, and the `NativeTaskAdded` accessors install and remove the native

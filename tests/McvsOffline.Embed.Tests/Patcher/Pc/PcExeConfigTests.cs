@@ -54,14 +54,18 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             "</configuration>\r\n";
 
         /// <summary>
-        /// What install writes since build 32: <see cref="Expected"/> with Gameloft.Templates.dll ('templates') redirected too,
-        /// before the server entry.
+        /// What install writes since build 34: <see cref="Expected"/> with Gameloft.Templates.dll ('templates', build 32) and
+        /// Gameloft.OnlinePlatform.dll ('fastsave', build 34) redirected too, before the server entry.
         /// </summary>
         public static readonly string Installed = Expected.Replace(
             "      <dependentAssembly>\r\n        <assemblyIdentity name=\"McvsOffline.Server\"",
             "      <dependentAssembly>\r\n" +
             "        <assemblyIdentity name=\"Gameloft.Templates\" culture=\"neutral\" />\r\n" +
             "        <codeBase version=\"1.0.0.0\" href=\"McvsOffline/bin/Gameloft.Templates.dll\" />\r\n" +
+            "      </dependentAssembly>\r\n" +
+            "      <dependentAssembly>\r\n" +
+            "        <assemblyIdentity name=\"Gameloft.OnlinePlatform\" culture=\"neutral\" />\r\n" +
+            "        <codeBase version=\"1.0.0.0\" href=\"McvsOffline/bin/Gameloft.OnlinePlatform.dll\" />\r\n" +
             "      </dependentAssembly>\r\n" +
             "      <dependentAssembly>\r\n        <assemblyIdentity name=\"McvsOffline.Server\"");
 
@@ -185,10 +189,11 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
 
         /// <summary>
         /// Build 32 review: the read-back of a config with build 31's five codeBases (no Gameloft.Templates) names the count it
-        /// expects from <see cref="GameFolder.PatchedFiles"/> plus the server (six), not a fixed "five".
+        /// expects from <see cref="GameFolder.PatchedFiles"/> plus the server (seven since build 34's Gameloft.OnlinePlatform),
+        /// not a fixed "five".
         /// </summary>
         [Fact]
-        public void TheReadBackOfAConfigWithoutTemplatesSaysSixCodeBasesWereExpected()
+        public void TheReadBackOfAConfigWithoutTemplatesSaysSevenCodeBasesWereExpected()
         {
             string game = Path.Combine(Path.GetTempPath(), "mcvs-embed-tests", "pcconfig-count-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(game);
@@ -196,8 +201,8 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             {
                 File.WriteAllText(Path.Combine(game, PcExeConfig.FileName), PcExeConfig.Build(BuildCodeBases()));
                 List<string> problems = PcInstaller.CheckWritten(game, new InstallManifest(), null);
-                Assert.Contains(PcExeConfig.FileName + ": expected the 6 codeBases EngineBridge, Game, Gameloft.Engine, Gameloft.Util, Gameloft.Templates, " +
-                                "McvsOffline.Server, found EngineBridge, Game, Gameloft.Engine, Gameloft.Util, McvsOffline.Server", problems);
+                Assert.Contains(PcExeConfig.FileName + ": expected the 7 codeBases EngineBridge, Game, Gameloft.Engine, Gameloft.Util, Gameloft.Templates, " +
+                                "Gameloft.OnlinePlatform, McvsOffline.Server, found EngineBridge, Game, Gameloft.Engine, Gameloft.Util, McvsOffline.Server", problems);
                 Assert.DoesNotContain(problems, p => p.Contains("five"));
             }
             finally
@@ -207,7 +212,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         }
 
         /// <summary>
-        /// Install's read-back (and verify) reads the config back to the six codeBases (five patched DLLs and the server), each pointing at the copy of its own
+        /// Install's read-back (and verify) reads the config back to the seven codeBases (six patched DLLs and the server), each pointing at the copy of its own
         /// assembly, and reports a qualifyAssembly entry as an old build-14/15 config. Real install of the stand-in plan; skipped
         /// without MCVS_PC_REFS.
         /// </summary>

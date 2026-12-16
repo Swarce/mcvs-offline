@@ -278,12 +278,16 @@ namespace McvsOffline.Embed.Tests.Embedded
         /// <summary>
         /// Build 32 review: the boot check covers every file the installer patches, Gameloft.Templates.dll included, so a Steam
         /// update of that file alone says "stale"; an install.json from before build 32 (no Templates entry) is still "current".
+        /// Build 34: the same for Gameloft.OnlinePlatform.dll (patch 'fastsave'; a build-33 install.json has no entry for it).
         /// </summary>
-        [Fact]
-        public void TheInstallCheckCoversGameloftTemplatesToo()
+        [Theory]
+        [InlineData("Gameloft.Templates.dll", "installcheck-templates")]
+        [InlineData("Gameloft.OnlinePlatform.dll", "installcheck-onlineplatform")]
+        public void TheInstallCheckCoversGameloftTemplatesAndOnlinePlatformToo(string newer, string folder)
         {
             Assert.Equal(McvsOffline.Patcher.Pc.GameFolder.PatchedFiles, InstallCheck.Originals);
-            string root = GameFolder("installcheck-templates");
+            Assert.Contains(newer, InstallCheck.Originals);
+            string root = GameFolder(folder);
             string data = Path.Combine(root, "McvsOffline");
             Directory.CreateDirectory(data);
             var all = new StringBuilder("{\"format\": 1, \"originals\": {");
@@ -294,14 +298,14 @@ namespace McvsOffline.Embed.Tests.Embedded
                 File.WriteAllText(file, "original " + i);
                 string entry = "\"" + InstallCheck.Originals[i] + "\": {\"sha256\": \"" + InstallCheck.Sha256(file) + "\"}";
                 all.Append(i == 0 ? "" : ", ").Append(entry);
-                if (InstallCheck.Originals[i] != "Gameloft.Templates.dll") older.Append(i == 0 ? "" : ", ").Append(entry);
+                if (InstallCheck.Originals[i] != newer) older.Append(i == 0 ? "" : ", ").Append(entry);
             }
             File.WriteAllText(Path.Combine(data, InstallCheck.ManifestFile), all.Append("}}").ToString());
             Assert.Equal("install: current", InstallCheck.Run(root, data).Line);
-            File.WriteAllText(Path.Combine(root, "Gameloft.Templates.dll"), "Steam updated only me");
+            File.WriteAllText(Path.Combine(root, newer), "Steam updated only me");
             InstallCheck.Result stale = InstallCheck.Run(root, data);
             Assert.True(stale.Stale);
-            Assert.Contains("Gameloft.Templates.dll changed since the install", stale.Line);
+            Assert.Contains(newer + " changed since the install", stale.Line);
             File.WriteAllText(Path.Combine(data, InstallCheck.ManifestFile), older.Append("}}").ToString());
             Assert.Equal("install: current", InstallCheck.Run(root, data).Line);
         }

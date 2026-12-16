@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 34 (December 2026, in progress: parts 1 and 2 of 3 on `wip/b34`): build 34's first part fixes the log bugs the owner's build-33 log on the Galaxy S22 showed (each automatch was counted as two matches, the last match never got its closing `frames:`/`physics:` lines, the game thread's name printed as `''`/`?`, the game definition's `FromObject` counted as a profile save) by counting one match per GS World, and filters the game's listener fault that left a false exception file (a NullReferenceException in `StreamReader.ReadBufferAsync`), with a line in bootstrap.log; its second part puts the phone's thermal status (Android's PowerManager, through JNI) and the CPU frequency of each cluster (sysfs) in the `[status]` lines, the HITCH snapshots and each match's `frames:` line, read by the watchdog thread only (Android only; PC says `device: not measured on this platform`); nothing of it is confirmed on a device yet; see "Build 34". Build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 34 (December 2026, parts 1 to 3 on `wip/b34`): build 34's first part fixes the log bugs the owner's build-33 log on the Galaxy S22 showed (each automatch was counted as two matches, the last match never got its closing `frames:`/`physics:` lines, the game thread's name printed as `''`/`?`, the game definition's `FromObject` counted as a profile save) by counting one match per GS World, and filters the game's listener fault that left a false exception file (a NullReferenceException in `StreamReader.ReadBufferAsync`), with a line in bootstrap.log; its second part puts the phone's thermal status (Android's PowerManager, through JNI) and the CPU frequency of each cluster (sysfs) in the `[status]` lines, the HITCH snapshots and each match's `frames:` line, read by the watchdog thread only (Android only; PC says `device: not measured on this platform`); its third part makes every profile save cheaper with a new default patch, `fastsave` (Gameloft.OnlinePlatform.dll, Android and PC): `ProfileSection.IsModified` answers without a normalize when the saved and the new text are the same (not modified) or differ in length (modified), and the game's request log lines get a summary of long parameters instead of the URL encoding of the whole profile (the body is unchanged), with a switch `embedded.profile.fastSave` (default true); nothing of it is confirmed on a device yet; see "Build 34". Build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
 same text and tree; their gain on a phone is not measured yet), answers a profile lock left by a start that was killed as
 released (the 7.4 s ownership loop at boot; to be confirmed on a device), names the World and callers of every profile
 save in the log, and takes managed thread dumps at the first hitches of a start; see "Build 32". Build 31 removes the main cost of the stutter every 5 s during agent selection (each bot the match adds made the game parse `MCVS_Meta.xlsx` three times; a file read before is now restored from memory; to be confirmed on a device, see "Build 31" for the per-bot work that is left) and says in the log when the watchdog is off by the settings; see "Build 31". Build 30 removes two hitches of ours (the game no longer reloads `MCVS_Meta.xlsx` at every match, and a profile save normalizes its JSON once instead of four times), adds a hitch probe for the rest, and ships the in-match bot names off; see "Build 30". Build 29 is **the 1.0 release** (players already use it; the owner approved every open device check of builds 22-29, the Cosmetic crate included): build 29 replaces the generic gamer tags with about 2,000 hand-written names; see "Build 29". Build 28 gives the leaderboard rivals gamer-tag names and their own emblems, and the in-match bots thousands of names; see "Build 28". The owner confirmed build 27's bot fix on Steam. Build 27 fixes the Steam bots (a resting bot could not start on frames shorter than 1/60 s) and adds a Steam frame rate setting up to unlimited; see "Build 27". Build 26 starts normally when another program holds the server's port (it moves to a free one and everything follows); see "Build 26". Build 25 brings the project's own launcher icon (the owner's art), a dark red launch screen and a new background for the game's data installer (kept outside the repository); see "Build 25". Build 24 keeps ABOUT centred on the return from a tab (the owner's build-23 log: the tile just tapped was still in its pressed animation and our width check refused it); see "Build 24". Build 23 fixes what the owner saw on the phone in build 22 (the PERFORMANCE title drawn over its icon, ABOUT right of centre, a small stutter on the gear tap) and adds timings to the `settings menu:` log lines; Steam is unchanged apart from log text; not yet tested on a phone or on Windows; see "Build 23". The Steam bots' report (they idle at spawn and sometimes stop moving) is open: its investigation was stopped before any result, see "Build 23". Build 22: on the owner's phone build 21 still flashed
@@ -69,11 +69,12 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 34 (December 2026, in progress): issue #21 follow-up after the owner's build-33 log: one count per match, closing lines for the last match, thread names, the listener NRE filtered (part 1); thermal status and CPU frequency in the logs (part 2)
+## Build 34 (December 2026): issue #21 follow-up after the owner's build-33 log: one count per match, closing lines for the last match, thread names, the listener NRE filtered (part 1); thermal status and CPU frequency in the logs (part 2); profile saves without the needless normalize and log encodes, patch `fastsave` (part 3)
 
 On `wip/b34` (`McvsVersion.Build` is `34`; it starts from `wip/b33`, open as PR #23). Build 34 is planned in three parts
 (agreed with the owner): (1) the build-33 log bugs and the listener filter (below), (2) thermal status and CPU frequency in
-the status, HITCH and per-match lines (Android; "Part 2" below), (3) cheaper profile saves with one new IL patch. Out of scope: the step gate (still
+the status, HITCH and per-match lines (Android; "Part 2" below), (3) cheaper profile saves with one new IL patch ("Part 3"
+below; "Build 34 as a whole" has the final counts, defaults, checklist and open items). Out of scope: the step gate (still
 `always`), `FromObject` speed, the bot spawn, leaving out any save, LAN. Nothing here is claimed to fix a dip or a hitch.
 
 **The evidence (the owner's Galaxy S22, build 33, one start with one bot match; and a build-32 start, same phone).** The log
@@ -332,6 +333,222 @@ failed` line is expected. Send the logs.
 **Open (part 2):** part 3; the CPU frequency may be unreadable on the owner's phone (then only the thermal status shows); the
 GPU frequency and the battery temperature are not read (no public API for the first; the second would need a sticky broadcast
 through JNI); the `physics:` and `profile:` closing lines have no device part.
+### Part 3: profile saves without the needless normalize and log encodes (patch `fastsave`)
+
+**Why (the owner's build-33 log, Galaxy S22).** Every save of the ~620,000-character unlock-all gameProfile spent, on the game
+thread: `FromObject` 509-861 ms, `ToString("j")` 116-148 ms, one `json normalize` of 259.6-384.3 ms (the 7 lines of that start,
+2,429 ms in all, every one inside `ProfileSection.get_IsModified`, 6 from `PlayerProfileComponent.DoSaveProfile` and 1 from
+`ProfileSection.SaveImplementation`), then 488-762 ms from the end of that normalize to the game's "Send POST request" line.
+Every computed pair differed in length (the handshake 622,503 → 624,321 characters, the season save 624,321 → 624,478, the
+pause save 624,478 → 617,825, the GS match-end save → 621,276, the resume save 621,276 → 621,796); the GS CloseConnection
+save wrote the same text (a `jsonnorm` cache hit, no gameProfile POST). In game.log the two log lines of each big save are
+8,249 characters long (the 8,192-character cut plus the prefix): the "Send http request" line 171-342 ms after the
+normalize line, the "Send POST request" line 317-423 ms after it (handshake 229 + 420 ms, season 192 + 327, pause 171 +
+317, match end 339 + 423, resume 342 + 412).
+
+**What the decompiled code shows** (Gameloft.OnlinePlatform of the APK 1.17.32 and of Steam 1.17.30, read in a scratch folder,
+nothing of it in the repository; the methods below are the same on both builds except for source path strings and the error
+paths' IL):
+
+- `ProfileSection.IsModified` is `Json.NormalizeJsonString(SavedProfileString) != Json.NormalizeJsonString(ProfileString)`;
+  `NormalizeJsonString` (Gameloft.Util) is `null` for a null or empty text, else a parse, a sort of every object's properties
+  by name and a compact write: a pure function of its string. `GameProfileSection.ProfileString` is a stored string (the
+  writer's `TObject.ToString("j")`), the other sections' is `JsonProfile?.ToCompactString()`. Its callers: `DoSaveProfile`
+  (every profile save of every World: the TS's handshake, season, pause and resume saves, the GS's match-end and
+  CloseConnection saves, the periodic autosaves), `ProfileSection.SaveImplementation` (the same save, a second time),
+  `BinaryProfileSection.SaveImplementation` (no such section in Game or Gameloft.Engine) and the `IsModified` filter of
+  `ProfileSection.SaveSections` (the standard, snapshot and matchers sections, small texts). After a successful save
+  `SavedProfileString` is the text just sent.
+- A POST's parameters are URL-encoded three times: `RequestParameters.Content` (`new StringContent(ToString(), ...)`, the body)
+  and twice only for log lines: `Federation.SendRequest` ("[{0}] Send http request: [{1}]/{2} with parameters {3}\n") and
+  `FedRequestMessage.PrepareToSend` ("[{0}] Send POST request {1} with parameters {2}", and the same line for DELETE).
+  `RequestParameters.ToString()` is `ToUrlEncodedString()` (`MoreUri.EscapeLongDataString` of every value: about twice the
+  profile's length once encoded), and `Gameloft.Log.Info` takes a string (Gameloft.Logs `Log.cs:283`), so the encode and the
+  formatting run whatever the level; `AddEntry` then prefixes the file and member (another copy) and hands the entry to the
+  game's `ConsoleLogger` (logcat) and to our game.log bridge. `ToString()` has no side effect, so the body does not depend on
+  the log lines. The error paths (`SendRequest failed ... with parameters`, Federation.cs ~211/229/230) and the GET/DELETE
+  query strings use `ToString()` for real and are not touched.
+
+**The change.** New default patch `fastsave` (Gameloft.OnlinePlatform.dll, Android and PC, `patcher/Patches/FastSavePatch.cs`;
+the first patch of that DLL):
+
+1. `ProfileSection.get_IsModified` reads `SavedProfileString` and `ProfileString` once each (the game's virtual getters; none
+   has a side effect, the order of the two reads changes) and asks `McvsFastSave.IsModified(this, saved, current)`;
+   `McvsOffline.GameDataHooks.ProfileModified` answers 0 (not modified), 1 (modified) or 2 (the game's compare, on the same two
+   strings):
+   - 0 for the same text (the same object or the same characters, both null): exact, since the game's two normalized
+     texts would be equal too;
+   - 1 when both texts are non-empty, their lengths differ and the longer has at least 16,384 characters (the gameProfile; the
+     small sections keep the game's compare). Normalized texts that are equal can come from raw texts of other lengths only
+     through formatting (whitespace, escapes, number or date spellings) that the game's writers do not produce for the same
+     data; the logs had none (every pair differed in length and was a real change). If it happens, the answer adds one save
+     of the same data and never leaves one out;
+   - 2 otherwise: equal lengths with other characters (a number changed to another of the same length is a real change the
+     length cannot see; a different key order of the same data is not, and the game's compare tells the two apart), a null or
+     empty text, small texts, the switch off, any failure in the hook, or no server DLL (the `hooksMissing` latch).
+   The one difference besides that: a text the game's Newtonsoft cannot read makes the game's compare throw (`DoSaveProfile`
+   catches it: no save); answered 0 or 1 here, the save goes ahead (the gameProfile is read back with the game's
+   `TemplateReader`, not with Newtonsoft). The rule never makes a save slower in the common case (other lengths: no normalize
+   instead of one); a save of the same length after a save that took the fast path normalizes both texts (two instead of
+   build 33's one, as the saved text was never normalized), which the build-33 log never had.
+2. In the two log lines (three sites: Federation's, PrepareToSend's POST and DELETE) the `callvirt Object::ToString()` on the
+   parameters becomes `call McvsFastSave.LogParameters(parameters)` (the same stack shape, nothing else in either method
+   changes). `GameDataHooks.RequestLogParameters` answers null (the game's own text, `parameters.ToString()`) for parameters of at
+   most 4,096 characters of names and values, with the switch off, or for anything it cannot read; for longer ones a bounded
+   summary: `(not URL-encoded for this log line by MCVS Encore: 3 parameters, 624361 chars: data 624321 chars, operation 3 chars,
+   visibility 10 chars)` (at most 12 names, a name cut at 64 characters; the values through `RequestValue.StringValue`, never
+   encoded). The request itself is byte for byte the same.
+
+Both go through [NoInlining] forwarders into McvsOffline.Server.dll with one `hooksMissing` latch (the game's code when the DLL
+is missing or a call fails). Pure IL was possible for the decisions, but the log lines and the status counters need the hook,
+and so does the switch. Fingerprints: one for `get_IsModified` (the same on both builds), one per build for
+`Federation.<SendRequest>d__70.MoveNext` and `FedRequestMessage.<PrepareToSend>d__12.MoveNext` (found through their
+`AsyncStateMachine` attributes); each site is checked (exactly one parameters `ToString` between the line's format string and
+its `Log.Info`); a second application and the other build's original are refused.
+
+- **Setting** `embedded.profile.fastSave` (default true, both platforms, Settings › Gameplay, "Faster profile saves", applied at
+  the next start; the host writes it into settings.json and logs `settings embedded.profile.fastSave true (...)` at every
+  start). Why a switch: the patch changes when a save is sent in one corner (texts of other lengths with the same data) and
+  what the game's log lines say; off gives the game's code for both without reinstalling the APK, and an A/B on the same phone
+  measures the gain. Without the patch the key changes nothing.
+- **Log:** `[game] json normalize: skipped: ProfileSection.IsModified of a GameProfileSection, 624478 chars saved and 617825 chars
+  now: the lengths differ: modified, no normalize (fastsave); thread 'Thread-31' #23 (the game thread); for <callers>; the last
+  profile save: the TS World's, 138.1 ms before` (or `the same text: not modified, no normalize (fastsave)`, or `json normalize:
+  ProfileSection.IsModified of a ..., ...: the same length, other text: the game's compare (...)`, then the game's normalize
+  lines; texts of 64 K characters or more, at most 60 lines, callers for the first 40 lines with the normalize lines);
+  `[game] fastsave: a game log line got a summary of its request parameters instead of their URL encoding (...; N this start;
+  the request body is encoded as before)` (the first 10). The `[status]` data-hooks part ends with (made-up numbers) `; fastsave: IsModified of
+  large texts: 3 the same text, 6 other lengths (no normalize), 0 the game's compare; request log lines: 12 summarized
+  (7496000 chars not URL-encoded)` (`off (embedded.profile.fastSave false): ...` with the switch off; `no IsModified of a large
+  text yet (or no 'fastsave' patch)` before the first). In game.log the two lines of a big save end with the summary.
+- **The jsonnorm cache** keeps working as before for what is still normalized (equal lengths, small texts, the switch off); it
+  gets no profile-size entries in the common case, and the second `IsModified` of a save (`SaveImplementation`) takes the same
+  fast answer as the first.
+- **AOT and JIT (Android).** The patcher drops the AOT images of every modified assembly; with `fastsave` that includes
+  `lib/<abi>/libaot-Gameloft.OnlinePlatform.dll.so` (1,097,568 bytes for arm64-v8a, 1,031,136 for armeabi-v7a, before
+  compression). That image was already useless: build 33's APK kept it and the patcher's note said `AOT image of
+  Gameloft.OnlinePlatform.dll references modified Gameloft.Util: Mono will reject it and JIT Gameloft.OnlinePlatform.dll`. So
+  the JIT cost is the same as in build 33 (the assembly was JIT'd already), the APK is smaller, and no other kept image goes
+  stale: the dry runs of the default set before and after list the same two notes (XaLaunchANMP, Gameloft.Sequences; checked
+  by `RealGameTests`).
+- **PC.** `Gameloft.OnlinePlatform.dll` moves from the build's unchanged witnesses to its patched originals: the install
+  writes a sixth patched DLL to `McvsOffline\bin\` and a seventh codeBase (`PatchedFiles`, `InstallCheck.Originals`, the
+  `[boot] assemblies:` lines of `GamePatchProbe.WatchedAssemblies`; a load from the game folder is NOT ACTIVE). An install made
+  by a build-33 kit says `DAMAGED: McvsOffline/bin/Gameloft.OnlinePlatform.dll is not in install.json: run install again` until
+  the build-34 kit installs again. The `patches:` witness line and `PcInstaller.Witnesses` are unchanged: like `crmtables`,
+  `jsonnorm`, `templates` and `gsautosave` before it, `fastsave` has no witness there (open, as in build 33). The kit's usage
+  says "6 game DLLs" (it still said 4, though build 32 had made them 5).
+
+**Evidence (tests).** `RealFastSavePatchTests` (real assemblies, Android executed on net8 with the real `GameDataHooks`):
+the fingerprints of both builds; the exact patched IL on both builds (the 20 instructions of `get_IsModified`, one changed
+call per log-only site and nothing else in the two state machines, the error-path and query `ToString` calls kept, the
+helper's shape, the rest of `ProfileSection` as shipped); `IsModified` run on the game's own `GameProfileSection` next to the
+shipped code for 14 pairs (the same object or characters, a longer number, a same-length number, another key order of the
+same length, whitespace, null and empty, small texts): the same answers, except the documented one (whitespace: the same
+data in a text of another length, "modified"), and texts the game's Newtonsoft cannot read prove that no normalize ran (the
+shipped code throws `JsonReaderException`; the patched code answers for the same text and other lengths, and throws like the
+shipped one for equal lengths); the lines and the status counts; the switch off gives the shipped answer for every pair; the
+game's `MatchersSection` keeps the game's compare; the game's own POST through `FedRequestMessage.PrepareToSend` (via
+`ResolveUri`, the game's `MemoryLogger` catching the line): the same body as the shipped code, the same line for short
+parameters, the summary for a 28,657-character profile (the shipped line held the whole 49,558-character encoding), the switch
+off gives the game's line; without the server DLL the game's compare and the game's text (the latch set); a patched DLL, the
+Steam original on Android and a server without either hook are refused; the patch is in both default plans (last on PC);
+ILVerify: the three patched methods verify before and after (`Methods verified: 3`), the whole assembly has 0 findings before and
+after. `FastSaveHookTests` (look-alikes): the decision table, the 16,384-character threshold, the lines and their limits (60;
+10), the callers' limit, the summary's format (names, lengths, the 12-name cap, a cut name, null values, a value without
+`StringValue` → the game's text), the switch, the counters from 4 threads. `AndroidOutputUnchangedTests` pins build 34's
+Gameloft.OnlinePlatform.dll (every other file is build 33's); `RealGameTests` (2 more notes, Gameloft.OnlinePlatform.dll
+modified, 6 AOT images per ABI, no new stale AOT note); `PcHookContractTests` (the two new server members, in the stand-in and
+the real PC server); the PC lists (`PatchPlanTests`, `BuildProfileTests`, `PcExeConfigTests` seven codeBases,
+`PcInstallerTests` and `PcInstallerFaultTests` the written tree and order, `PcActivationEvidenceTests`,
+`GamePatchProbeWatchTests` and `WindowsPlatformTests` for the sixth DLL); `SettingsSchemaTests`/`SettingsSchemaPlatformTests`
+(the key, its place after `gsMatchAutoSave`, default true, both platforms); `EmbeddedHostTests` and `PcHostWiringTests` (the key
+written, the settings line, the status part); PcKit `KitCommandTests` (the usage's count, a build-33 install is DAMAGED → run
+install again).
+
+**Checks.** The APK patcher's dry run of the default set on the original 1.17.32 APK: `modified assemblies/Gameloft.OnlinePlatform.dll`,
+both `libaot-Gameloft.OnlinePlatform.dll.so` removed, the stale-AOT notes XaLaunchANMP and Gameloft.Sequences only (before:
+those two and Gameloft.OnlinePlatform's). PC end to end on a temp copy of this machine's partial Steam copy with the real PC
+server DLL: install (23 patches, `fastsave` last; six DLLs, the server, install.json, the config with seven codeBases),
+verify (every written file, witness and the config read back), status `installed, current`, uninstall restores the folder
+byte for byte; ILVerify of the Steam Gameloft.OnlinePlatform.dll before and after the install: all classes and methods
+verified both times. No APK or PC kit was built for this part.
+
+**Tests (part 3).** Tests 1669 (1653 passed), Embed 1498 (1495 passed; 18 new), PcKit 64 (all passed), PcSpike 62 (61
+passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built; ILVerify ran (none skipped:
+Embed's ILVerify tests, the new one included, and PcSpike's `MarkerPatchTests` 11/11). The 20 failures are part 1's
+environmental ones: 13 need the Android data pack, 2 real-client end-to-end tests fall back to the synthetic dump with a
+too-large `Profile.Big`, and 5 read Steam files this partial copy lacks (Tests `RealPcDataPackDecodes`; Embed
+`TheDepotTopLevelIsTheRealInstalls`, `TheDepotNamesAreTheRealOnes`, `RealPcGameLoadTests`; PcSpike the data view).
+
+**Defaults after this part:** part 2's, plus `fastsave` in the default patch sets of the APK and of the PC install and
+`embedded.profile.fastSave` true.
+
+**Not checked:** on a phone or on Windows (the game was not run; no APK or kit built for this part). How much shorter a save
+gets on the S22 (the two log encodes are estimated from the gaps between the log lines, not measured alone); whether any save
+on a device has texts of equal length (then two normalizes; the line says `the same length, other text`); whether the game ever
+writes the same data in a text of another length (one more save; the logs had none).
+
+**Checklist (phone, part 3):** after the APK update, `settings embedded.profile.fastSave true (...)` in bootstrap.log. Play one
+bot match and go back to the menu. For every profile save (the handshake at start, the season save if a new season began,
+the pause save at Play, the GS match-end save, the resume save in the menu): a `json normalize: skipped: ProfileSection.IsModified
+of a GameProfileSection, N chars saved and M chars now: the lengths differ: modified, no normalize (fastsave)` line and no
+`json normalize: 6xxxxx chars in ... ms` line; for the GS CloseConnection save `the same text: not modified, no normalize`. Note
+any `the same length, other text: the game's compare` line (with the normalize lines that follow it). In game.log the "Send
+http request" and "Send POST request" lines of those saves end with `(not URL-encoded for this log line by MCVS Encore: ...)`
+and are short; compare the time from the `skipped` line (bootstrap.log) to the "Send POST request" line (game.log) with build
+33's 488-762 ms from the normalize line, and the hitch lengths of the saves (H1 1,496 ms at Play, H4 3,548 ms at the match
+end, H5 2,664 ms in the menu in build 33). After the match the profile has its result (XP, wins); after a restart too. The
+`[status]` line's `fastsave: IsModified of large texts: ...; request log lines: N summarized (...)`. Then turn "Faster profile
+saves" off, restart, play one match: the normalize lines and the long game.log lines are back (`fastsave: off (...)` in the
+status line): the A/B.
+
+**Checklist (PC, part 3):** run `install` with the build-34 kit over a build-33 install (status before it: `DAMAGED: ...
+Gameloft.OnlinePlatform.dll is not in install.json: run install again`); after a start, `[boot] assemblies: Gameloft.OnlinePlatform
+...\McvsOffline\bin\Gameloft.OnlinePlatform.dll (McvsOffline\bin)` and `status`: `installed, current`, `activation: active`;
+the same `json normalize: skipped ...` lines as on the phone (game.log on PC keeps only the levels in `gameLog.levels`, so the
+summarized lines may not be there).
+
+**Open (part 3):** a `fastsave` witness in the PC `patches:` line and `PcInstaller.Witnesses` (with `crmtables`, `jsonnorm`,
+`templates`, `gsautosave`); the `FromObject` and `ToString("j")` of each save (509-861 ms and 116-148 ms, out of scope); a
+digest instead of the equal-length normalize; the GS CloseConnection save (already no normalize and no POST: only its
+`FromObject` is left).
+
+### Build 34 as a whole
+
+**What it contains:** part 1 (one match per GS World, the closing lines of every match at its end, the game thread's
+native name, the game definition's `FromObject` not counted as a save, the listeners' disposed-reader NullReferenceException
+filtered with a line in bootstrap.log; no IL change), part 2 (thermal status and CPU frequencies in the `[status]`, HITCH and
+`frames:` lines, Android only; no IL change), part 3 (patch `fastsave`, Android and PC: no normalize when the saved and new
+profile texts are the same or differ in length, no URL encoding of long request parameters only for two log lines).
+`McvsVersion.Build` 34. The step gate (`always`), `FromObject`'s speed, the bot spawn, leaving out any save and LAN are out
+of scope; nothing here is claimed to fix a dip or a hitch before a device log.
+
+**Tests (final):** Tests 1669 (1653 passed), Embed 1498 (1495 passed), PcKit 64 (all passed), PcSpike 62 (61 passed). The
+20 failures are environmental and fail the same way on `ceaa68c` and `829abed`: 13 need the Android data pack, 2 real-client
+end-to-end tests fall back to the synthetic dump with a too-large `Profile.Big`, 5 read Steam files this partial copy lacks.
+ILVerify ran (not skipped) in Embed (the patched methods of every IL patch with an ILVerify test, `fastsave` included) and in
+PcSpike (`MarkerPatchTests`, 11/11). The solution, the embedded DLL against the APK's assemblies and the PC server DLL build
+with no error. No APK or PC kit was built for build 34 yet.
+
+**Defaults:** build 33's (`diagnostics.watchdog` true, `diagnostics.threadDump` true, `diagnostics.hitchDumps` 0,
+`diagnostics.mode` false, `logging.fileLevel` info, `embedded.profile.gsMatchAutoSave` false, `embedded.physics.stepGate`
+true, `embedded.physics.stepGateMode` always, `embedded.physics.stepGateTimeoutMs` 2000), plus `embedded.profile.fastSave` true
+and `fastsave` in the default patch sets of the APK and of the PC install (23 patches on PC). The device readings of part 2
+are on with the watchdog (Android).
+
+**Device checklist:** one session on the S22 with the default settings, 2-3 bot matches in a row (one longer than 5 minutes,
+one left from the pause menu), back to the menu after the last, then the checklists of part 1 (one `match N began/ended` pair
+per match, the closing `frames:`/`physics:`/`profile:` lines at each end, the last match included, the native thread name, no
+false exception file), part 2 (the `device:` first line and parts; the thermal status and the big cores' MHz per match
+against the save times) and part 3 (the `skipped` normalize lines, the short game.log lines, the time from a save's decision
+to its POST and the save hitches against build 33's); then the part-3 A/B with "Faster profile saves" off for one match. On
+PC: install over build 33, one match, `status` current and active. Send the logs.
+
+**Open (build 34):** per-World update times and the TS/GS split of the step times (both need an IL probe); the `FromObject`
+and `ToString("j")` cost of every save; the GPU frequency and the battery temperature; the PC witness lists (`crmtables`,
+`jsonnorm`, `templates`, `gsautosave`, `fastsave`); whether a training match or a reconnect counts as a match; LAN in the
+match clock; nothing confirmed on a phone or on Windows.
 
 ## Build 33 (December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1), no GS autosave during a match (part 2), the physics steps timed by thread and the step gate's modes (part 3)
 

@@ -49,6 +49,12 @@ namespace McvsOffline
     /// once per due periodic autosave of a server World's profile (issue #21: the GS World's autosave during a match, a profile
     /// save on the game thread). Settings <c>embedded.profile.gsMatchAutoSave</c> (<see cref="ConfigureProfileSaves"/>, default
     /// false) leaves out the GS World's; the TS World's and every other save are the game's.</item>
+    /// <item>Patch 'fastsave', build 34 (Gameloft.OnlinePlatform <c>ProfileSection.IsModified</c>, <c>Federation.SendRequest</c>,
+    /// <c>FedRequestMessage.PrepareToSend</c>): <see cref="ProfileModified"/> answers a save's "is the profile modified?" without a
+    /// normalize when the saved and the new text are the same (not modified) or differ in length (modified), and
+    /// <see cref="RequestLogParameters"/> gives the game's request log lines a summary of long parameters instead of their URL
+    /// encoding (the body keeps its own). Settings <c>embedded.profile.fastSave</c> (<see cref="ConfigureFastSave"/>, default true);
+    /// false is the game's code for both.</item>
     /// </list>
     /// </summary>
     public static class GameDataHooks
@@ -98,6 +104,27 @@ namespace McvsOffline
 
         /// <summary>settings.json key of <see cref="ConfigureProfileSaves"/> (patch 'gsautosave', build 33).</summary>
         public const string GsMatchAutoSaveKey = "embedded.profile.gsMatchAutoSave";
+
+        /// <summary>settings.json key of <see cref="ConfigureFastSave"/> (patch 'fastsave', build 34).</summary>
+        public const string FastSaveKey = "embedded.profile.fastSave";
+
+        /// <summary>
+        /// Build 34 (patch 'fastsave'): <see cref="ProfileModified"/> answers "modified" for texts of other lengths only when the
+        /// longer one has at least this many characters (the gameProfile; the small sections keep the game's compare).
+        /// </summary>
+        public const int FastSaveMinChars = NormalizeCacheMinChars;
+
+        /// <summary>Build 34: request parameters of at most this many characters (names and values) keep the game's log text.</summary>
+        public const int LogParametersMaxChars = 4096;
+
+        /// <summary>Build 34: at most this many parameter names in a summary.</summary>
+        public const int LogParametersNames = 12;
+
+        /// <summary>Build 34: at most this many "json normalize: ... (fastsave)" lines per process (then only the status counters).</summary>
+        public const int FastSaveLineLimit = 60;
+
+        /// <summary>Build 34: at most this many "fastsave: a game log line ..." lines per process (then only the status counters).</summary>
+        public const int LogParametersLineLimit = 10;
 
         /// <summary>A template read of this source gets its callers in its "templates:" line (the profile text's reads).</summary>
         public const string ProfileTemplateSource = "DefaultProfile.tx";
@@ -157,6 +184,11 @@ namespace McvsOffline
         private static int autoSavesSkipped, matchAutoSavesSkipped;
         private static readonly Dictionary<string, int> matchAutoSavesDue = new Dictionary<string, int>(StringComparer.Ordinal);
         private static int autoSavesMatch = -1;   // the match number (not the period) of matchAutoSaves*
+        // fastsave (Interlocked). Until the host configures it: on (the patch is only there when the player chose it).
+        private static volatile bool fastSave = true;
+        private static int fastSame, fastLengths, fastCompared, fastOff, fastLines;
+        private static int paramsSummarized, paramsLines;
+        private static long paramsCharsNotEncoded;
         // The reads that ended on this thread, newest last (start, inclusive ticks): a read that ends takes out those that started
         // after it (they ran inside it: a non-local @base, BindBase -> TemplateManager.GetTemplate -> a nested ReadDefaultTemplate).
         private const int NestedSlots = 32;
@@ -628,6 +660,175 @@ namespace McvsOffline
             {
                 return "";
             }
+        }
+
+        // ------------------------------------------------------------------------------------------------ fastsave
+
+        /// <summary>
+        /// settings.json <c>embedded.profile.fastSave</c> (patch 'fastsave', build 34): true (the default the host writes) lets
+        /// <see cref="ProfileModified"/> and <see cref="RequestLogParameters"/> answer; false is the game's code for both (the
+        /// normalized compare of every save, the URL encoding in every request log line). Read at start.
+        /// </summary>
+        public static void ConfigureFastSave(bool on)
+        {
+            fastSave = on;
+        }
+
+        /// <summary>The value <see cref="ConfigureFastSave"/> set (true until then).</summary>
+        public static bool FastSave { get { return fastSave; } }
+
+        /// <summary>
+        /// Called by the patched <c>ProfileSection.IsModified</c> (patch 'fastsave', <c>McvsFastSave.IsModified</c>) with the section and
+        /// the texts the game's getters gave (<c>SavedProfileString</c>, then <c>ProfileString</c>), on the thread that saves (the
+        /// game thread for every profile save). 0: not modified, 1: modified, 2: the game's compare
+        /// (<c>Json.NormalizeJsonString(saved) != Json.NormalizeJsonString(current)</c>, on the same two strings).
+        /// <list type="bullet">
+        /// <item>0 for the same text (ordinal; the same object or the same characters): <c>NormalizeJsonString</c> is a pure function
+        /// of its string (a parse, a sort of every object's properties by name, a compact write), so the game's two results are equal
+        /// and its answer is false. Both null is the same text too (the game: null != null, false).</item>
+        /// <item>1 when both are non-empty, their lengths differ and the longer has at least <see cref="FastSaveMinChars"/>
+        /// characters. Normalized texts that are equal can come from raw texts of other lengths only through formatting (whitespace,
+        /// escapes, number or date spellings) the game's writers (<c>TObject.ToString("j")</c>, <c>ToCompactString</c>) do not
+        /// produce for the same data; if it happens, the answer adds a save of the same data, it never leaves one out. The one
+        /// other difference: a text the game's Newtonsoft cannot read makes the game's compare throw (the save's caller swallows
+        /// it: no save); here the save goes ahead with it.</item>
+        /// <item>2 otherwise: equal lengths with other characters (a number changed to another of the same length), a null or empty
+        /// text, small texts (the standard, snapshot and matchers sections), the switch off, any failure here.</item>
+        /// </list>
+        /// Large texts (at least <see cref="NormalizeLogMinChars"/>) get a "json normalize:" line (at most <see cref="FastSaveLineLimit"/>
+        /// per process) that says what was decided; every answer counts in the status line. Never throws (2 on any failure).
+        /// </summary>
+        public static int ProfileModified(object section, string saved, string current)
+        {
+            try
+            {
+                int savedLength = saved == null ? -1 : saved.Length, currentLength = current == null ? -1 : current.Length;
+                bool large = Math.Max(savedLength, currentLength) >= FastSaveMinChars;
+                int answer;
+                string why;
+                if (!fastSave)
+                {
+                    answer = 2;
+                    why = "the game's compare (" + FastSaveKey + " false)";
+                    if (large) Interlocked.Increment(ref fastOff);
+                }
+                else if (ReferenceEquals(saved, current) || (savedLength == currentLength && string.Equals(saved, current, StringComparison.Ordinal)))
+                {
+                    answer = 0;
+                    why = "the same text: not modified, no normalize (fastsave)";
+                    if (large) Interlocked.Increment(ref fastSame);
+                }
+                else if (savedLength > 0 && currentLength > 0 && savedLength != currentLength && large)
+                {
+                    answer = 1;
+                    why = "the lengths differ: modified, no normalize (fastsave)";
+                    Interlocked.Increment(ref fastLengths);
+                }
+                else
+                {
+                    answer = 2;
+                    why = savedLength == currentLength && savedLength > 0
+                        ? "the same length, other text: the game's compare (both texts normalized; fastsave answers only for the same text or other lengths)"
+                        : "the game's compare (fastsave answers only for the same text or other lengths of a large text)";
+                    if (large) Interlocked.Increment(ref fastCompared);
+                }
+                if (Math.Max(savedLength, currentLength) >= NormalizeLogMinChars && Interlocked.Increment(ref fastLines) <= FastSaveLineLimit)
+                {
+                    Info("json normalize: " + (answer == 2 ? "" : "skipped: ") + "ProfileSection.IsModified of a " +
+                         (section == null ? "null section" : section.GetType().Name) + ", " + Chars(savedLength) + " saved and " +
+                         Chars(currentLength) + " now: " + why + NormalizeContext(0));
+                }
+                return answer;
+            }
+            catch (Exception)
+            {
+                return 2;
+            }
+        }
+
+        private static string Chars(int length)
+        {
+            return length < 0 ? "null" : length.ToString(CultureInfo.InvariantCulture) + " chars";
+        }
+
+        /// <summary>
+        /// Called by the patched log lines of <c>Federation.SendRequest</c> ("Send http request: ... with parameters") and
+        /// <c>FedRequestMessage.PrepareToSend</c> ("Send POST/DELETE request ... with parameters") (patch 'fastsave',
+        /// <c>McvsFastSave.LogParameters</c>) in place of <c>Parameters.ToString()</c>, the URL encoding of every parameter that only
+        /// those lines use (<c>Gameloft.Log.Info</c> takes a string: the encode always runs; game.log cuts the line at 8,192 characters).
+        /// Null: the game's own text (parameters of at most <see cref="LogParametersMaxChars"/> characters, names and values; the
+        /// switch off; anything this cannot read). Else a bounded summary instead: "(not URL-encoded for this log line by MCVS Encore:
+        /// 2 parameters, 624361 chars: data 624321 chars, access_token 40 chars)". The values are read through
+        /// <c>RequestValue.StringValue</c> (the text the encode would get), never encoded. The first <see cref="LogParametersLineLimit"/>
+        /// summaries get a line; all count in the status line. Never throws (null on any failure).
+        /// </summary>
+        public static string RequestLogParameters(object parameters)
+        {
+            try
+            {
+                if (!fastSave) return null;
+                var dictionary = parameters as IDictionary;
+                if (dictionary == null) return null;
+                long total = 0;
+                var names = new List<string>();
+                var lengths = new List<int>();
+                foreach (DictionaryEntry entry in dictionary)
+                {
+                    string key = entry.Key as string;
+                    string value = entry.Value == null ? null : entry.Value as string ?? Get(entry.Value, "StringValue") as string;
+                    int length = value == null ? 0 : value.Length;
+                    total += (key == null ? 0 : key.Length) + length;
+                    names.Add(key ?? "(null)");
+                    lengths.Add(length);
+                }
+                if (total <= LogParametersMaxChars) return null;
+                var sb = new System.Text.StringBuilder();
+                sb.Append(names.Count.ToString(CultureInfo.InvariantCulture)).Append(names.Count == 1 ? " parameter, " : " parameters, ")
+                  .Append(total.ToString(CultureInfo.InvariantCulture)).Append(" chars: ");
+                for (int i = 0; i < names.Count && i < LogParametersNames; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    string name = names[i];
+                    sb.Append(name.Length > 64 ? name.Substring(0, 64) + "..." : name).Append(' ')
+                      .Append(lengths[i].ToString(CultureInfo.InvariantCulture)).Append(" chars");
+                }
+                if (names.Count > LogParametersNames) sb.Append(", and ").Append((names.Count - LogParametersNames).ToString(CultureInfo.InvariantCulture)).Append(" more");
+                string summary = sb.ToString();
+                int n = Interlocked.Increment(ref paramsSummarized);
+                Interlocked.Add(ref paramsCharsNotEncoded, total);
+                if (Interlocked.Increment(ref paramsLines) <= LogParametersLineLimit)
+                {
+                    Info("fastsave: a game log line got a summary of its request parameters instead of their URL encoding (" + summary + "; " +
+                         n.ToString(CultureInfo.InvariantCulture) + " this start; the request body is encoded as before)");
+                }
+                return "(not URL-encoded for this log line by MCVS Encore: " + summary + ")";
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// "; fastsave: IsModified of large texts: 2 the same text, 5 other lengths (no normalize), 1 the game's compare; request log
+        /// lines: 6 summarized (3745926 chars not URL-encoded)", or "; fastsave: off (embedded.profile.fastSave false): ...".
+        /// </summary>
+        private static string DescribeFastSave()
+        {
+            int same = Interlocked.CompareExchange(ref fastSame, 0, 0), lengths = Interlocked.CompareExchange(ref fastLengths, 0, 0);
+            int compared = Interlocked.CompareExchange(ref fastCompared, 0, 0), off = Interlocked.CompareExchange(ref fastOff, 0, 0);
+            int summarized = Interlocked.CompareExchange(ref paramsSummarized, 0, 0);
+            string text = "; fastsave: " + (fastSave ? "" : "off (" + FastSaveKey + " false): ");
+            if (same + lengths + compared + off == 0) text += "no IsModified of a large text yet (or no 'fastsave' patch)";
+            else
+            {
+                text += "IsModified of large texts: " + same.ToString(CultureInfo.InvariantCulture) + " the same text, " +
+                        lengths.ToString(CultureInfo.InvariantCulture) + " other lengths (no normalize), " +
+                        compared.ToString(CultureInfo.InvariantCulture) + " the game's compare" +
+                        (off > 0 ? ", " + off.ToString(CultureInfo.InvariantCulture) + " with the switch off" : "");
+            }
+            return text + "; request log lines: " + summarized.ToString(CultureInfo.InvariantCulture) + " summarized (" +
+                   Interlocked.Read(ref paramsCharsNotEncoded).ToString(CultureInfo.InvariantCulture) + " chars not URL-encoded)";
         }
 
         // ------------------------------------------------------------------------------------------------ templates
@@ -1230,7 +1431,7 @@ namespace McvsOffline
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
                    "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
-                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves();
+                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave();
         }
 
         /// <summary>"; templates: none read (no 'templates' patch)" or "; templates: 412 read (...)".</summary>
@@ -1303,6 +1504,10 @@ namespace McvsOffline
             }
             autoSaveLines = 0;
             gsMatchAutoSave = true;
+            fastSave = true;
+            fastSame = fastLengths = fastCompared = fastOff = fastLines = 0;
+            paramsSummarized = paramsLines = 0;
+            paramsCharsNotEncoded = 0;
         }
 
         // ------------------------------------------------------------------------------------------------ helpers

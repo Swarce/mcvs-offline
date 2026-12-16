@@ -289,7 +289,9 @@ match", off by default). Whether the dips change is not confirmed on a device ye
 per-match log lines of build 33 (one match per match server World instead of two, the last match's lines written when it
 ends, the game thread's name), stops reporting a second harmless fault of the game's chat and alert listeners, and on
 Android logs the phone's thermal status and CPU speed in the status lines, at each hitch and per match (to see whether heat
-slows the saves down).
+slows the saves down), and makes every profile save cheaper on both platforms: no sorted comparison of the whole profile
+when the old and new texts are the same or differ in length, and no web encoding of the whole profile just for the game's
+own log lines (setting "Faster profile saves", on by default; how much it saves on a phone is not measured yet).
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

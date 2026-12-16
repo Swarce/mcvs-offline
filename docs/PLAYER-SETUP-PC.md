@@ -55,7 +55,7 @@ Nothing that Steam owns is changed: every game file stays byte for byte as Steam
   ModernCombatVersus.exe.config        tells .NET to load the patched copies below (removed by uninstall)
   args.txt                             written by MCVS Encore at every start (uninstall strips its block)
   McvsOffline\
-    bin\                               patched copies of 4 game DLLs + the offline server (made on your PC from your files)
+    bin\                               patched copies of 6 game DLLs + the offline server (made on your PC from your files)
     install.json                       what was installed
     settings.json, accounts\, profiles\, logs\, exports\, ...   your offline saves, settings and logs
     kit\                               the kit's own log, listings and 'watch' recordings
@@ -163,6 +163,15 @@ during a match; with a large profile each save can stall the game for a moment. 
 `embedded.profile.gsMatchAutoSave`) is off, which is the default. The end of the match, and leaving it, still save the
 whole profile; only a game closed in the middle of a match loses that match's progress. Turn it on (and restart) for the
 game's own saves. Not tried on Windows yet.
+
+**Faster profile saves (build 34).** Every profile save first compared the whole old and new profile in a sorted form, and
+the game turned the whole profile into a web-safe text three times per save, twice only for its own log. Since build 34 the
+`fastsave` patch (in the default set) skips the comparison when the old and the new text are the same or of different
+lengths, and gives the game's log lines a short summary of a big request instead; what the game saves is unchanged.
+**Faster profile saves** (Settings › Gameplay, `embedded.profile.fastSave`, on by default) turns both back to the game's own
+code (restart). The patch edits `Gameloft.OnlinePlatform.dll`, so from build 34 the install redirects six game DLLs instead
+of five: an install of an older kit shows `DAMAGED: McvsOffline/bin/Gameloft.OnlinePlatform.dll is not in install.json: run
+install again` until you run `install` with the new kit. Not tried on Windows yet.
 
 **Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
 thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and

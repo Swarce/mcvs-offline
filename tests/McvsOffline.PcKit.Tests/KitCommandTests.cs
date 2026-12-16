@@ -204,12 +204,12 @@ namespace McvsOffline.PcKit.Tests
         }
 
         /// <summary>A made-up install of the sandbox's game files: bin copies, install.json written at <paramref name="writtenUtc"/>, our config.</summary>
-        private static void WriteInstall(string game, string writtenUtc, string serverBuild = null)
+        private static void WriteInstall(string game, string writtenUtc, string serverBuild = null, string leaveOut = null)
         {
             Directory.CreateDirectory(GameFolder.BinDir(game));
             var manifest = new InstallManifest { InstallerName = "tests", InstallerVersion = "0", WrittenUtc = writtenUtc, Port = 51780, ServerBuild = serverBuild };
             var codeBases = new List<PcCodeBase>();
-            foreach (string file in GameFolder.PatchedFiles.Concat(new[] { GameFolder.ServerFile }))
+            foreach (string file in GameFolder.PatchedFiles.Concat(new[] { GameFolder.ServerFile }).Where(f => f != leaveOut))
             {
                 string path = GameFolder.Resolve(game, GameFolder.BinRelative(file));
                 File.WriteAllText(path, "ours " + file);
@@ -511,6 +511,34 @@ namespace McvsOffline.PcKit.Tests
             {
                 Assert.Equal(0, Program.Run(box.Env, KitOptions.Parse(new[] { "help" }, null)));
                 Assert.Contains("uninstall [--remove-data --yes]", box.Out.ToString());
+                // Build 34: Gameloft.OnlinePlatform.dll ('fastsave') is the sixth patched DLL; the usage counts them all.
+                Assert.Equal(6, GameFolder.PatchedFiles.Count);
+                Assert.Contains("patched copies of " + GameFolder.PatchedFiles.Count + " game DLLs + the offline server", box.Out.ToString());
+            }
+        }
+
+        /// <summary>
+        /// Build 34: an install made by a build-33 kit (no Gameloft.OnlinePlatform.dll in McvsOffline\bin, install.json or the config)
+        /// is not current for a build-34 kit: status says the sixth DLL is not in install.json and to run install again (which
+        /// redirects it too, patched by 'fastsave'), and names the two builds; verify fails.
+        /// </summary>
+        [Fact]
+        public void ABuild33InstallWithoutTheSixthDllIsToBeInstalledAgain()
+        {
+            Assert.Contains("Gameloft.OnlinePlatform.dll", GameFolder.PatchedFiles);
+            Assert.Contains("Gameloft.OnlinePlatform.dll", McvsOffline.Patcher.Core.BuildProfile.PcSteam6372049.PatchedOriginals.Keys);
+            Assert.DoesNotContain("Gameloft.OnlinePlatform.dll", McvsOffline.Patcher.Core.BuildProfile.PcSteam6372049.UnchangedWitnesses.Keys);
+            Assert.Contains("fastsave", McvsOffline.Patcher.Core.PatchPlan.Ids(McvsOffline.Patcher.Core.BuildProfile.PcSteam6372049).Default);
+            using (var box = new KitSandbox())
+            {
+                WriteInstall(box.Game, "2026-12-01T18:00:00Z", "33", "Gameloft.OnlinePlatform.dll");
+                box.Env.ServerDll = () => ServerStandIn("34");
+                Assert.Equal(PcExitCodes.Ok, Program.Run(box.Env, box.Options("status")));
+                string text = box.Out.ToString();
+                Assert.Contains("state:       DAMAGED - DAMAGED: McvsOffline/bin/Gameloft.OnlinePlatform.dll is not in install.json: run install again", text);
+                Assert.Contains("installed by MCVS Encore build 33, this kit is build 34", text);
+                Assert.DoesNotContain("installed, current", text);
+                Assert.Equal(PcExitCodes.Io, Program.Run(box.Env, box.Options("verify")));
             }
         }
     }

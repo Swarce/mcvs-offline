@@ -763,6 +763,10 @@ namespace McvsOffline.Embedded
         /// out the GS World's periodic profile autosave during a match (the match end and a player leaving still save the whole
         /// profile; a process killed mid-match loses that match's progress since the last save); true is the game's autosave.
         /// Without the patch the key changes nothing.
+        /// settings.json <c>embedded.profile.fastSave</c> (patch 'fastsave', build 34, issue #21): true (the default) lets a profile
+        /// save skip the normalize of the profile when the saved and the new text are the same or differ in length, and the
+        /// game's request log lines skip the URL encoding of long parameters; false is the game's code for both (an A/B run, or a
+        /// fallback without reinstalling). Without the patch the key changes nothing.
         /// </summary>
         private void ConfigureProfileSaves()
         {
@@ -771,6 +775,12 @@ namespace McvsOffline.Embedded
             Log.Info("settings " + GameDataHooks.GsMatchAutoSaveKey + " " + (gsMatchAutoSave ? "true (the GS World autosaves during a match, as the game does)"
                                                                                                : "false (the GS World's periodic autosave is left out during a match; " +
                                                                                                  "the match end saves; needs patch 'gsautosave')"));
+            bool fastSave = Settings.GetBool(GameDataHooks.FastSaveKey, true);
+            GameDataHooks.ConfigureFastSave(fastSave);
+            Log.Info("settings " + GameDataHooks.FastSaveKey + " " + (fastSave ? "true (a profile save skips the normalize when the texts are the same or differ in " +
+                                                                                 "length, and request log lines skip the URL encoding of long parameters; needs patch 'fastsave')"
+                                                                               : "false (the game's normalized compare at every save and the URL encoding in every " +
+                                                                                 "request log line)"));
         }
 
         /// <summary>
@@ -1214,6 +1224,8 @@ namespace McvsOffline.Embedded
             changed |= AddDefault("embedded.bots.moveFromRest", true);
             // Build 33 (patch 'gsautosave', issue #21): both platforms; false leaves out the GS World's autosave during a match.
             changed |= AddDefault(GameDataHooks.GsMatchAutoSaveKey, false);
+            // Build 34 (patch 'fastsave', issue #21): both platforms; true lets a save skip the needless normalize and log encodes.
+            changed |= AddDefault(GameDataHooks.FastSaveKey, true);
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS

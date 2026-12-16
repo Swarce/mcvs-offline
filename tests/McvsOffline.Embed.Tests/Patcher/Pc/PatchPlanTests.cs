@@ -18,7 +18,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         {
             PatchIds ids = PatchPlan.Ids(Pc);
             Assert.Equal(new[] { "gameload", "graphics", "headless", "headless-diag", "headless-engine", "hook-pc", "physics", "quicklaunch" }, Sorted(ids.Mandatory));
-            Assert.Equal(new[] { "adminlink", "adminpage", "botmove", "crmtables", "fpslimit", "geo", "gsautosave", "inbox", "jsonnorm", "nativeonline", "signatures", "store", "templates", "waits" }, Sorted(ids.Default));
+            Assert.Equal(new[] { "adminlink", "adminpage", "botmove", "crmtables", "fastsave", "fpslimit", "geo", "gsautosave", "inbox", "jsonnorm", "nativeonline", "signatures", "store", "templates", "waits" }, Sorted(ids.Default));
             Assert.Equal(new[] { "forum" }, Sorted(ids.Optional));
             Assert.Equal(new[] { "debloat", "finder", "finderport", "game", "hook", "lan", "targetsdk" }, Sorted(ids.Excluded));
         }
@@ -35,9 +35,9 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             {
                 "hook-pc", "headless", "store", "signatures", "inbox", "adminpage", "forum",
                 "headless-engine", "physics", "quicklaunch", "headless-diag", "nativeonline", "waits", "adminlink", "graphics", "gameload",
-                "geo", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave",
+                "geo", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave",
             }, full.Select(p => p.Id));
-            Assert.Equal(new[] { "EngineBridge.dll", "Game.dll", "Gameloft.Engine.dll", "Gameloft.Util.dll", "Gameloft.Templates.dll" },
+            Assert.Equal(new[] { "EngineBridge.dll", "Game.dll", "Gameloft.Engine.dll", "Gameloft.Util.dll", "Gameloft.Templates.dll", "Gameloft.OnlinePlatform.dll" },
                          full.Select(p => p.AssemblyFile).Distinct());
             Assert.Equal(PatchPlan.For(Pc, null).Select(p => p.Id), PatchPlan.For(Pc, new string[0]).Select(p => p.Id));
         }

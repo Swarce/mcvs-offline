@@ -45,11 +45,11 @@ namespace McvsOffline.Patcher.Core
                 ["Gameloft.Engine.dll"] = new Guid("f8984bac-0e4b-4ce8-84d8-020035dcbb92"),
                 ["Gameloft.Util.dll"] = new Guid("0f8f34ba-99d2-49b3-8715-9fc261b9fa5e"),
                 ["Gameloft.Templates.dll"] = new Guid("9f721b87-0a1c-4de7-bdca-b5d0ad95dc03"),
+                ["Gameloft.OnlinePlatform.dll"] = new Guid("ffdcc8c6-c6b8-4694-a296-d69b2e7c0d87"),
             },
             unchangedWitnesses: new Dictionary<string, Guid>(StringComparer.Ordinal)
             {
                 ["GameManager.dll"] = new Guid("48d3404b-15f5-49a8-84cb-db6b6af913ad"),
-                ["Gameloft.OnlinePlatform.dll"] = new Guid("ffdcc8c6-c6b8-4694-a296-d69b2e7c0d87"),
             },
             originalSha256: new Dictionary<string, string>(StringComparer.Ordinal)
             {
@@ -108,7 +108,7 @@ namespace McvsOffline.Patcher.Core
         /// <summary>The assemblies the patches edit, file name to the shipped MVID.</summary>
         public IReadOnlyDictionary<string, Guid> PatchedOriginals { get; }
 
-        /// <summary>Assemblies that are not patched but identify the build (PC: GameManager, Gameloft.OnlinePlatform); Android: empty.</summary>
+        /// <summary>Assemblies that are not patched but identify the build (PC: GameManager; Gameloft.OnlinePlatform too until build 33, patched by 'fastsave' since build 34); Android: empty.</summary>
         public IReadOnlyDictionary<string, Guid> UnchangedWitnesses { get; }
 
         /// <summary>Lower-case SHA-256 of the shipped files (PC: the exe and 8 DLLs); Android: empty (MVIDs only).</summary>

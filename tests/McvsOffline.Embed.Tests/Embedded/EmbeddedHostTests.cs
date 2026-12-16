@@ -64,6 +64,12 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("\"levels\": \"error warning\"", settings);
                 Assert.Contains("\"watchdog\": true", settings);
                 Assert.Contains("\"keepStarts\": 1", settings);
+                // Build 34 (patch 'fastsave'): the switch is written on, and the host says so at every start.
+                Assert.Contains("\"fastSave\": true", settings);
+                Assert.True(McvsOffline.GameDataHooks.FastSave);
+                Assert.Contains("settings embedded.profile.fastSave true (a profile save skips the normalize when the texts are the same or differ in length, " +
+                                "and request log lines skip the URL encoding of long parameters; needs patch 'fastsave')", bootstrap);
+                Assert.Contains("; fastsave: no IsModified of a large text yet (or no 'fastsave' patch)", host.DescribeState());
                 Assert.False(McvsOffline.GameHooks.AllowNativeOnlineInit("mcvs"));
                 Assert.Contains("native online SDK init requested", string.Join("\n", host.Boot.Milestones()));
                 Assert.Contains("boot: ", host.DescribeState());
