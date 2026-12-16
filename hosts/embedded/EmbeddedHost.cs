@@ -126,6 +126,7 @@ namespace McvsOffline.Embedded
         private string fallbackLogDir;
         private bool isWindows;
         private IHostExtensions extensions;
+        private IDevicePlatform devicePlatform;   // build 34: Android's thermal status and CPU frequencies (null on PC)
         private volatile string argsWarning;
         private DateTime startedUtc;
         private IPAddress reservedAddress;
@@ -250,6 +251,7 @@ namespace McvsOffline.Embedded
                 if (Boot != null) sb.Append("boot: ").Append(Boot.Describe()).Append('\n');
                 if (Watchdog != null) sb.Append("watchdog: ").Append(Watchdog.Describe()).Append('\n');
                 else sb.Append("watchdog: ").Append(watchdogOff ?? "not started yet").Append('\n');
+                sb.Append(DescribeDevice()).Append('\n');
                 sb.Append("diagnostics: ").Append(DescribeDiagnosticsMode()).Append('\n');
                 if (bootstrapSink != null) sb.Append("log ").Append(bootstrapSink.File.Describe()).Append('\n');
                 McvsServer s = server;
@@ -368,6 +370,7 @@ namespace McvsOffline.Embedded
             diagnostics = platform as IPlatformDiagnostics;
             isWindows = platformName == "windows";
             extensions = platform as IHostExtensions;
+            devicePlatform = platform as IDevicePlatform;
             if (CrashReporter.Hooks != null) Logger.For("crash").Info("hooks: " + CrashReporter.Hooks);
             Boot = new BootTrace(Logger.For("boot"));
             Boot.Mark("MCVS Encore host started by the game (" + platform.EntryPoint + ")");
@@ -962,6 +965,40 @@ namespace McvsOffline.Embedded
             "logs no game-thread tid, no stall report and no thread dump, and the hitch probe is off too (no HITCH: lines): it runs " +
             "in the watchdog, on its thread and its frame clock. Turn the switch on and restart the game to get them back.";
 
+        /// <summary>The status line's text when the platform reads no device state (PC, the test hosts).</summary>
+        internal const string DeviceNotMeasured = "device: not measured on this platform";
+
+        /// <summary>
+        /// Build 34: the status line's "device:" part: the watchdog's cached reading of the thermal status and CPU frequencies (Android),
+        /// "not measured on this platform" (PC), or why it is not read. Reads no file and calls no Java here (the status thread).
+        /// </summary>
+        private string DescribeDevice()
+        {
+            GameThreadWatchdog watchdog = Watchdog;
+            DeviceMonitor device = watchdog == null ? null : watchdog.Device;
+            if (device != null) return device.Describe();
+            if (devicePlatform == null) return DeviceNotMeasured;
+            return "device: not read (" + (watchdog == null ? "the watchdog is off or not started: it is the only reader" : "no thermal source and no CPU frequency files") + ")";
+        }
+
+        /// <summary>Build 34: the device monitor for the watchdog when the platform has one (Android), else null (PC). Never throws.</summary>
+        private DeviceMonitor CreateDeviceMonitor()
+        {
+            if (devicePlatform == null) return null;
+            try
+            {
+                IThermalSource thermal = devicePlatform.ThermalSource();
+                ISysfs files = devicePlatform.CpuFiles();
+                if (thermal == null && files == null) return null;
+                return new DeviceMonitor(thermal, files == null ? null : new CpuFreqReader(files));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("the device's thermal status and CPU frequencies cannot be read", ex);
+                return null;
+            }
+        }
+
         /// <summary>Why the watchdog is not running (null while it runs or before the diagnostics start).</summary>
         internal string WatchdogOffReason { get { return Watchdog == null ? watchdogOff : null; } }
 
@@ -1056,6 +1093,8 @@ namespace McvsOffline.Embedded
                         MatchPeriod = () => MatchClock.Period,
                         // Build 34: the game thread's native name when it has no managed one (/proc, read once; none on PC).
                         NativeThreadName = !isWindows,
+                        // Build 34: the thermal status and CPU frequencies, read by the watchdog thread only (Android; null on PC).
+                        Device = CreateDeviceMonitor(),
                     };
                     if (extensions != null)
                     {

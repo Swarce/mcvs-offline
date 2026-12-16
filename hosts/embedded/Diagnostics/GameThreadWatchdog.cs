@@ -56,6 +56,13 @@ namespace McvsOffline.Embedded.Diagnostics
     /// native name (<c>/proc/self/task/&lt;tid&gt;/comm</c>, e.g. "Thread-31") is read once, on this thread, after the first beat,
     /// and used for the status line and <see cref="GameThreadName"/>. Windows has no such name here: nothing changes on PC.
     /// </para>
+    /// <para>
+    /// Device state (build 34, Android only: <see cref="Device"/> is null on PC): this thread is the only reader of the device's
+    /// thermal status and CPU frequencies (<see cref="DeviceMonitor"/>, bound to it at its start): every
+    /// <see cref="DeviceMonitor.SampleIntervalMs"/>, fresh at each HITCH or STALL snapshot (a "device:" line in it), and at each change of
+    /// the match period (a "device:" part in the "frames:" line: thermal at the start and the end of the period, the highest, the CPU
+    /// frequencies' mean and lowest). The status line shows the cached reading.
+    /// </para>
     /// </summary>
     public sealed class GameThreadWatchdog
     {
@@ -185,6 +192,13 @@ namespace McvsOffline.Embedded.Diagnostics
         /// this thread; /proc on Android and Linux; null on Windows, so nothing on PC). Default true. Set before <see cref="Start"/>.
         /// </summary>
         public bool NativeThreadName { get; set; } = true;
+
+        /// <summary>
+        /// Build 34: the device's thermal status and CPU frequencies (Android; null on PC and by default: no device lines). Read on this
+        /// watchdog's thread only (bound at <see cref="Start"/>'s thread start). Its <see cref="DeviceMonitor.Note"/> lines go to
+        /// <see cref="Notice"/> when it has none. Set before <see cref="Start"/>.
+        /// </summary>
+        public DeviceMonitor Device { get; set; }
 
         /// <summary>At most this many "frames:" lines per process (one per match).</summary>
         public int FrameLineLimit { get; set; } = 200;
@@ -333,6 +347,13 @@ namespace McvsOffline.Embedded.Diagnostics
 
         private void Run()
         {
+            DeviceMonitor device = Device;
+            if (device != null)
+            {
+                // Build 34: this thread is the device's only reader (never the game thread).
+                device.BindReaderThread();
+                if (device.Note == null) device.Note = Note;
+            }
             try
             {
                 if (instanceProperty == null)
@@ -364,6 +385,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 try
                 {
                     Thread.Sleep(tick);
+                    if (device != null) device.Sample(Environment.TickCount, false);   // cached: reads every DeviceMonitor.SampleIntervalMs
                     object app = instanceProperty.GetValue(null, null);
                     if (app == null)
                     {
@@ -605,10 +627,14 @@ namespace McvsOffline.Embedded.Diagnostics
                 // Periods only go up; a lower value (none expected: one reader) is ignored like a failed read.
                 if (current > frameMatch)
                 {
+                    // Build 34: the device's part of the period that ended (thermal at its start and end, the highest, the CPU MHz).
+                    DeviceMonitor device = Device;
+                    string devicePart = device == null ? null : device.EndPeriod(Environment.TickCount, frameMatch < 0);
                     if (frameMatch >= 0 && frameSamples > 0 && frameLines < FrameLineLimit)
                     {
                         frameLines++;
-                        Note("[watchdog] frames: " + MatchClock.Span(frameMatch) + ": " + DescribeFrames() + "; the next histogram starts now");
+                        Note("[watchdog] frames: " + MatchClock.Span(frameMatch) + ": " + DescribeFrames() +
+                             (devicePart == null ? "" : "; " + devicePart) + "; the next histogram starts now");
                     }
                     ResetFrames();
                     frameMatch = current;
@@ -741,6 +767,14 @@ namespace McvsOffline.Embedded.Diagnostics
             }
             catch (Exception)
             {
+            }
+            DeviceMonitor device = Device;
+            if (device != null)
+            {
+                // Build 34: the device as the hitch or stall finds it (read again when the cached reading is over a second old).
+                int now = Environment.TickCount;
+                device.Sample(now, true);
+                sb.Append("  ").Append(device.Line(now)).Append('\n');
             }
             int tid = gameTid;
             string comm = null;

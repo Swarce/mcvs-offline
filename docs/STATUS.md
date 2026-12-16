@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 34 (December 2026, in progress: part 1 of 3 on `wip/b34`): build 34's first part fixes the log bugs the owner's build-33 log on the Galaxy S22 showed (each automatch was counted as two matches, the last match never got its closing `frames:`/`physics:` lines, the game thread's name printed as `''`/`?`, the game definition's `FromObject` counted as a profile save) by counting one match per GS World, and filters the game's listener fault that left a false exception file (a NullReferenceException in `StreamReader.ReadBufferAsync`), with a line in bootstrap.log; nothing of it is confirmed on a device yet; see "Build 34". Build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 34 (December 2026, in progress: parts 1 and 2 of 3 on `wip/b34`): build 34's first part fixes the log bugs the owner's build-33 log on the Galaxy S22 showed (each automatch was counted as two matches, the last match never got its closing `frames:`/`physics:` lines, the game thread's name printed as `''`/`?`, the game definition's `FromObject` counted as a profile save) by counting one match per GS World, and filters the game's listener fault that left a false exception file (a NullReferenceException in `StreamReader.ReadBufferAsync`), with a line in bootstrap.log; its second part puts the phone's thermal status (Android's PowerManager, through JNI) and the CPU frequency of each cluster (sysfs) in the `[status]` lines, the HITCH snapshots and each match's `frames:` line, read by the watchdog thread only (Android only; PC says `device: not measured on this platform`); nothing of it is confirmed on a device yet; see "Build 34". Build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
 same text and tree; their gain on a phone is not measured yet), answers a profile lock left by a start that was killed as
 released (the 7.4 s ownership loop at boot; to be confirmed on a device), names the World and callers of every profile
 save in the log, and takes managed thread dumps at the first hitches of a start; see "Build 32". Build 31 removes the main cost of the stutter every 5 s during agent selection (each bot the match adds made the game parse `MCVS_Meta.xlsx` three times; a file read before is now restored from memory; to be confirmed on a device, see "Build 31" for the per-bot work that is left) and says in the log when the watchdog is off by the settings; see "Build 31". Build 30 removes two hitches of ours (the game no longer reloads `MCVS_Meta.xlsx` at every match, and a profile save normalizes its JSON once instead of four times), adds a hitch probe for the rest, and ships the in-match bot names off; see "Build 30". Build 29 is **the 1.0 release** (players already use it; the owner approved every open device check of builds 22-29, the Cosmetic crate included): build 29 replaces the generic gamer tags with about 2,000 hand-written names; see "Build 29". Build 28 gives the leaderboard rivals gamer-tag names and their own emblems, and the in-match bots thousands of names; see "Build 28". The owner confirmed build 27's bot fix on Steam. Build 27 fixes the Steam bots (a resting bot could not start on frames shorter than 1/60 s) and adds a Steam frame rate setting up to unlimited; see "Build 27". Build 26 starts normally when another program holds the server's port (it moves to a free one and everything follows); see "Build 26". Build 25 brings the project's own launcher icon (the owner's art), a dark red launch screen and a new background for the game's data installer (kept outside the repository); see "Build 25". Build 24 keeps ABOUT centred on the return from a tab (the owner's build-23 log: the tile just tapped was still in its pressed animation and our width check refused it); see "Build 24". Build 23 fixes what the owner saw on the phone in build 22 (the PERFORMANCE title drawn over its icon, ABOUT right of centre, a small stutter on the gear tap) and adds timings to the `settings menu:` log lines; Steam is unchanged apart from log text; not yet tested on a phone or on Windows; see "Build 23". The Steam bots' report (they idle at spawn and sometimes stop moving) is open: its investigation was stopped before any result, see "Build 23". Build 22: on the owner's phone build 21 still flashed
@@ -69,11 +69,11 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 34 (December 2026, in progress): issue #21 follow-up after the owner's build-33 log: one count per match, closing lines for the last match, thread names, the listener NRE filtered (part 1)
+## Build 34 (December 2026, in progress): issue #21 follow-up after the owner's build-33 log: one count per match, closing lines for the last match, thread names, the listener NRE filtered (part 1); thermal status and CPU frequency in the logs (part 2)
 
 On `wip/b34` (`McvsVersion.Build` is `34`; it starts from `wip/b33`, open as PR #23). Build 34 is planned in three parts
-(agreed with the owner): (1) the build-33 log bugs and the listener filter (this part), (2) cheaper profile saves with one
-new IL patch, (3) thermal status and CPU frequency in the status and HITCH lines. Out of scope: the step gate (still
+(agreed with the owner): (1) the build-33 log bugs and the listener filter (below), (2) thermal status and CPU frequency in
+the status, HITCH and per-match lines (Android; "Part 2" below), (3) cheaper profile saves with one new IL patch. Out of scope: the step gate (still
 `always`), `FromObject` speed, the bot spawn, leaving out any save, LAN. Nothing here is claimed to fix a dip or a hitch.
 
 **The evidence (the owner's Galaxy S22, build 33, one start with one bot match; and a build-32 start, same phone).** The log
@@ -226,6 +226,112 @@ logs.
 
 **Open (part 1):** parts 2 and 3; the bots' lines keep their own matches; whether a training match runs in a GS World (it
 would count as a match) is not checked; LAN is not covered by the clock (a LAN guest's GS World is in the host's process).
+
+### Part 2: the phone's thermal status and CPU frequencies in the logs (Android only)
+
+**Why.** On the owner's S22 the saves after the match were 1.5-1.66 times slower in build 33 than in build 32 with the same
+code (`FromObject` of the GS match-end save 832.8 ms against 538.8 ms, of the GS CloseConnection save 860.6 against 543.3, of
+the TS resume save 837.9 against 505.2), and the work before the match 17-19 % slower (the TS pause save's `FromObject` 509.2
+against 436.3 ms, its normalize 259.6 against 218.1 ms). Heat is a guess: no line said how hot the phone was or how fast its
+CPUs ran. Part 2 adds that, and changes nothing else (no IL change, no setting).
+
+**What is read, by whom.** A new `DeviceMonitor` (`hosts/embedded/Diagnostics/DeviceState.cs`, platform-independent) is
+given to the watchdog by the Android host only (`AndroidPlatform` is the only `IDevicePlatform`); the watchdog binds it to its
+own thread at its start, and only that thread reads (a call from any other thread reads nothing and is counted; the status
+thread and the crash reports only show the cached reading). It reads every 5 s, again at each HITCH or STALL snapshot when the
+cached reading is over a second old, and at each change of the match period:
+
+- **Thermal status**: `PowerManager.getCurrentThermalStatus()` (Android 10, API 29; `none`, `light`, `moderate`, `severe`,
+  `critical`, `emergency`, `shutdown`) and, on Android 11 (API 30) and later, `getThermalHeadroom(0)` (1.0 is the point of
+  severe throttling), at most every 5 s (Android answers NaN when it is asked much faster than once a second). Through raw JNI
+  (`hosts/embedded/Android/AndroidThermal.cs`, the trimmed Mono.Android has no PowerManager binding), like
+  `AndroidDiagnostics`: `Context.getSystemService("power")` once, kept as a global reference, the method ids once, every local
+  reference deleted. Java.Interop attaches the watchdog thread to the VM at its first JNI call (a thread-local
+  `JniEnvironmentInfo`, checked in the game's Java.Interop) and it stays attached for the process (the watchdog never ends);
+  the stall snapshot's Java stacks already called Java from that thread. Below API 29, or when the call fails, one line says so
+  and it is not tried again; three NaN headrooms in a row stop the headroom the same way.
+- **CPU frequency per cluster**: `/sys/devices/system/cpu/cpufreq/policy*/` (`related_cpus` for the cluster's CPUs,
+  `scaling_cur_freq` every read, `cpuinfo_max_freq` once); when a policy's own file is denied, its first CPU's
+  `cpu<N>/cpufreq/`; when no policy is readable, each CPU's `cpufreq/` grouped by its `related_cpus`. The folder listing is
+  not needed (policy<N> is tried for each possible CPU). Under SELinux an untrusted app may not read these files on Android
+  16: they are tried once, the first line says what was readable (and which cluster was not), and nothing more is tried.
+  MHz are kHz / 1000, cut (1785600 is 1785). A cluster whose file fails later (its CPUs offline) shows `-`.
+
+**The lines** (Android; the numbers here are made up):
+
+- once, at the watchdog's first poll: `[watchdog] device: thermal status from PowerManager.getCurrentThermalStatus (API 36),
+  headroom (1.0: severe throttling) from getThermalHeadroom(0); CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most
+  1785/2496/2995 MHz) from cpufreq/policy*/scaling_cur_freq; read every 5 s and at each hitch, by the watchdog thread only`;
+  or `thermal status not available (...)`, `CPU frequencies not readable (/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq:
+  permission denied)`, `...; nothing is shown`. Later, at most once each: `[watchdog] device: getCurrentThermalStatus failed
+  (...): the thermal status is not read any more`, `getThermalHeadroom gave no value 3 times in a row (not supported on this
+  device): the headroom is not read any more`.
+- the `[status]` lines, after the `watchdog:` part: `device: thermal light, headroom 0.62; cpu MHz 1785/2400/2995 of
+  1785/2496/2995 (read 2.1 s ago); highest thermal status this start: moderate` (before the first reading: `device: not read yet
+  (the watchdog reads it every 5 s)`; with the watchdog off: `device: not read (the watchdog is off or not started: it is the
+  only reader)`; on PC: `device: not measured on this platform`).
+- each HITCH (and STALL) snapshot, after its `server:` line: `  device: thermal moderate, headroom 0.71; cpu MHz 1785/1478/1209
+  of 1785/2496/2995 (read 0.0 s ago)`.
+- each match period's closing `[watchdog] frames:` line (the match's, and the `before the first match` / `after match N`
+  ones), before `; the next histogram starts now`: `device: thermal none at the start, light at the end, highest light,
+  headroom 0.55 at the end; cpu MHz mean 1601/2104/2510, lowest 1209/1478/1478 of 1785/2496/2995 (37 reads)` (the
+  `physics:` and `profile:` closing lines are written on the game thread and have no device part). Nothing when no source is
+  readable (the first line said why).
+
+Bounded: one first line, at most two "not read any more" lines, one part per status line, one line per HITCH snapshot (at most
+8 per start) and one part per `frames:` line (at most 200). Cost: three small sysfs reads and one Binder call every 5 s on the
+watchdog thread, nothing on the game thread.
+
+**PC.** Nothing is read (the Windows platform is no `IDevicePlatform`); the status line has one `device: not measured on this
+platform` part; the HITCH and `frames:` lines are unchanged. The shared code compiles into the PC server DLL (built).
+
+**Evidence (tests).** `DeviceStateTests`: the parsers (`related_cpus` as a list or ranges, kHz to MHz, labels, `-` for a
+cluster not read, the error texts), the real sysfs reader on a temp folder, the policy grouping of a synthetic 4+3+1 phone
+(`0-3`, `4-6`, `7`; `1785/2400/2995 of 1785/2496/3000`), without a folder listing and without `possible`, a policy whose own
+file is denied (its first CPU's file), all policies denied (each CPU's folder grouped by `related_cpus`, or alone), one cluster
+unreadable (named in the first line), nothing readable (the first file and its error, tried once); the monitor: the first
+line, the 5 s cache and the fresh read at a hitch, the headroom at most every 5 s, the exact `device:` line, the status part,
+only the bound thread reads (unbound, another thread: nothing read, counted; the status line reads no file), no thermal source
+(below API 29, an Open that throws like a missing JNI), a status call that fails (one line, never called again, the headroom
+with it), three NaN headrooms (one line), no headroom below API 30, and the per-period part (start, end, highest, mean and
+lowest MHz, the next period starting from the last reading). `WatchdogHitchTests.
+TheDeviceIsReadByTheWatchdogThreadOnlyAndShownInTheHitchAndFramesLines` (a running watchdog: the first line, the HITCH line read
+fresh, the `frames:` lines of `before the first match` and match 1 with their device parts, every read on `mcvs-watchdog`,
+none from the test's thread). `EmbeddedHostTests` (a device platform gets the monitor; with the watchdog off nothing is read
+and the status line says why; the directory host says `not measured on this platform`), `WindowsEmbeddedHostTests.
+APcHostWritesOnlyThePcDefaults` (the PC host: `device: not measured on this platform`, no monitor). `JniTableTests.
+TheThermalMembersExistInAndroidJar`: `PowerManager.getCurrentThermalStatus()I` public and not static in android.jar (API 29),
+the seven `THERMAL_STATUS_*` constants equal to the names' indexes, `Context.POWER_SERVICE` is `"power"`, `getThermalHeadroom`
+not in API 29 (it is API 30; checked in an API 30+ jar when one is installed: none on this machine, so it is not checked here).
+
+**Tests (part 2).** Tests 1667 (1651 passed), Embed 1480 (1477 passed; 18 new), PcKit 63 (all passed), PcSpike 62 (61
+passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built; ILVerify ran (Embed's 10
+ILVerify tests and PcSpike's `MarkerPatchTests` passed, none skipped). The 20 failures are part 1's environmental ones: 13 need
+the Android data pack, 2 real-client end-to-end tests fall back to the synthetic dump with a too-large `Profile.Big`, and 5
+read Steam files this partial copy lacks (Tests `RealPcDataPackDecodes`; Embed `TheDepotTopLevelIsTheRealInstalls`,
+`TheDepotNamesAreTheRealOnes`, `RealPcGameLoadTests`; PcSpike the data view). No APK or PC kit was built for this part.
+
+**Defaults after this part:** unchanged (no setting added or changed). The device readings are always on with the watchdog
+(`diagnostics.watchdog`, default true) on Android.
+
+**Not checked:** on a phone (the game was not run; no APK built for this part). In particular: whether the S22 on Android 16
+lets the game read `scaling_cur_freq` (SELinux; if not, the first line says `CPU frequencies not readable (...)` and only the
+thermal status is shown), that `getCurrentThermalStatus` answers from the watchdog thread (expected: a plain Binder call), and
+the headroom's values on this phone (some phones give NaN: three in a row stop it).
+
+**Checklist (phone, part 2):** one `[watchdog] device: ...` line near the start of bootstrap.log: note whether it says `thermal
+status from PowerManager...` and `CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most ... MHz)`, or what was not readable;
+every `[status]` line has a `device: thermal ..., cpu MHz .../.../... of .../.../... (read N s ago)` part with N at most about 5;
+each `HITCH:` snapshot has a `  device: ... (read 0.0 s ago)` line; each `frames:` line ends with `device: thermal X at the
+start, Y at the end, highest Z, ...; cpu MHz mean ..., lowest ... of ... (N reads)` (about one read per 5 s of the period).
+Play 2-3 bot matches in a row and compare: the thermal status and the big cores' mean MHz in each match's `frames:` line, and
+the save times after each match (`FromObject` in the `profile:` lines). If the saves slow down as the status rises or the mean
+MHz falls, heat explains the build-33 slowdown; if they slow down at the same status and MHz, it does not. No `getCurrentThermalStatus
+failed` line is expected. Send the logs.
+
+**Open (part 2):** part 3; the CPU frequency may be unreadable on the owner's phone (then only the thermal status shows); the
+GPU frequency and the battery temperature are not read (no public API for the first; the second would need a sticky broadcast
+through JNI); the `physics:` and `profile:` closing lines have no device part.
 
 ## Build 33 (December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1), no GS autosave during a match (part 2), the physics steps timed by thread and the step gate's modes (part 3)
 

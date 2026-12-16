@@ -362,6 +362,16 @@ and is not a match; the hitch probe is still armed at the first GS lobbyconfigs 
 thread's native name once (`/proc/self/task/<tid>/comm`; none on Windows) for the status and normalize lines, and
 `CrashReporter` filters a second listener fault (a NullReferenceException in `StreamReader.ReadBufferAsync` of a reader
 disposed under its abandoned read, only StreamReader and async frames) with an INFO line in bootstrap.log and a status count.
+Device readings (build 34, Android only, `hosts/embedded/Diagnostics/DeviceState.cs`, `Android/AndroidThermal.cs`): the
+platform's `IDevicePlatform` (only `AndroidPlatform`) gives the watchdog a `DeviceMonitor`, bound to the watchdog's thread at
+its start; only that thread reads (any other caller reads nothing and is counted). It reads every 5 s, fresh at a HITCH or
+STALL snapshot and at each match period's end: `PowerManager.getCurrentThermalStatus()` (API 29) and `getThermalHeadroom(0)`
+(API 30, at most every 5 s) through raw JNI (`getSystemService("power")` once as a global reference; Java.Interop attaches the
+watchdog thread once, at its first JNI call), and the current frequency of each CPU cluster from
+`/sys/devices/system/cpu/cpufreq/policy*/` (else `cpu*/cpufreq/` grouped by `related_cpus`), tried once (SELinux may deny it).
+The `[status]` line shows the cached reading (`device: ...`), each HITCH snapshot a `device:` line, each `frames:` line the
+period's thermal status at its start and end, the highest, and the mean and lowest MHz; a source that is not available or
+fails is said once and not tried again. On PC the status line says `device: not measured on this platform`.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

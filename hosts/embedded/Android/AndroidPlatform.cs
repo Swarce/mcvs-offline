@@ -38,7 +38,7 @@ namespace McvsOffline.Embedded.Android
     /// </para>
     /// </summary>
     internal sealed class AndroidPlatform : IEmbeddedPlatform, IPlatformDiagnostics, IInstallerPlatform, IAdminPlatform,
-                                            McvsOffline.Embedded.Notifications.INotificationPlatform
+                                            McvsOffline.Embedded.Notifications.INotificationPlatform, IDevicePlatform
     {
         public const string PackageName = "com.gameloft.android.ANMP.GloftMVHM";
         private const string PreferencesName = "MainActivityPrefs";   // GameInstaller.mPreferencesName
@@ -140,6 +140,20 @@ namespace McvsOffline.Embedded.Android
         public int InstallerHandedOver()
         {
             return InstallerMonitor.HandedOver();
+        }
+
+        // ------------------------------------------------------------------ IDevicePlatform (build 34)
+
+        /// <summary>PowerManager's thermal status through JNI; called by the watchdog thread only (DeviceMonitor).</summary>
+        public IThermalSource ThermalSource()
+        {
+            return new AndroidThermal();
+        }
+
+        /// <summary>The real sysfs (/sys/devices/system/cpu); an untrusted app may not read it under SELinux: tried once.</summary>
+        public ISysfs CpuFiles()
+        {
+            return new RealSysfs();
         }
 
         // ------------------------------------------------------------------ IPlatformDiagnostics

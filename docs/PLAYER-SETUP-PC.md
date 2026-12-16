@@ -171,6 +171,10 @@ the last one too; a match is the match server's World, from its creation until y
 new `embedded.physics.stepGateMode` (`always` by default, unchanged) is for testing only; on PC every World's Havok is
 single-threaded, so `auto` never turns the gate on there.
 
+**Device readings (build 34).** On Android the `[status]`, HITCH and `frames:` lines also show the phone's thermal status
+and CPU frequencies. The PC reads neither: the `[status]` lines say `device: not measured on this platform`, and the other
+lines are unchanged.
+
 **Firewall.** Windows may ask about network access for the game: the game's own physics debug listeners
 (`0.0.0.0:25001` and up) and the match's UDP socket. Allow or decline, both work for single-player.
 

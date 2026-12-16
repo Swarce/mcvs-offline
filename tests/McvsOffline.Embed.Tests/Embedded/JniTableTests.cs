@@ -195,6 +195,76 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.True(checkedCount >= 40);
         }
 
+        /// <summary>
+        /// Build 34: the PowerManager members AndroidThermal calls outside the table (the watchdog thread's raw JNI, like
+        /// AndroidDiagnostics): getCurrentThermalStatus()I public and not static in android.jar (API 29), the THERMAL_STATUS_*
+        /// constants whose names the lines print, and Context.POWER_SERVICE; getThermalHeadroom(I)F (API 30) only in a jar of API 30
+        /// or later (MCVS_ANDROID_JAR_30, or platforms/android-NN next to the API 29 jar), skipped when none is installed.
+        /// </summary>
+        [Fact]
+        public void TheThermalMembersExistInAndroidJar()
+        {
+            string jar = AndroidJar();
+            if (jar == null)
+            {
+                Assert.False(Required, "MCVS_REQUIRE_REAL_CLIENT=1 but android.jar (API 29) was not found: set MCVS_ANDROID_JAR");
+                output.WriteLine("android.jar not found: skipped");
+                return;
+            }
+            using (ZipArchive zip = ZipFile.OpenRead(jar))
+            {
+                Func<string, ClassFile> load = name => LoadClass(zip, name);
+                ClassFile.Member status = Find(load, McvsOffline.Embedded.Diagnostics.ThermalJni.PowerManagerClass,
+                                               McvsOffline.Embedded.Diagnostics.ThermalJni.StatusMethod, McvsOffline.Embedded.Diagnostics.ThermalJni.StatusDescriptor, false);
+                Assert.True(status != null && status.IsPublic && !status.IsStatic, "PowerManager.getCurrentThermalStatus()I");
+                ClassFile pm = load(McvsOffline.Embedded.Diagnostics.ThermalJni.PowerManagerClass);
+                for (int i = 0; i < McvsOffline.Embedded.Diagnostics.ThermalJni.StatusFields.Length; i++)
+                    Assert.Equal(i, pm.Fields.Single(f => f.Name == McvsOffline.Embedded.Diagnostics.ThermalJni.StatusFields[i]).Constant);
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.ThermalJni.PowerService, load("android/content/Context").Fields.Single(f => f.Name == "POWER_SERVICE").Constant);
+                Assert.Null(Find(load, McvsOffline.Embedded.Diagnostics.ThermalJni.PowerManagerClass,
+                                 McvsOffline.Embedded.Diagnostics.ThermalJni.HeadroomMethod, McvsOffline.Embedded.Diagnostics.ThermalJni.HeadroomDescriptor, false));   // API 30
+                Assert.Equal(29, McvsOffline.Embedded.Diagnostics.ThermalJni.StatusMinSdk);
+                Assert.Equal(30, McvsOffline.Embedded.Diagnostics.ThermalJni.HeadroomMinSdk);
+            }
+            string jar30 = AndroidJarAtLeast(30, "MCVS_ANDROID_JAR_30");
+            if (jar30 == null)
+            {
+                output.WriteLine("no android.jar of API 30 or later (MCVS_ANDROID_JAR_30, platforms/android-30+): getThermalHeadroom not checked");
+                return;
+            }
+            using (ZipArchive zip = ZipFile.OpenRead(jar30))
+            {
+                ClassFile.Member headroom = Find(name => LoadClass(zip, name), McvsOffline.Embedded.Diagnostics.ThermalJni.PowerManagerClass,
+                                                 McvsOffline.Embedded.Diagnostics.ThermalJni.HeadroomMethod, McvsOffline.Embedded.Diagnostics.ThermalJni.HeadroomDescriptor, false);
+                Assert.True(headroom != null && headroom.IsPublic && !headroom.IsStatic, "PowerManager.getThermalHeadroom(I)F");
+            }
+        }
+
+        private static ClassFile LoadClass(ZipArchive zip, string name)
+        {
+            ZipArchiveEntry entry = zip.GetEntry(name + ".class");
+            if (entry == null) return null;
+            using (Stream s = entry.Open())
+            using (var ms = new MemoryStream())
+            {
+                s.CopyTo(ms);
+                return ClassFile.Parse(ms.ToArray());
+            }
+        }
+
+        private static string AndroidJarAtLeast(int api, string variable)
+        {
+            string jar = Environment.GetEnvironmentVariable(variable);
+            if (!string.IsNullOrEmpty(jar) && File.Exists(jar)) return jar;
+            string jar29 = AndroidJar();
+            string platforms = jar29 == null ? null : Path.GetDirectoryName(Path.GetDirectoryName(jar29));
+            if (platforms == null || !Directory.Exists(platforms)) return null;
+            return Directory.GetDirectories(platforms, "android-*")
+                            .Select(d => new { Dir = d, Api = int.TryParse(Path.GetFileName(d).Substring("android-".Length), out int n) ? n : 0 })
+                            .Where(x => x.Api >= api && File.Exists(Path.Combine(x.Dir, "android.jar")))
+                            .OrderBy(x => x.Api).Select(x => Path.Combine(x.Dir, "android.jar")).FirstOrDefault();
+        }
+
         [Fact]
         public void GameEntriesExistInTheApksDex()
         {

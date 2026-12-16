@@ -198,6 +198,19 @@ namespace McvsOffline.Embedded
     }
 
     /// <summary>
+    /// Optional (Android): where <see cref="Diagnostics.DeviceMonitor"/> reads the device's heat and CPU speed. The PC host has none, so its
+    /// status line says "device: not measured on this platform". Every member catches everything.
+    /// </summary>
+    public interface IDevicePlatform
+    {
+        /// <summary>The thermal status source, or null.</summary>
+        Diagnostics.IThermalSource ThermalSource();
+
+        /// <summary>The files the CPU frequencies are read from (the real sysfs on Android), or null.</summary>
+        Diagnostics.ISysfs CpuFiles();
+    }
+
+    /// <summary>
     /// Optional (Windows): host pieces only the PC build has (docs/design/pc-port.md §6.2), which EmbeddedHost cannot reference
     /// directly because it is compiled into the Android DLL too: the PC hooks' wiring, the "[boot] runtime:" line, the
     /// watchdog's thread snapshot and the assembly-load subscription of the lazy patch probe. Every member catches everything.

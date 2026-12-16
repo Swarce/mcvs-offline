@@ -102,6 +102,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("runtime: CLR ", log);
                 Assert.Contains("not needed on Windows: the logs are plain files in " + host.Paths.LogsDir, host.MirrorStatus());
                 Assert.Contains("steam running yes, overlay enabled yes", host.DescribeState());
+                // Build 34: no thermal status or CPU frequencies on PC: one "device:" part says so, and the watchdog reads none.
+                Assert.Contains("\ndevice: not measured on this platform\n", host.DescribeState());
+                Assert.False(host.Watchdog != null && host.Watchdog.Device != null);
             }
             finally
             {
