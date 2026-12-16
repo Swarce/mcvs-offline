@@ -2,6 +2,7 @@
 // Platform-independent: compiled into the embedded DLL and into the net8 tests.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Threading;
@@ -31,7 +32,8 @@ namespace McvsOffline
         // Physics (device test 2). The defaults are the fix; settings.json can revert each part for an A/B run.
         private static volatile bool serverPhysicsMultithreaded;
         private static volatile bool clientPhysicsMultithreaded = true;
-        private static volatile bool physicsStepGate = true;
+        private static volatile bool physicsStepGate = true;            // false: stepGateMode off (kept for the old callers' meaning)
+        private static volatile int physicsGateMode = GateAlways;       // build 33: GateOff, GateAuto or GateAlways
         private static volatile int physicsStepGateTimeoutMs = DefaultStepGateTimeoutMs;
         private static readonly object physicsGate = new object();
         private static int physicsGateOwner;   // managed thread id of the World stepping now, 0 = free (under physicsGate)
@@ -43,9 +45,73 @@ namespace McvsOffline
         private static int physicsTimeouts;
         private static long physicsWaitTotalMs;   // build 30: the step gate's waits in the status line
         private static int physicsWaits4, physicsWaits16;
+        // Build 33 (issue #21), all under physicsGate: every step in flight (entered, not yet left), those that run without the
+        // gate, the multithreaded Havok worlds built so far (monotonic), and the per-thread and per-match step counters.
+        private static int physicsMtWorlds;
+        private static int physicsInFlight, physicsUngatedInFlight;
+        private static readonly StepCounters[] physicsTotal = { new StepCounters(), new StepCounters(), new StepCounters() };
+        private static readonly StepCounters[] physicsMatchStats = { new StepCounters(), new StepCounters(), new StepCounters() };
+        private static int physicsMatch = -1;        // MatchNumber of physicsMatchStats (-1: not read yet)
+        private static int physicsMatchLines;
+        [ThreadStatic] private static long stepStarted;   // Stopwatch timestamp of this thread's step in flight, 0 = none
+        [ThreadStatic] private static int stepThread;      // its StepOnGameThread / StepOnOtherThread / StepThreadUnknown
 
         /// <summary>How long a physics step waits for another World's step before it goes ahead without the gate.</summary>
         public const int DefaultStepGateTimeoutMs = 2000;
+
+        /// <summary>settings.json <c>embedded.physics.stepGateMode</c> (build 33): the gate serializes every World's step (default).</summary>
+        public const string StepGateAlways = "always";
+
+        /// <summary>The gate serializes the steps only once two multithreaded Havok worlds were built (they share one job queue).</summary>
+        public const string StepGateAuto = "auto";
+
+        /// <summary>No gate: every World steps when the game says so (as <c>embedded.physics.stepGate</c> false).</summary>
+        public const string StepGateOff = "off";
+
+        /// <summary>The settings key of the mode.</summary>
+        public const string StepGateModeKey = "embedded.physics.stepGateMode";
+
+        private const int GateOff = 0, GateAuto = 1, GateAlways = 2;
+        private const int StepOnGameThread = 0, StepOnOtherThread = 1, StepThreadUnknown = 2;
+
+        /// <summary>At most this many per-match "physics:" lines per process.</summary>
+        internal const int PhysicsMatchLineLimit = 200;
+
+        /// <summary>
+        /// Build 33: the managed thread id of the game thread, 0 when not known (the host: the watchdog's heartbeat), to split the
+        /// step and gate counters by thread. Must not block; null: every step is counted as "thread not known".
+        /// </summary>
+        public static Func<int> GameThreadId { get; set; }
+
+        /// <summary>
+        /// Build 33: the current match's number (the host: the GS lobbyconfigs requests so far; 0 before the first). When it
+        /// changes, the step counters of the match that ended go to one "physics: (match N ended)" line and start again. Null: no
+        /// per-match lines.
+        /// </summary>
+        public static Func<int> MatchNumber { get; set; }
+
+        /// <summary>One thread kind's physics step counters (under <see cref="physicsGate"/>).</summary>
+        private sealed class StepCounters
+        {
+            public long Steps, HoldTicks, HoldMaxTicks, Hold4;
+            public long Waits, WaitTicks, WaitMaxTicks;
+            public long Overlaps;
+
+            public void Clear()
+            {
+                Steps = HoldTicks = HoldMaxTicks = Hold4 = Waits = WaitTicks = WaitMaxTicks = Overlaps = 0;
+            }
+        }
+
+        /// <summary>
+        /// The mode a settings.json value names: "always", "auto" or "off" (any case, trimmed), else null.
+        /// </summary>
+        public static string ParseStepGateMode(string value)
+        {
+            if (value == null) return null;
+            string v = value.Trim().ToLowerInvariant();
+            return v == StepGateAlways || v == StepGateAuto || v == StepGateOff ? v : null;
+        }
 
         /// <summary>Set by the embedded host once settings.json is read (before the game creates any World).</summary>
         public static void Configure(bool nativeOnlineSdk, Log hostLog, BootTrace bootTrace)
@@ -62,10 +128,32 @@ namespace McvsOffline
         /// </summary>
         public static void ConfigurePhysics(bool serverMultithreaded, bool clientMultithreaded, bool stepGate, int stepGateTimeoutMs)
         {
+            ConfigurePhysics(serverMultithreaded, clientMultithreaded, stepGate, StepGateAlways, stepGateTimeoutMs);
+        }
+
+        /// <summary>
+        /// Build 33: as above, with <c>embedded.physics.stepGateMode</c>: <see cref="StepGateAlways"/> (the default: every step
+        /// through the gate, as builds 2-32), <see cref="StepGateAuto"/> (only once two multithreaded Havok worlds were built) or
+        /// <see cref="StepGateOff"/>. <paramref name="stepGate"/> false means off whatever the mode; an unknown mode is "always".
+        /// </summary>
+        public static void ConfigurePhysics(bool serverMultithreaded, bool clientMultithreaded, bool stepGate, string stepGateMode, int stepGateTimeoutMs)
+        {
             serverPhysicsMultithreaded = serverMultithreaded;
             clientPhysicsMultithreaded = clientMultithreaded;
-            physicsStepGate = stepGate;
+            string mode = ParseStepGateMode(stepGateMode) ?? StepGateAlways;
+            physicsGateMode = !stepGate || mode == StepGateOff ? GateOff : mode == StepGateAuto ? GateAuto : GateAlways;
+            physicsStepGate = physicsGateMode != GateOff;
             physicsStepGateTimeoutMs = stepGateTimeoutMs < 1 ? 1 : stepGateTimeoutMs;
+        }
+
+        /// <summary>The step gate's mode in effect: "always", "auto" or "off".</summary>
+        public static string StepGateMode
+        {
+            get
+            {
+                int mode = physicsGateMode;
+                return mode == GateOff ? StepGateOff : mode == GateAuto ? StepGateAuto : StepGateAlways;
+            }
         }
 
         /// <summary>Times the game asked to start the native online SDK (tests, status line).</summary>
@@ -233,6 +321,13 @@ namespace McvsOffline
                 use = requested && (headless ? serverPhysicsMultithreaded : clientPhysicsMultithreaded);
                 if (headless && requested && !use) Interlocked.Increment(ref serverWorldsSingleThreaded);
                 if (headless) NoteServerWorld();
+                int mt = 0;
+                if (use)
+                {
+                    // Build 33: the 'auto' gate starts once two multithreaded Havok worlds exist (they step through one job queue).
+                    // Never counted down: the hook does not see a World go away.
+                    lock (physicsGate) mt = ++physicsMtWorlds;
+                }
                 int n = Interlocked.Increment(ref physicsWorlds);
                 if (n <= 8)
                 {
@@ -240,9 +335,14 @@ namespace McvsOffline
                                   ": Havok " + (use ? "multithreaded" : "single-threaded") + " (GameOptions multithreadedPhysics " + Bool(requested) +
                                   (headless ? ", settings embedded.physics.serverMultithreaded " + Bool(serverPhysicsMultithreaded)
                                             : ", settings embedded.physics.clientMultithreaded " + Bool(clientPhysicsMultithreaded)) +
-                                  "; step gate " + (physicsStepGate ? "on" : "off") + ")";
+                                  "; step gate " + DescribeGateMode() + ")";
                     if (n == 1) text += "; " + DescribeEngineThreading();
                     Mark(text);
+                }
+                if (mt == 2 && physicsGateMode == GateAuto)
+                {
+                    Mark("physics: step gate auto: a second multithreaded Havok world was built (World #" + n.ToString(CultureInfo.InvariantCulture) +
+                         "): from now on every World's physics step goes through the gate (a step already running without it is waited for)");
                 }
             }
             catch (Exception)
@@ -253,60 +353,84 @@ namespace McvsOffline
 
         /// <summary>
         /// Called by <c>PhysicsComponent.UpdateSimulationSteps</c> (patch 'physics') before a World's 1-4 Havok steps, on the
-        /// thread that steps (the game thread, or a loading-pool thread for the client's deferred physics). True: the caller
-        /// holds the process-wide step gate and must call <see cref="ExitPhysicsStep"/>. False: gate off, or another World's step
-        /// held it for longer than the timeout (logged), and the caller steps without it, as the original game did.
+        /// thread that steps (the game thread, or a loading-pool thread for the client's deferred physics; the game thread runs
+        /// the client's step itself when it has not started by the next frame: <c>WaitDeferred</c>, WaitAndWork ExecuteTask).
+        /// True: the caller must call <see cref="ExitPhysicsStep"/> when its steps are done (the patched IL does, in a finally);
+        /// since build 33 every step that is not a re-entry gets true, so the exit can count the steps in flight and time them,
+        /// whether it holds the gate or not. The gate itself is taken unless the mode is off (<c>embedded.physics.stepGateMode</c>),
+        /// or 'auto' while fewer than two multithreaded Havok worlds were built, or another World's step held it for longer than
+        /// the timeout (logged); then the caller steps without it, as the original game did. False: a re-entry on this thread
+        /// (not expected) or a failure: no exit.
         /// </summary>
         public static bool EnterPhysicsStep()
         {
             try
             {
-                if (!physicsStepGate) return false;
-                Interlocked.Increment(ref physicsSteps);
+                if (stepStarted != 0) return false;   // re-entry on this thread (not expected): the outer step's exit covers it
                 int me = Thread.CurrentThread.ManagedThreadId;
+                int kind = StepThreadKind(me);
+                int mode = physicsGateMode;
                 int waited = -1;
-                bool taken = false;
+                bool timedOut = false;
                 // The game's trimmed mscorlib has no timed Monitor.TryEnter: the gate is an owner field under a short lock, and a
                 // waiter sleeps in Monitor.Wait(lock, remaining), which releases the lock.
                 lock (physicsGate)
                 {
-                    if (physicsGateOwner == 0)
-                    {
-                        physicsGateOwner = me;
-                        return true;
-                    }
                     if (physicsGateOwner == me) return false;   // re-entry (not expected): the outer call releases it
-                    int started = Environment.TickCount;
-                    int timeout = physicsStepGateTimeoutMs;
-                    while (physicsGateOwner != 0)
+                    bool gated = mode == GateAlways || (mode == GateAuto && physicsMtWorlds >= 2);
+                    if (gated)
                     {
-                        int left = timeout - (Environment.TickCount - started);
-                        if (left <= 0) break;
-                        Monitor.Wait(physicsGate, left);
+                        Interlocked.Increment(ref physicsSteps);
+                        if (GateBusy(mode))
+                        {
+                            int started = Environment.TickCount;
+                            long startedTicks = Stopwatch.GetTimestamp();
+                            int timeout = physicsStepGateTimeoutMs;
+                            while (GateBusy(mode))
+                            {
+                                int left = timeout - (Environment.TickCount - started);
+                                if (left <= 0) break;
+                                Monitor.Wait(physicsGate, left);
+                            }
+                            timedOut = GateBusy(mode);
+                            waited = Environment.TickCount - started;
+                            long waitTicks = Stopwatch.GetTimestamp() - startedTicks;
+                            CountWait(physicsTotal[kind], waitTicks);
+                            CountWait(physicsMatchStats[kind], waitTicks);
+                        }
+                        if (!timedOut) physicsGateOwner = me;
                     }
-                    if (physicsGateOwner == 0)
+                    if (physicsInFlight > 0)
                     {
-                        physicsGateOwner = me;
-                        taken = true;
+                        // Another World's step is running now (no gate, 'auto' before it gates, or a timed-out wait).
+                        physicsTotal[kind].Overlaps++;
+                        physicsMatchStats[kind].Overlaps++;
                     }
-                    waited = Environment.TickCount - started;
+                    physicsInFlight++;
+                    if (physicsGateOwner != me) physicsUngatedInFlight++;
+                    stepThread = kind;
+                    long now = Stopwatch.GetTimestamp();
+                    stepStarted = now == 0 ? 1 : now;
                 }
-                Interlocked.Increment(ref physicsContended);
-                if (waited > physicsMaxWaitMs) physicsMaxWaitMs = waited;
-                if (waited > 0) Interlocked.Add(ref physicsWaitTotalMs, waited);
-                if (waited >= 4) Interlocked.Increment(ref physicsWaits4);
-                if (waited >= 16) Interlocked.Increment(ref physicsWaits16);
-                if (!taken)
+                if (waited >= 0)
+                {
+                    Interlocked.Increment(ref physicsContended);
+                    if (waited > physicsMaxWaitMs) physicsMaxWaitMs = waited;
+                    if (waited > 0) Interlocked.Add(ref physicsWaitTotalMs, waited);
+                    if (waited >= 4) Interlocked.Increment(ref physicsWaits4);
+                    if (waited >= 16) Interlocked.Increment(ref physicsWaits16);
+                }
+                if (timedOut)
                 {
                     int n = Interlocked.Increment(ref physicsTimeouts);
                     if (n <= 5)
                     {
                         Warn("physics step gate: another World's physics step held it for " + waited.ToString(CultureInfo.InvariantCulture) +
                              " ms; stepping without the gate (timeout " + n.ToString(CultureInfo.InvariantCulture) + ", thread " +
-                             me.ToString(CultureInfo.InvariantCulture) + ")");
+                             me.ToString(CultureInfo.InvariantCulture) + ", step gate " + StepGateMode + ")");
                     }
                 }
-                return taken;
+                return true;
             }
             catch (Exception)
             {
@@ -314,35 +438,198 @@ namespace McvsOffline
             }
         }
 
-        /// <summary>Releases the gate taken by <see cref="EnterPhysicsStep"/> (same thread; only when it returned true).</summary>
+        /// <summary>
+        /// Ends the step <see cref="EnterPhysicsStep"/> began on this thread (only when it returned true): releases the gate if
+        /// this thread holds it, counts the step's time, and writes the "physics: (match N ended)" line when a new match began.
+        /// </summary>
         public static void ExitPhysicsStep()
         {
             try
             {
+                long now = Stopwatch.GetTimestamp();
+                long started = stepStarted;
+                int kind = stepThread;
+                stepStarted = 0;
                 int me = Thread.CurrentThread.ManagedThreadId;
+                int match = PhysicsMatch();
+                string ended = null;
                 lock (physicsGate)
                 {
-                    if (physicsGateOwner != me) return;
-                    physicsGateOwner = 0;
-                    Monitor.PulseAll(physicsGate);
+                    // A new match first: this step counts in it.
+                    if (match >= 0) ended = NextPhysicsMatchLocked(match);
+                    if (started != 0)
+                    {
+                        if (physicsInFlight > 0) physicsInFlight--;
+                        CountStep(physicsTotal[kind], now - started);
+                        CountStep(physicsMatchStats[kind], now - started);
+                    }
+                    if (physicsGateOwner == me)
+                    {
+                        physicsGateOwner = 0;
+                        Monitor.PulseAll(physicsGate);
+                    }
+                    else if (started != 0 && physicsUngatedInFlight > 0 && --physicsUngatedInFlight == 0)
+                    {
+                        Monitor.PulseAll(physicsGate);   // 'auto': a gated step may be waiting for the ungated ones to end
+                    }
                 }
+                if (ended != null) PhysicsInfo(ended);
             }
             catch (Exception)
             {
             }
         }
 
+        /// <summary>Held by another World's step, or ('auto') a step that began without the gate is still running.</summary>
+        private static bool GateBusy(int mode)
+        {
+            return physicsGateOwner != 0 || (mode == GateAuto && physicsUngatedInFlight > 0);
+        }
+
+        private static int StepThreadKind(int managedThreadId)
+        {
+            int game = 0;
+            try
+            {
+                Func<int> id = GameThreadId;
+                if (id != null) game = id();
+            }
+            catch (Exception)
+            {
+            }
+            return game == 0 ? StepThreadUnknown : game == managedThreadId ? StepOnGameThread : StepOnOtherThread;
+        }
+
+        /// <summary>The current match's number, or -1 when not known (no <see cref="MatchNumber"/>, or it failed).</summary>
+        private static int PhysicsMatch()
+        {
+            try
+            {
+                Func<int> match = MatchNumber;
+                return match == null ? -1 : match();
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
+        private static void CountWait(StepCounters c, long ticks)
+        {
+            c.Waits++;
+            c.WaitTicks += ticks;
+            if (ticks > c.WaitMaxTicks) c.WaitMaxTicks = ticks;
+        }
+
+        private static void CountStep(StepCounters c, long ticks)
+        {
+            c.Steps++;
+            c.HoldTicks += ticks;
+            if (ticks > c.HoldMaxTicks) c.HoldMaxTicks = ticks;
+            if (ticks * 1000 >= 4 * Stopwatch.Frequency) c.Hold4++;
+        }
+
+        /// <summary>
+        /// Under <see cref="physicsGate"/>: when <paramref name="match"/> differs from the counted one, the ended match's line (null
+        /// when it had no step or the line limit was reached) and fresh counters.
+        /// </summary>
+        private static string NextPhysicsMatchLocked(int match)
+        {
+            if (physicsMatch == match) return null;
+            string line = null;
+            if (physicsMatch >= 0 && HasSteps(physicsMatchStats) && physicsMatchLines < PhysicsMatchLineLimit)
+            {
+                physicsMatchLines++;
+                line = "physics: (" + (physicsMatch == 0 ? "before the first match" : "match " + physicsMatch.ToString(CultureInfo.InvariantCulture) +
+                       " ended, from its GS lobbyconfigs to the next match's") + ") " + DescribeSteps(physicsMatchStats) + "; step gate " + StepGateMode;
+            }
+            foreach (StepCounters c in physicsMatchStats) c.Clear();
+            physicsMatch = match;
+            return line;
+        }
+
+        private static bool HasSteps(StepCounters[] counters)
+        {
+            foreach (StepCounters c in counters)
+            {
+                if (c.Steps > 0 || c.Waits > 0) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// "steps on the game thread N (held X ms in all, max Y ms, A of 4 ms or more; W gate waits, T ms in all, max Z ms), on other
+        /// threads ...; O overlaps (a step began while another World's step ran: on the game thread a, on other threads b)".
+        /// </summary>
+        private static string DescribeSteps(StepCounters[] counters)
+        {
+            var sb = new System.Text.StringBuilder("steps");
+            string[] names = { "on the game thread", "on other threads", "on a thread not known yet (no watchdog beat)" };
+            bool any = false;
+            long overlaps = 0;
+            for (int i = 0; i < counters.Length; i++)
+            {
+                StepCounters c = counters[i];
+                overlaps += c.Overlaps;
+                if (c.Steps == 0 && c.Waits == 0 && i == StepThreadUnknown) continue;
+                sb.Append(any ? ", " : " ").Append(names[i]).Append(' ').Append(c.Steps.ToString(CultureInfo.InvariantCulture))
+                  .Append(" (held ").Append(TicksMs(c.HoldTicks, "0")).Append(" ms in all, max ").Append(TicksMs(c.HoldMaxTicks, "0.0"))
+                  .Append(" ms, ").Append(c.Hold4.ToString(CultureInfo.InvariantCulture)).Append(" of 4 ms or more; ")
+                  .Append(c.Waits.ToString(CultureInfo.InvariantCulture)).Append(" gate waits, ").Append(TicksMs(c.WaitTicks, "0"))
+                  .Append(" ms in all, max ").Append(TicksMs(c.WaitMaxTicks, "0.0")).Append(" ms)");
+                any = true;
+            }
+            sb.Append("; ").Append(overlaps.ToString(CultureInfo.InvariantCulture)).Append(" overlaps (a step began while another World's step ran: ")
+              .Append("on the game thread ").Append(counters[StepOnGameThread].Overlaps.ToString(CultureInfo.InvariantCulture))
+              .Append(", on other threads ").Append(counters[StepOnOtherThread].Overlaps.ToString(CultureInfo.InvariantCulture));
+            if (counters[StepThreadUnknown].Overlaps > 0)
+                sb.Append(", thread not known ").Append(counters[StepThreadUnknown].Overlaps.ToString(CultureInfo.InvariantCulture));
+            return sb.Append(')').ToString();
+        }
+
+        private static string TicksMs(long ticks, string format)
+        {
+            return Number(ticks * 1000.0 / Stopwatch.Frequency, format);
+        }
+
+        /// <summary>"always", "off", or "auto (gating: 2 multithreaded Havok worlds built)" / "auto (not gating: ...)".</summary>
+        private static string DescribeGateMode()
+        {
+            int mode = physicsGateMode;
+            if (mode != GateAuto) return StepGateMode;
+            int mt = physicsMtWorlds;
+            return "auto (" + (mt >= 2 ? "gating" : "not gating") + ": " + mt.ToString(CultureInfo.InvariantCulture) +
+                   (mt == 1 ? " multithreaded Havok world" : " multithreaded Havok worlds") + " built)";
+        }
+
         /// <summary>
         /// One status-line part: what the physics hooks decided and did. Since build 30 the waits also carry their total and how
         /// many lasted 4 ms or more and 16 ms or more (a frame at 60 FPS), to tell an in-match stutter of the gate from noise.
+        /// Since build 33 (issue #21): the gate's mode, and every step's time and gate waits split by the thread that stepped
+        /// (the game thread steps the TS/GS Worlds; the client's deferred step usually runs on a loading-pool thread), with the
+        /// overlaps, for the whole process and for the current match (measured with the gate off too).
         /// </summary>
         public static string DescribePhysics()
         {
             int worlds = physicsWorlds;
-            if (worlds == 0) return "physics: no World built yet";
-            return "physics: " + worlds.ToString(CultureInfo.InvariantCulture) + " Havok worlds built (" +
-                   serverWorldsSingleThreaded.ToString(CultureInfo.InvariantCulture) + " server Worlds made single-threaded), step gate " +
-                   (physicsStepGate ? "on: " + DescribeGate() : "off");
+            string text = worlds == 0
+                ? "physics: no World built yet, step gate " + DescribeGateMode()
+                : "physics: " + worlds.ToString(CultureInfo.InvariantCulture) + " Havok worlds built (" +
+                  serverWorldsSingleThreaded.ToString(CultureInfo.InvariantCulture) + " server Worlds made single-threaded, " +
+                  physicsMtWorlds.ToString(CultureInfo.InvariantCulture) + " multithreaded), step gate " + DescribeGateMode() +
+                  (physicsGateMode == GateOff ? "" : ": " + DescribeGate());
+            int match = PhysicsMatch();
+            lock (physicsGate)
+            {
+                if (worlds == 0 && !HasSteps(physicsTotal)) return text;
+                text += "; " + DescribeSteps(physicsTotal);
+                if (match > 0 || physicsMatch > 0)
+                {
+                    text += "; match " + (match >= 0 ? match : physicsMatch).ToString(CultureInfo.InvariantCulture) + " so far: " +
+                            (match != physicsMatch || !HasSteps(physicsMatchStats) ? "no step yet" : DescribeSteps(physicsMatchStats));
+                }
+            }
+            return text;
         }
 
         /// <summary>"N entries, M waited (max X ms, total Y ms; A of 4 ms or more, B of 16 ms or more), T timeouts".</summary>
@@ -355,6 +642,31 @@ namespace McvsOffline
                    physicsWaits4.ToString(CultureInfo.InvariantCulture) + " of 4 ms or more, " +
                    physicsWaits16.ToString(CultureInfo.InvariantCulture) + " of 16 ms or more), " +
                    physicsTimeouts.ToString(CultureInfo.InvariantCulture) + " timeouts";
+        }
+
+        /// <summary>The steps in flight now and those of them without the gate (tests).</summary>
+        internal static int PhysicsStepsInFlight { get { lock (physicsGate) return physicsInFlight; } }
+
+        internal static int PhysicsUngatedInFlight { get { lock (physicsGate) return physicsUngatedInFlight; } }
+
+        /// <summary>Clears the build-33 step counters, the multithreaded Havok world count and the match (tests).</summary>
+        internal static void ResetPhysicsSteps()
+        {
+            lock (physicsGate)
+            {
+                foreach (StepCounters c in physicsTotal) c.Clear();
+                foreach (StepCounters c in physicsMatchStats) c.Clear();
+                physicsMtWorlds = 0;
+                physicsMatch = -1;
+                physicsMatchLines = 0;
+            }
+        }
+
+        private static void PhysicsInfo(string text)
+        {
+            Log l = log;
+            if (l != null) l.Info(text);
+            else SelfLog.Write(SelfLog.Info, "[physics] " + text);
         }
 
         // ------------------------------------------------------------------ bots (patch 'botmove', build 27)

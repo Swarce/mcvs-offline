@@ -420,6 +420,41 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 33 (issue #21): embedded.physics.stepGateMode is written as "always" and read at start; "auto" is an A/B run (a
+        /// warning says so) and an unknown value is "always" with a warning.
+        /// </summary>
+        [Theory]
+        [InlineData(null, "always", null)]
+        [InlineData("auto", "auto", "stepGateMode auto")]
+        [InlineData("sometimes", "always", "stepGateMode 'sometimes' is not always, auto or off: using always")]
+        public void TheStepGateModeIsWrittenAndRead(string stored, string inEffect, string warning)
+        {
+            string root = TestEnvironment.NewTempDir("gatemode");
+            Directory.CreateDirectory(Path.Combine(root, "McvsOffline"));
+            string settingsFile = Path.Combine(root, "McvsOffline", "settings.json");
+            if (stored != null) File.WriteAllText(settingsFile, "{\"embedded\": {\"physics\": {\"stepGateMode\": \"" + stored + "\"}}}");
+            EmbeddedHost host = EmbeddedHost.Start(new DirectoryPlatform(root, false),
+                                                   new EmbeddedHostOptions { Port = TestEnvironment.FreePort(), StatusIntervalMs = 0 });
+            try
+            {
+                Assert.True(host.WaitForServer(30000));
+                Assert.Equal(inEffect, GameHooks.StepGateMode);
+                var saved = McvsOffline.Server.Core.Json.MiniJson.ParseObject(File.ReadAllText(settingsFile));
+                Assert.Equal(stored ?? "always", McvsOffline.Server.Core.Json.JsonPath.Get(saved, GameHooks.StepGateModeKey));
+                Assert.Contains("step gate " + inEffect, host.DescribeState());
+                Assert.True(host.FlushLogs(10000));
+                string bootstrap = File.ReadAllText(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"));
+                if (warning == null) Assert.DoesNotContain("settings embedded.physics", bootstrap);
+                else Assert.Contains(warning, bootstrap);
+            }
+            finally
+            {
+                host.Server?.Dispose();
+                GameHooks.ConfigurePhysics(false, true, true, GameHooks.DefaultStepGateTimeoutMs);
+            }
+        }
+
         /// <summary>Build 33: hitch dumps are off unless diagnostics.hitchDumps or the diagnostics mode asks for them.</summary>
         [Fact]
         public void HitchDumpsFollowTheSettingAndTheDiagnosticsMode()

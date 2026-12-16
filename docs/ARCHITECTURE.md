@@ -116,7 +116,12 @@ process-wide hkCpuThreadPool/hkJobQueue that serves one stepping thread at a tim
 World multithreaded (client physics deferred to a loading-pool thread). Server Worlds therefore get single-threaded Havok,
 as on Gameloft's servers (`PhysicsComponent` constructor -> `McvsPhysics.UseMultithreading`), and every World's step runs
 inside a process-wide, time-bounded gate (`UpdateSimulationSteps`); settings `embedded.physics.*` revert each part for A/B
-runs.
+runs. Since build 33 (issue #21) `embedded.physics.stepGateMode` is `always` (the default, the gate as before), `auto` (the
+gate only once two multithreaded Havok worlds were built, a monotonic count from `PhysicsMultithreading`; a step already
+running without the gate is waited for) or `off` (as `stepGate` false); no IL change: `EnterPhysicsStep` now answers true
+for every step that is not a re-entry, so the patched `finally` always calls `ExitPhysicsStep`, which releases the gate
+only when its thread holds it and counts the steps in flight, their hold time and the gate's waits by thread (the game
+thread from the watchdog's heartbeat, or another thread), the overlaps, and per match (`physics: (match N ended ...)`).
 
 Recommended extra patches (all optional, `--patch`; the default set is `nativeonline`, `waits`, `geo`,
 `finder`, `store`, `signatures`, `inbox`, `debloat`, `adminpage`, `adminlink`, `graphics`, `targetsdk`, `game`, since build 30

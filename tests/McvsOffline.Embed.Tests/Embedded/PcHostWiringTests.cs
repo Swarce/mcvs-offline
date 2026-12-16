@@ -80,6 +80,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(false, diagnostics["mode"]);
                 var physics = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["physics"];
                 Assert.Equal(true, physics["keepPhysicsLayer"]);
+                // Build 33: the step gate's mode is written as "always" (the gate of builds 2-32).
+                Assert.Equal("always", physics["stepGateMode"]);
+                Assert.Equal("always", GameHooks.StepGateMode);
                 // Build 27: patch 'botmove' is in the PC default set; its switch is written on.
                 var bots = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["bots"];
                 Assert.Equal(new[] { "moveFromRest" }, bots.Keys.ToArray());

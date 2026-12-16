@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
 same text and tree; their gain on a phone is not measured yet), answers a profile lock left by a start that was killed as
 released (the 7.4 s ownership loop at boot; to be confirmed on a device), names the World and callers of every profile
 save in the log, and takes managed thread dumps at the first hitches of a start; see "Build 32". Build 31 removes the main cost of the stutter every 5 s during agent selection (each bot the match adds made the game parse `MCVS_Meta.xlsx` three times; a file read before is now restored from memory; to be confirmed on a device, see "Build 31" for the per-bot work that is left) and says in the log when the watchdog is off by the settings; see "Build 31". Build 30 removes two hitches of ours (the game no longer reloads `MCVS_Meta.xlsx` at every match, and a profile save normalizes its JSON once instead of four times), adds a hitch probe for the rest, and ships the in-match bot names off; see "Build 30". Build 29 is **the 1.0 release** (players already use it; the owner approved every open device check of builds 22-29, the Cosmetic crate included): build 29 replaces the generic gamer tags with about 2,000 hand-written names; see "Build 29". Build 28 gives the leaderboard rivals gamer-tag names and their own emblems, and the in-match bots thousands of names; see "Build 28". The owner confirmed build 27's bot fix on Steam. Build 27 fixes the Steam bots (a resting bot could not start on frames shorter than 1/60 s) and adds a Steam frame rate setting up to unlimited; see "Build 27". Build 26 starts normally when another program holds the server's port (it moves to a free one and everything follows); see "Build 26". Build 25 brings the project's own launcher icon (the owner's art), a dark red launch screen and a new background for the game's data installer (kept outside the repository); see "Build 25". Build 24 keeps ABOUT centred on the return from a tab (the owner's build-23 log: the tile just tapped was still in its pressed animation and our width check refused it); see "Build 24". Build 23 fixes what the owner saw on the phone in build 22 (the PERFORMANCE title drawn over its icon, ABOUT right of centre, a small stutter on the gear tap) and adds timings to the `settings menu:` log lines; Steam is unchanged apart from log text; not yet tested on a phone or on Windows; see "Build 23". The Steam bots' report (they idle at spawn and sometimes stop moving) is open: its investigation was stopped before any result, see "Build 23". Build 22: on the owner's phone build 21 still flashed
@@ -69,11 +69,12 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 33 (December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1), no GS autosave during a match (part 2)
+## Build 33 (December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1), no GS autosave during a match (part 2), the physics steps timed by thread and the step gate's modes (part 3)
 
 On `wip/b33` (`McvsVersion.Build` is `33`). This section covers the first part of build 33 (the diagnostics and settings
-changes) and, below under "Part 2", the GS World's mid-match autosave; the physics step gate's modes are a separate part.
-The test counts in the next sentence are part 1's; part 2's are in its own section. Tests: Tests 1664 (1648 passed), Embed 1423 (1420 passed), PcKit 63 (all passed), PcSpike 62 (61 passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built. The 20 failures are all environmental and fail the same way on the base commit (`ceaa68c`): 13 need the Android data pack (`MCVS_DATAPACK`, not present here: the collector conformance tests, the bot-name and rival-emblem checks), 2 real-client end-to-end tests stop on a Newtonsoft "JSON integer too large" error, and 5 read Steam files this environment's copy lacks (no `Assets` folder, an incomplete `Data` folder: `RealPcDataPackDecodes`, the two depot-listing tests, `RealPcGameLoadTests`, the PcSpike data view). No APK or PC kit was built for this part.
+changes), below under "Part 2" the GS World's mid-match autosave, under "Part 3" the physics step gate's counters and
+modes, and under "Build 33 as a whole" the final test counts, defaults, checklist and open items.
+The test counts in the next sentence are part 1's; parts 2 and 3 have their own. Tests: Tests 1664 (1648 passed), Embed 1423 (1420 passed), PcKit 63 (all passed), PcSpike 62 (61 passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built. The 20 failures are all environmental and fail the same way on the base commit (`ceaa68c`): 13 need the Android data pack (`MCVS_DATAPACK`, not present here: the collector conformance tests, the bot-name and rival-emblem checks), 2 real-client end-to-end tests stop on a Newtonsoft "JSON integer too large" error, and 5 read Steam files this environment's copy lacks (no `Assets` folder, an incomplete `Data` folder: `RealPcDataPackDecodes`, the two depot-listing tests, `RealPcGameLoadTests`, the PcSpike data view). No APK or PC kit was built for this part.
 Not yet tested on a phone or on Steam. Nothing here is claimed to fix a dip or a hitch: what changes on a device is to be
 confirmed by a device log.
 
@@ -156,8 +157,8 @@ Android data pack is not present, so the tests that need them failed for that re
   `GameApplication.UpdateWorlds`); measuring it would need an IL probe there (a clock read before and after each
   `item.Update(dt)`, fingerprinted with the game's code as fallback).
 - An allocation-light native view (the hitch dumps are off by default now instead).
-- The step gate's counters per waiter and per World kind and the step gate's modes: the third part of build 33 (the GS
-  World's mid-match autosave is part 2, below).
+- The step gate's counters per waiter and the step gate's modes: done in part 3 (below), by thread rather than by World
+  kind (why: part 3). The GS World's mid-match autosave is part 2, below.
 
 **Checklist (phone):** a start with the default settings: one `[watchdog] hitch probe on (...); no hitch dumps
 (settings diagnostics.hitchDumps 0); stall dumps on` line; no `threaddump-hitch-*.txt` file; every `hitch over` line ends
@@ -251,6 +252,119 @@ per 5 minutes of it, no `profile: save in the GS World` line in the middle of th
 line's `periodic autosaves due: GS n (GS left out n, ...)`; after the match the profile has the match's result, XP and
 contract progress; with the switch on (restart): the GS saves are back in the middle of a long match. Close the game in
 the middle of a match once with the switch off: the next start has the profile of before that match (expected).
+
+### Part 3: the physics steps timed by thread, and the step gate's modes
+
+**Why.** Issue #21's `[status]` line counted 9,856 waits at the physics step gate in 20 minutes (the longest 8 ms), but
+not who waited (the game thread, which then has less of its frame left, or the client's deferred step on a pool thread),
+how long each step held the gate, or what a match looked like on its own. What the decompiled Android 1.17.32
+`Gameloft.Engine.dll` shows (read in a scratch folder, nothing of it in the repository):
+
+- `World.UpdatePhysicsSimulation` calls `PhysicsComponent.UpdateSimulation(count, dt)`, which first waits for the previous
+  frame's deferred step (`WaitDeferred`), then runs `UpdateSimulationSteps` (the patched method, inside the gate) on a
+  loading-pool thread for a client World (`Deferred = !World.Headless && DefaultDeferred`, `World.RunTask`) and on the game
+  thread for the TS and GS Worlds. `WaitDeferred` is `WaitAndWork(ExecuteNativeTasks | ExecuteTask)`: when the client's
+  task has not started by the next frame, the game thread runs it itself. So the stepping thread tells the game thread
+  from the pool, not the World: the game thread steps the TS and GS Worlds, and sometimes the client's.
+- The hooks get no World: `McvsPhysics.EnterStep()` and `ExitStep()` take no argument. Times per World kind (client, TS,
+  GS) would need an IL change (the `PhysicsComponent` passed to the hook); this part changes no IL, as planned, and counts
+  by thread. The plan's "per World kind" item is therefore done per thread only (open, below).
+- `LevelArguments.ReloadSceneComponents` is never set to true in the shipped assemblies, so a World builds its
+  `PhysicsComponent` once: with the default settings the client World's Havok world is the only multithreaded one in the
+  process (the TS and GS Worlds are single-threaded since device test 2; on PC every World is).
+
+**The change (no IL change).**
+
+- `GameHooks.EnterPhysicsStep` answers true for every step that is not a re-entry, so the patched `finally` always calls
+  `ExitPhysicsStep`. The exit releases the gate only when its thread holds it (as before) and counts the step. A step that
+  timed out at the gate still steps without it, as before; it now exits too, which does not release the holder's gate.
+- New `embedded.physics.stepGateMode`: `always` (the default: every step through the gate, the same waits and timeouts as
+  builds 2-32, and a step that timed out is not waited for), `auto` (the gate only once two multithreaded Havok worlds were
+  built; then a step still running without the gate is waited for, within the timeout, before the next one takes the
+  gate) or `off`. `embedded.physics.stepGate` false still means off, whatever the mode; an unknown value is `always`, with
+  a warning. The count of multithreaded Havok worlds comes from `PhysicsMultithreading` and never goes down (the hook does
+  not see a World go away); when `auto` starts gating, one `[boot] physics: step gate auto: a second multithreaded Havok
+  world was built ...` line says so. With the default settings `auto` never gates (one multithreaded Havok world), and on
+  PC it never does. The embedded host writes `always` into settings.json on both platforms and logs any value other than
+  the defaults in its A/B warning; the settings page shows it read-only ("Physics step gate mode", Advanced).
+- Counters, with any mode (one `Stopwatch` read at the enter and at the exit, under the gate's short lock): per stepping
+  thread (the game thread, known from the watchdog's heartbeat, `GameHooks.GameThreadId`; other threads; or, before the
+  first heartbeat, "a thread not known yet", shown only when it has steps): the steps, the time they held (total, longest,
+  how many 4 ms or more), the gate's waits by the waiting thread (count, total, longest), and the overlaps (a step began
+  while another World's step was running: with `always` only after a timeout; with `auto` before it gates, and with `off`,
+  it is what the gate would have kept apart).
+- `[status]` line: `physics: 2 Havok worlds built (1 server Worlds made single-threaded, 1 multithreaded), step gate
+  always: N entries, M waited (...), T timeouts; steps on the game thread N (held X ms in all, max Y ms, A of 4 ms or more;
+  W gate waits, T ms in all, max Z ms), on other threads ...; O overlaps (a step began while another World's step ran: on
+  the game thread a, on other threads b); match K so far: ...` (the build-30 part is unchanged; with `auto`: `step gate auto
+  (not gating: 1 multithreaded Havok world built)`).
+- Per match (the GS lobbyconfigs requests, as the `frames:` lines of part 1): the counters restart, with one `[game]
+  physics: (match N ended, from its GS lobbyconfigs to the next match's) steps ...; step gate always` line (or `(before the
+  first match)`) written by the first step after the next match began; at most 200 per process.
+
+**Evidence.** `RealPhysicsPatchTests.TheRealStepsAreCountedInEveryGateModeAndNeverLeftInFlight`: the real
+`UpdateSimulationSteps` of the APK's `Gameloft.Engine.dll`, patched, runs against the real `GameHooks` (through a stand-in
+server that forwards to them) in `always`, `off` and `auto`: each step, also one that throws, enters and exits, none is
+left in flight, `always` counts gate entries and leaves the gate free, `off` and `auto` with the client's multithreaded
+Havok world (built through the patched `UseMultithreading`) take no gate. The existing real tests (fingerprints, exact IL,
+Exit exactly when Enter answered true, ILVerify) are unchanged and pass: the 'physics' patch output is the same, so the PC
+fingerprints and output pins are untouched. `PhysicsHooksTests` (threads on net8): the mode parsing and `stepGate` false;
+`auto` lets two steps run together with one multithreaded world (an overlap, no gate entry); `auto` with a second one
+waits for the step already running, then serializes; `always` does not wait for a step that timed out (unchanged); `off`
+still counts and times the steps by thread; the waits are split by the waiting thread; one line and fresh counters per
+match. The existing gate tests pass (the timeout test now expects true and an exit). `EmbeddedHostTests` (the host writes
+`always`, reads `auto`, warns on an unknown value), `PcHostWiringTests` (PC writes `always`), `SettingsSchemaTests` (the
+read-only key between the gate and its timeout).
+
+**Tests (part 3).** Tests 1667 (1651 passed), Embed 1445 (1442 passed), PcKit 63 (all passed), PcSpike 62 (61 passed);
+the solution, the embedded DLL against the APK's assemblies and the PC server DLL built; ILVerify ran. The 20 failures are
+the same environmental ones as in parts 1 and 2. The new physics tests also passed 5 runs in a row. No APK or PC kit was
+built.
+
+**Defaults after part 3:** `embedded.physics.stepGate` true, `embedded.physics.stepGateMode` always (the gate behaves as
+in build 32), `embedded.physics.stepGateTimeoutMs` 2000.
+
+**Not checked:** on a phone or on Windows (the game was not run). Whether `auto` or `off` changes the dips is not known:
+with the default settings `auto` means no gate at all on the phone, the client's multithreaded step running next to the
+single-threaded TS/GS steps. Device test 2's hypothesis says that is safe (only multithreaded worlds share the job queue),
+but the gate was part of that fix and the hypothesis is not confirmed on a device, so `auto` and `off` are A/B runs that
+could bring the device-test-2 freeze back.
+
+**Checklist (phone, part 3):** with the default settings, play 2-3 matches: the `[status]` lines' `physics:` part (`steps
+on the game thread`, `on other threads`, the gate waits of each, the longest hold, the overlaps, which stay 0 or at the
+timeouts with `always`) and one `[game] physics: (match N ended ...)` line per match; compare the game thread's waits per
+match with issue #21's 9,856 in 20 minutes. Only if the owner agrees (it can bring back the device-test-2 freeze): set
+`embedded.physics.stepGateMode` to `auto` in settings.json, restart, check `step gate auto (not gating: 1 multithreaded
+Havok world built)`, play 2-3 matches (the overlaps count up, the game thread's gate waits stay 0); on any freeze, wait
+60 s, send the logs and go back to `always`.
+
+### Build 33 as a whole
+
+**Tests (final, after part 3):** Tests 1667 (1651 passed), Embed 1445 (1442 passed), PcKit 63 (all passed), PcSpike 62
+(61 passed). The 20 failures are environmental and fail the same way on the base commit `ceaa68c`: 13 need the Android
+data pack, 2 real-client end-to-end tests stop on a Newtonsoft "JSON integer too large" error, 5 read Steam files this
+copy lacks.
+
+**Defaults:** `diagnostics.watchdog` true, `diagnostics.threadDump` true (STALL dumps only), `diagnostics.hitchDumps` 0,
+`diagnostics.mode` false, `logging.fileLevel` info (a stored `debug` becomes `info` once), `embedded.profile.gsMatchAutoSave`
+false with `gsautosave` in the default patch sets, `embedded.physics.stepGate` true, `embedded.physics.stepGateMode`
+always, `embedded.physics.stepGateTimeoutMs` 2000.
+
+**Device checklist:** the checklists of part 1, part 2 and part 3 above, in one session with the default settings and 2-3
+matches on the 120 Hz screen (one longer than 5 minutes), then the diagnostics mode; the `auto` run only if the owner
+agrees. Nothing in build 33 is claimed to fix a dip or a hitch: the logs of that session decide.
+
+**Open (not in build 33):**
+
+- Per-World update time on the game thread: needs an IL probe around `item.Update(dt)` in `GameApplication.UpdateWorlds`.
+- The step times per World kind (client, TS, GS) instead of per thread: needs the `PhysicsComponent` passed to the step
+  hook (an IL change of the 'physics' patch).
+- An allocation-light native view (hitch dumps are off by default instead).
+- Out of scope by plan: an `IsModified` digest, a capped update rate for the server Worlds, a faster normalizer, moving
+  `IsModified` off the game thread, the watchdog off by default.
+- Whether the data pack changes `AutoSaveIntervalMinutes`; the `GamePatchProbe` and `PcInstaller` witness lists (they also
+  leave out `crmtables`, `jsonnorm` and `templates`).
+- No APK or PC kit was built for build 33; nothing is confirmed on a phone or on Windows.
 
 ## Build 32 (November 2026): the template reader without its quadratic name scan (the 27.7 s agent-select freeze), the same for the saves' writer and the loads' merge, a profile lock left by an earlier start answered as released, managed dumps at the first hitches
 

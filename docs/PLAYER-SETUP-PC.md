@@ -164,6 +164,12 @@ during a match; with a large profile each save can stall the game for a moment. 
 whole profile; only a game closed in the middle of a match loses that match's progress. Turn it on (and restart) for the
 game's own saves. Not tried on Windows yet.
 
+**Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
+thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and
+the current match, and each match ends with one `[game] physics: (match N ended ...)` line. The
+new `embedded.physics.stepGateMode` (`always` by default, unchanged) is for testing only; on PC every World's Havok is
+single-threaded, so `auto` never turns the gate on there.
+
 **Firewall.** Windows may ask about network access for the game: the game's own physics debug listeners
 (`0.0.0.0:25001` and up) and the match's UDP socket. Allow or decline, both work for single-player.
 

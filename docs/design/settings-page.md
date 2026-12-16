@@ -369,7 +369,8 @@ Shown with their effective value: `port`, `bind`, `publicUrl`, `lanMode`, `super
 `•••• (default)` or `•••• (custom)`), `dataCenter`, `logging.consoleLevel`, `logging.bodyLimit`,
 `logging.fileMaxBytes`, `logging.fileCount`, `embedded.manageArgs`, `embedded.lanAdvertiseHost`, `embedded.portFallback`,
 `embedded.nativeOnlineSdk`, `embedded.physics.serverMultithreaded`, `embedded.physics.clientMultithreaded`,
-`embedded.physics.stepGate`, `embedded.physics.stepGateTimeoutMs`, `install.manageInstaller`,
+`embedded.physics.stepGate`, `embedded.physics.stepGateMode` ("Physics step gate mode": `always`, `auto` or `off`, build
+33), `embedded.physics.stepGateTimeoutMs`, `install.manageInstaller`,
 `install.suppressUpdateCheck`, `install.rebuildIndex`, `install.verifyRestoredData`, `install.monitorInstaller`,
 `crm.usePreconfiguration`, `crm.offlineStore`, `crm.iap`, `crm.omitOwnedSignatures`, `crm.overlay` (shown as "not set"
 or "set, N characters"), `crm.pointcutActions` (count), `assets.coupons` (count), `matchmaker.tsRoomCapacity`,

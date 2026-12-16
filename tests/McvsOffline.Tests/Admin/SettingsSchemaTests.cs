@@ -259,6 +259,21 @@ namespace McvsOffline.Tests.Admin
             Assert.Contains(SettingsSchema.AdvancedKeys, kv => kv.Key == "security.hostCheck");
         }
 
+        /// <summary>
+        /// Build 33 (issue #21): embedded.physics.stepGateMode (always / auto / off) is shown read-only among the physics keys,
+        /// between the step gate and its timeout, like the other A/B keys; the page cannot write it.
+        /// </summary>
+        [Fact]
+        public void TheStepGateModeIsShownReadOnlyNextToTheStepGate()
+        {
+            List<KeyValuePair<string, string>> advanced = SettingsSchema.AdvancedKeys;
+            int gate = advanced.FindIndex(kv => kv.Key == "embedded.physics.stepGate");
+            Assert.True(gate >= 0);
+            Assert.Equal(new KeyValuePair<string, string>("embedded.physics.stepGateMode", "Physics step gate mode"), advanced[gate + 1]);
+            Assert.Equal("embedded.physics.stepGateTimeoutMs", advanced[gate + 2].Key);
+            Assert.Null(SettingsSchema.Find("embedded.physics.stepGateMode"));
+        }
+
         private static (bool ok, object value) Check(string key, object value)
         {
             bool ok = SettingsSchema.Validate(Def(key), value, out object normalized, out string problem);

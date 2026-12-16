@@ -282,7 +282,8 @@ find a JSON object's properties with a dictionary: each bot's copy of the unlock
 each on the owner's phone, 27.7 s for 7 bots) and every profile load and reload (to be confirmed on a device). Build 33
 (issue #21, FPS dips in combat on a 120 Hz phone) makes the heavy diagnostics opt-in (no thread dumps at hitches,
 server.log at `info` instead of `debug`), adds a **Diagnostics mode (for bug reports)** switch that turns them on for 3
-starts, logs a frame-time summary per match and more about the mid-match JSON normalizes, and leaves out the match
+starts, logs a frame-time summary per match, more about the mid-match JSON normalizes and the physics steps' timing
+by thread, and leaves out the match
 server's periodic save of the profile during a match (the match end still saves it; setting "Save the profile during a
 match", off by default). Whether the dips change is not confirmed on a device yet.
 

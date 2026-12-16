@@ -185,6 +185,85 @@ namespace McvsOffline.Embed.Tests.Patcher
             }
         }
 
+        /// <summary>A stand-in McvsOffline.Server whose physics hooks forward to the REAL GameHooks of this test run.</summary>
+        private const string ForwardingServerSource = @"
+namespace McvsOffline
+{
+    public static class Bootstrap { public static void Init() { } }
+    public static class GameHooks
+    {
+        public static System.Func<bool, bool, bool> Multithreading;
+        public static System.Func<bool> Enter;
+        public static System.Action Exit;
+        public static bool PhysicsMultithreading(bool headless, bool requested) { return Multithreading(headless, requested); }
+        public static bool EnterPhysicsStep() { return Enter(); }
+        public static void ExitPhysicsStep() { Exit(); }
+    }
+}";
+
+        /// <summary>
+        /// Build 33 (issue #21): the real UpdateSimulationSteps, patched, against the real GameHooks in each step gate mode. The
+        /// IL exits whenever the hook answered true, so every step is counted and timed, and nothing stays in flight, also when a
+        /// step throws; 'always' takes and releases the gate as before; 'off' and 'auto' with one multithreaded Havok world never
+        /// take it.
+        /// </summary>
+        [Fact]
+        public void TheRealStepsAreCountedInEveryGateModeAndNeverLeftInFlight()
+        {
+            string refs = Refs();
+            if (refs == null) return;
+            byte[] server = FixtureCompiler.Compile("McvsOffline.Server", ForwardingServerSource);
+            Dictionary<string, byte[]> patched = RealGamePatchTests.PatchReal(refs, server, null, new PhysicsPatch());
+            int main = Thread.CurrentThread.ManagedThreadId;
+            try
+            {
+                McvsOffline.GameHooks.ResetPhysicsSteps();
+                McvsOffline.GameHooks.GameThreadId = () => main;
+                using (var game = new GameContext(refs, patched, server))
+                {
+                    Type hooks = game.Get("McvsOffline.Server").GetType("McvsOffline.GameHooks", true);
+                    hooks.GetField("Multithreading").SetValue(null, new Func<bool, bool, bool>(McvsOffline.GameHooks.PhysicsMultithreading));
+                    hooks.GetField("Enter").SetValue(null, new Func<bool>(McvsOffline.GameHooks.EnterPhysicsStep));
+                    hooks.GetField("Exit").SetValue(null, new Action(McvsOffline.GameHooks.ExitPhysicsStep));
+                    var probe = new PhysicsProbe(game.Get("Gameloft.Engine"));
+                    MethodInfo steps = probe.PhysicsType.GetMethod("UpdateSimulationSteps", BindingFlags.Instance | BindingFlags.NonPublic);
+                    MethodInfo use = game.Get("Gameloft.Engine").GetType("Gameloft.Engine.McvsPhysics", true)
+                                         .GetMethod("UseMultithreading", BindingFlags.Static | BindingFlags.NonPublic);
+                    object physics = probe.Component(headless: false);
+                    probe.SetOption(true);
+
+                    int count = 0;
+                    foreach (string mode in new[] { "always", "off", "auto" })
+                    {
+                        McvsOffline.GameHooks.ConfigurePhysics(false, true, true, mode, 5000);
+                        if (mode == "auto") Assert.True((bool)use.Invoke(null, new[] { physics }));   // the client's Havok world: 1 multithreaded
+                        int entries = McvsOffline.GameHooks.PhysicsSteps;
+                        steps.Invoke(physics, new object[] { 0, 0.016f });
+                        var thrown = Assert.Throws<TargetInvocationException>(() => steps.Invoke(physics, new object[] { 2, 0.016f }));
+                        Assert.IsType<ObjectDisposedException>(thrown.InnerException);
+                        count += 2;
+                        Assert.Equal(0, McvsOffline.GameHooks.PhysicsStepsInFlight);
+                        Assert.Equal(0, McvsOffline.GameHooks.PhysicsUngatedInFlight);
+                        Assert.Equal(mode == "always" ? entries + 2 : entries, McvsOffline.GameHooks.PhysicsSteps);
+                        Assert.Contains("steps on the game thread " + count + " (", McvsOffline.GameHooks.DescribePhysics());
+                        // The gate is free again: another thread's step does not wait.
+                        var other = new Thread(() => { if (McvsOffline.GameHooks.EnterPhysicsStep()) McvsOffline.GameHooks.ExitPhysicsStep(); });
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        other.Start();
+                        Assert.True(other.Join(5000));
+                        Assert.InRange(watch.ElapsedMilliseconds, 0, 2000);
+                    }
+                    Assert.Contains("step gate auto (not gating: 1 multithreaded Havok world built)", McvsOffline.GameHooks.DescribePhysics());
+                }
+            }
+            finally
+            {
+                McvsOffline.GameHooks.ConfigurePhysics(false, true, true, McvsOffline.GameHooks.DefaultStepGateTimeoutMs);
+                McvsOffline.GameHooks.GameThreadId = null;
+                McvsOffline.GameHooks.ResetPhysicsSteps();
+            }
+        }
+
         [Fact]
         public void PumpingWaitsDrainAReEnabledContextButNotALateOne()
         {

@@ -429,6 +429,9 @@ namespace McvsOffline.Embedded
             BootTrace boot = Boot;
             GameDataHooks.MatchNumber = () => boot.GsLobbyConfigs;
             GameDataHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
+            // ... and the physics step counters by thread and per match.
+            GameHooks.MatchNumber = () => boot.GsLobbyConfigs;
+            GameHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
             ConfigurePhysics();
             ConfigureBots();
             ConfigureProfileSaves();
@@ -705,13 +708,23 @@ namespace McvsOffline.Embedded
             bool server = Settings.GetBool("embedded.physics.serverMultithreaded", false);
             bool client = Settings.GetBool("embedded.physics.clientMultithreaded", true);
             bool gate = Settings.GetBool("embedded.physics.stepGate", true);
+            // Build 33 (issue #21): "always" (the default, every World's step through the gate), "auto" (only once two
+            // multithreaded Havok worlds were built) or "off"; stepGate false still means off.
+            string rawMode = Settings.GetString(GameHooks.StepGateModeKey, GameHooks.StepGateAlways);
+            string mode = GameHooks.ParseStepGateMode(rawMode);
+            if (mode == null)
+            {
+                Log.Warn("settings " + GameHooks.StepGateModeKey + " '" + rawMode + "' is not always, auto or off: using always");
+                mode = GameHooks.StepGateAlways;
+            }
             long timeout = Settings.GetLong("embedded.physics.stepGateTimeoutMs", GameHooks.DefaultStepGateTimeoutMs);
             if (timeout < 1 || timeout > 60000) timeout = GameHooks.DefaultStepGateTimeoutMs;
-            GameHooks.ConfigurePhysics(server, client, gate, (int)timeout);
-            if (server || !client || !gate || timeout != GameHooks.DefaultStepGateTimeoutMs)
+            GameHooks.ConfigurePhysics(server, client, gate, mode, (int)timeout);
+            if (server || !client || !gate || mode != GameHooks.StepGateAlways || timeout != GameHooks.DefaultStepGateTimeoutMs)
             {
                 Log.Warn("settings embedded.physics differs from the defaults: serverMultithreaded " + server + ", clientMultithreaded " + client +
-                         ", stepGate " + gate + ", stepGateTimeoutMs " + timeout + " (A/B run; the defaults are the device-test-2 fix)");
+                         ", stepGate " + gate + ", stepGateMode " + mode + ", stepGateTimeoutMs " + timeout +
+                         " (A/B run; the defaults are the device-test-2 fix; the gate in effect: " + GameHooks.StepGateMode + ")");
             }
         }
 
@@ -1137,6 +1150,8 @@ namespace McvsOffline.Embedded
             changed |= AddDefault("embedded.physics.serverMultithreaded", false);
             changed |= AddDefault("embedded.physics.clientMultithreaded", true);
             changed |= AddDefault("embedded.physics.stepGate", true);
+            // Build 33 (issue #21): always / auto / off; always is the device-test-2 gate, unchanged.
+            changed |= AddDefault(GameHooks.StepGateModeKey, GameHooks.StepGateAlways);
             changed |= AddDefault("embedded.physics.stepGateTimeoutMs", GameHooks.DefaultStepGateTimeoutMs);
             // Build 27 (patch 'botmove'): both platforms; inert without the patch (not in the default APK).
             changed |= AddDefault("embedded.bots.moveFromRest", true);
