@@ -450,5 +450,36 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains("; match 2 so far: steps on the game thread 1 (", status);
             Assert.Equal(2, Lines().Count(l => l.StartsWith("physics: (", StringComparison.Ordinal)));
         }
+
+        /// <summary>
+        /// Build 33 review: the match number is read before the lock, so a step on another thread can bring the number of the
+        /// match that already ended (lower) or none (MatchNumber threw). Neither ends the current match nor clears its counters.
+        /// </summary>
+        [Fact]
+        public void AStaleOrFailedMatchNumberDoesNotSwitchMatches()
+        {
+            GameHooks.ConfigurePhysics(false, true, false, GameHooks.DefaultStepGateTimeoutMs);
+            int main = Thread.CurrentThread.ManagedThreadId;
+            int match = 4;
+            GameHooks.GameThreadId = () => main;
+            GameHooks.MatchNumber = () => match >= 0 ? match : throw new InvalidOperationException("no match");
+            Step();
+            match = 5;
+            Step();
+            Assert.Single(Lines(), l => l.StartsWith("physics: (match 4 ended", StringComparison.Ordinal));
+            match = 4;   // a stale read
+            Step();
+            match = -1;  // MatchNumber throws
+            Step();
+            match = 5;
+            Step();
+            Assert.Equal(1, Lines().Count(l => l.StartsWith("physics: (", StringComparison.Ordinal)));
+            Assert.Contains("; match 5 so far: steps on the game thread 4 (", GameHooks.DescribePhysics());
+            match = 6;
+            Step();
+            Assert.Contains(Lines(), l => l.StartsWith("physics: (match 5 ended, from its GS lobbyconfigs to the next match's) steps on the game thread 4 (",
+                                                       StringComparison.Ordinal));
+            Assert.Equal(0, GameHooks.PhysicsStepsInFlight);
+        }
     }
 }

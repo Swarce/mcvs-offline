@@ -101,6 +101,19 @@ namespace McvsOffline
             {
                 Steps = HoldTicks = HoldMaxTicks = Hold4 = Waits = WaitTicks = WaitMaxTicks = Overlaps = 0;
             }
+
+            public StepCounters Copy()
+            {
+                return (StepCounters)MemberwiseClone();
+            }
+        }
+
+        /// <summary>Copies of the counters (taken under <see cref="physicsGate"/>, formatted after it is released).</summary>
+        private static StepCounters[] CopySteps(StepCounters[] counters)
+        {
+            var copy = new StepCounters[counters.Length];
+            for (int i = 0; i < counters.Length; i++) copy[i] = counters[i].Copy();
+            return copy;
         }
 
         /// <summary>
@@ -412,23 +425,30 @@ namespace McvsOffline
                     long now = Stopwatch.GetTimestamp();
                     stepStarted = now == 0 ? 1 : now;
                 }
-                if (waited >= 0)
+                // From here on the step is in flight: true whatever the counting and logging below do, so that its exit runs.
+                try
                 {
-                    Interlocked.Increment(ref physicsContended);
-                    if (waited > physicsMaxWaitMs) physicsMaxWaitMs = waited;
-                    if (waited > 0) Interlocked.Add(ref physicsWaitTotalMs, waited);
-                    if (waited >= 4) Interlocked.Increment(ref physicsWaits4);
-                    if (waited >= 16) Interlocked.Increment(ref physicsWaits16);
-                }
-                if (timedOut)
-                {
-                    int n = Interlocked.Increment(ref physicsTimeouts);
-                    if (n <= 5)
+                    if (waited >= 0)
                     {
-                        Warn("physics step gate: another World's physics step held it for " + waited.ToString(CultureInfo.InvariantCulture) +
-                             " ms; stepping without the gate (timeout " + n.ToString(CultureInfo.InvariantCulture) + ", thread " +
-                             me.ToString(CultureInfo.InvariantCulture) + ", step gate " + StepGateMode + ")");
+                        Interlocked.Increment(ref physicsContended);
+                        if (waited > physicsMaxWaitMs) physicsMaxWaitMs = waited;
+                        if (waited > 0) Interlocked.Add(ref physicsWaitTotalMs, waited);
+                        if (waited >= 4) Interlocked.Increment(ref physicsWaits4);
+                        if (waited >= 16) Interlocked.Increment(ref physicsWaits16);
                     }
+                    if (timedOut)
+                    {
+                        int n = Interlocked.Increment(ref physicsTimeouts);
+                        if (n <= 5)
+                        {
+                            Warn("physics step gate: another World's physics step held it for " + waited.ToString(CultureInfo.InvariantCulture) +
+                                 " ms; stepping without the gate (timeout " + n.ToString(CultureInfo.InvariantCulture) + ", thread " +
+                                 me.ToString(CultureInfo.InvariantCulture) + ", step gate " + StepGateMode + ")");
+                        }
+                    }
+                }
+                catch (Exception)
+                {
                 }
                 return true;
             }
@@ -452,28 +472,36 @@ namespace McvsOffline
                 stepStarted = 0;
                 int me = Thread.CurrentThread.ManagedThreadId;
                 int match = PhysicsMatch();
-                string ended = null;
+                int endedMatch = -1;
+                StepCounters[] ended = null;
                 lock (physicsGate)
                 {
-                    // A new match first: this step counts in it.
-                    if (match >= 0) ended = NextPhysicsMatchLocked(match);
-                    if (started != 0)
+                    try
                     {
-                        if (physicsInFlight > 0) physicsInFlight--;
-                        CountStep(physicsTotal[kind], now - started);
-                        CountStep(physicsMatchStats[kind], now - started);
+                        // A new match first: this step counts in it. Only copies here; the line is built after the lock.
+                        if (match >= 0) ended = NextPhysicsMatchLocked(match, out endedMatch);
+                        if (started != 0)
+                        {
+                            CountStep(physicsTotal[kind], now - started);
+                            CountStep(physicsMatchStats[kind], now - started);
+                        }
                     }
-                    if (physicsGateOwner == me)
+                    finally
                     {
-                        physicsGateOwner = 0;
-                        Monitor.PulseAll(physicsGate);
-                    }
-                    else if (started != 0 && physicsUngatedInFlight > 0 && --physicsUngatedInFlight == 0)
-                    {
-                        Monitor.PulseAll(physicsGate);   // 'auto': a gated step may be waiting for the ungated ones to end
+                        // Build 33 review: the gate and the in-flight counts are released whatever the counting above did.
+                        if (started != 0 && physicsInFlight > 0) physicsInFlight--;
+                        if (physicsGateOwner == me)
+                        {
+                            physicsGateOwner = 0;
+                            Monitor.PulseAll(physicsGate);
+                        }
+                        else if (started != 0 && physicsUngatedInFlight > 0 && --physicsUngatedInFlight == 0)
+                        {
+                            Monitor.PulseAll(physicsGate);   // 'auto': a gated step may be waiting for the ungated ones to end
+                        }
                     }
                 }
-                if (ended != null) PhysicsInfo(ended);
+                if (ended != null) PhysicsInfo(EndedMatchLine(endedMatch, ended));
             }
             catch (Exception)
             {
@@ -530,22 +558,30 @@ namespace McvsOffline
         }
 
         /// <summary>
-        /// Under <see cref="physicsGate"/>: when <paramref name="match"/> differs from the counted one, the ended match's line (null
-        /// when it had no step or the line limit was reached) and fresh counters.
+        /// Under <see cref="physicsGate"/>: when <paramref name="match"/> is above the counted one, copies of the ended match's
+        /// counters for its line (null when it had no step or the line limit was reached; <paramref name="endedMatch"/> its number)
+        /// and fresh counters. A lower number is ignored (build 33 review: read before the lock, a thread can bring a number that
+        /// another thread's step has already moved past; match numbers only go up).
         /// </summary>
-        private static string NextPhysicsMatchLocked(int match)
+        private static StepCounters[] NextPhysicsMatchLocked(int match, out int endedMatch)
         {
-            if (physicsMatch == match) return null;
-            string line = null;
+            endedMatch = physicsMatch;
+            if (match <= physicsMatch) return null;
+            StepCounters[] ended = null;
             if (physicsMatch >= 0 && HasSteps(physicsMatchStats) && physicsMatchLines < PhysicsMatchLineLimit)
             {
                 physicsMatchLines++;
-                line = "physics: (" + (physicsMatch == 0 ? "before the first match" : "match " + physicsMatch.ToString(CultureInfo.InvariantCulture) +
-                       " ended, from its GS lobbyconfigs to the next match's") + ") " + DescribeSteps(physicsMatchStats) + "; step gate " + StepGateMode;
+                ended = CopySteps(physicsMatchStats);
             }
             foreach (StepCounters c in physicsMatchStats) c.Clear();
             physicsMatch = match;
-            return line;
+            return ended;
+        }
+
+        private static string EndedMatchLine(int match, StepCounters[] counters)
+        {
+            return "physics: (" + (match == 0 ? "before the first match" : "match " + match.ToString(CultureInfo.InvariantCulture) +
+                   " ended, from its GS lobbyconfigs to the next match's") + ") " + DescribeSteps(counters) + "; step gate " + StepGateMode;
         }
 
         private static bool HasSteps(StepCounters[] counters)
@@ -619,15 +655,22 @@ namespace McvsOffline
                   physicsMtWorlds.ToString(CultureInfo.InvariantCulture) + " multithreaded), step gate " + DescribeGateMode() +
                   (physicsGateMode == GateOff ? "" : ": " + DescribeGate());
             int match = PhysicsMatch();
+            StepCounters[] total;
+            StepCounters[] current = null;
+            int counted;
             lock (physicsGate)
             {
+                // Copies only: the text is built after the lock (a step entering or leaving waits for this lock).
                 if (worlds == 0 && !HasSteps(physicsTotal)) return text;
-                text += "; " + DescribeSteps(physicsTotal);
-                if (match > 0 || physicsMatch > 0)
-                {
-                    text += "; match " + (match >= 0 ? match : physicsMatch).ToString(CultureInfo.InvariantCulture) + " so far: " +
-                            (match != physicsMatch || !HasSteps(physicsMatchStats) ? "no step yet" : DescribeSteps(physicsMatchStats));
-                }
+                total = CopySteps(physicsTotal);
+                counted = physicsMatch;
+                if (HasSteps(physicsMatchStats)) current = CopySteps(physicsMatchStats);
+            }
+            text += "; " + DescribeSteps(total);
+            if (match > 0 || counted > 0)
+            {
+                text += "; match " + (match >= 0 ? match : counted).ToString(CultureInfo.InvariantCulture) + " so far: " +
+                        ((match >= 0 && match != counted) || current == null ? "no step yet" : DescribeSteps(current));
             }
             return text;
         }

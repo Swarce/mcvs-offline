@@ -193,6 +193,37 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 33 review: the "json normalize:" lines have no count limit, so only the first
+        /// <see cref="GameDataHooks.NormalizeCallerLines"/> walk the stack for their callers; the later ones say so.
+        /// </summary>
+        [Fact]
+        public void OnlyTheFirstNormalizeLinesWalkTheStack()
+        {
+            GameDataHooks.Reset();
+            var lines = new List<string>();
+            GameDataHooks.Configure(lines.Add);
+            try
+            {
+                int total = GameDataHooks.NormalizeCallerLines + 2;
+                for (int i = 0; i < total; i++)
+                {
+                    string json = Big('a', i);
+                    Assert.Null(GameDataHooks.CachedNormalizedJson(json));
+                    GameDataHooks.RememberNormalizedJson("n", json);
+                }
+                Assert.Equal(total, lines.Count);
+                Assert.Equal(GameDataHooks.NormalizeCallerLines, lines.Count(l => l.Contains("; for ")));
+                Assert.Equal(2, lines.Count(l => l.Contains("; callers not walked (only for the first " + GameDataHooks.NormalizeCallerLines + " lines)")));
+                Assert.Contains("; the last profile save: none yet", lines[total - 1]);
+            }
+            finally
+            {
+                GameDataHooks.Configure(null);
+                GameDataHooks.Reset();
+            }
+        }
+
         // ------------------------------------------------------------------------------------------------ crmtables: Database.Load
 
         /// <summary>Look-alike of Gameloft.Engine.Database.Table: public fields Fields and Rows, properties Database and Name.</summary>

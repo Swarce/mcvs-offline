@@ -778,7 +778,7 @@ namespace McvsOffline.Server.Services.Admin
                      "Off (the default): the match server inside the game skips its save of your profile every 5 minutes during a "
                      + "match; each save of a large profile can stall the game for a moment. The end of the match, and leaving it, "
                      + "still save everything. Only if the game is closed in the middle of a match is that match's progress lost (its "
-                     + "kills and contract progress so far). On: the game's own saves every 5 minutes. Needs a build with the "
+                     + "contract and achievement progress so far; its result is applied only at its end anyway). On: the game's own saves every 5 minutes. Needs a build with the "
                      + "'gsautosave' patch (build 33 or later)."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
@@ -943,7 +943,8 @@ namespace McvsOffline.Server.Services.Admin
                      + "detail (every request and response) and, on Android, thread dumps of the first "
                      + DiagnosticsModeHitchDumps.ToString(CultureInfo.InvariantCulture) + " hitches of each start. Then it turns "
                      + "itself off. Turn it on, restart the game, play until the problem shows, then save the logs for your report. "
-                     + "The dumps and the larger log can make those hitches a little longer."),
+                     + "The dumps can make those hitches noticeably longer (a dump pauses the game while it runs), and the larger "
+                     + "log costs some speed."),
                 Confirmed(Integer("diagnostics", "storage.backups.keep", "Automatic backups kept", 20, 0, 200, 1, Live,
                                   "Per account. Counts only the automatic backups taken every N minutes; backups before imports, "
                                   + "restores, risky settings and events, and your own backups are kept separately. "

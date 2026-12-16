@@ -87,6 +87,12 @@ namespace McvsOffline
         /// <summary>At most this many "profile: save" lines per process.</summary>
         public const int ProfileLineLimit = 40;
 
+        /// <summary>
+        /// Build 33 review: only the first this many "json normalize:" lines of a process walk the stack for their callers (the
+        /// lines themselves have no limit; a stack walk on the thread that normalized, possibly the game thread, is not free).
+        /// </summary>
+        public const int NormalizeCallerLines = 40;
+
         /// <summary>At most this many "profile: autosave" lines per process (then only the counters of the status line).</summary>
         public const int AutoSaveLineLimit = 20;
 
@@ -135,6 +141,7 @@ namespace McvsOffline
         private static long jsonLargeTicks, jsonMaxTicks;
         // profile saves (lastSave* and the counts under gate)
         private static int profileLines;
+        private static int normalizeCallerLines;   // build 33 review: "json normalize:" lines that walked the stack
         private static long lastSaveStamp;
         private static string lastSave;
         private static string lastSaveWorld;
@@ -562,8 +569,15 @@ namespace McvsOffline
                                    .Append((GC.CollectionCount(max) - normGenMax).ToString(CultureInfo.InvariantCulture));
                     sb.Append(" during it");
                 }
-                string chain = Callers();
-                sb.Append("; for ").Append(chain.Length > 0 ? chain : "?");
+                if (Interlocked.Increment(ref normalizeCallerLines) <= NormalizeCallerLines)
+                {
+                    string chain = Callers();
+                    sb.Append("; for ").Append(chain.Length > 0 ? chain : "?");
+                }
+                else
+                {
+                    sb.Append("; callers not walked (only for the first ").Append(NormalizeCallerLines.ToString(CultureInfo.InvariantCulture)).Append(" lines)");
+                }
                 long saveStamp;
                 string saveWorld;
                 lock (gate)
@@ -731,7 +745,7 @@ namespace McvsOffline
                 lastSave = self ?? world + ": (no line: over the limit)";
                 lastSaveWorld = world;
                 // Build 33: the status line's saves per World, in all and in the current match (issue #21: the GS World's autosave).
-                if (match != savesMatch)
+                if (match > savesMatch)   // build 33 review: match numbers only go up; a stale (lower) or failed (-1) read is ignored
                 {
                     matchSavesByWorld.Clear();
                     savesMatch = match;
@@ -754,6 +768,7 @@ namespace McvsOffline
             counts[key] = n + 1;
         }
 
+        /// <summary>The current match's number (0 without <see cref="MatchNumber"/>), or -1 when it failed (ignored by the counters).</summary>
         private static int CurrentMatch()
         {
             try
@@ -763,7 +778,7 @@ namespace McvsOffline
             }
             catch (Exception)
             {
-                return 0;
+                return -1;
             }
         }
 
@@ -829,7 +844,7 @@ namespace McvsOffline
                 lock (gate)
                 {
                     Count(autoSavesDue, world);
-                    if (match != autoSavesMatch)
+                    if (match > autoSavesMatch)
                     {
                         matchAutoSavesSkipped = 0;
                         autoSavesMatch = match;
@@ -1113,6 +1128,7 @@ namespace McvsOffline
             jsonTexts = jsonTextsLarge = 0;
             jsonLargeTicks = jsonMaxTicks = 0;
             profileLines = 0;
+            normalizeCallerLines = 0;
             lock (gate)
             {
                 lastSaveStamp = 0;

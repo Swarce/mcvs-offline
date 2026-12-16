@@ -123,10 +123,13 @@ What the code says about the suspicions:
 - **Frame times per match** (watchdog, no IL change, nothing on the game thread): every 100 ms poll of the hitch probe
   reads the game's last frame time (`GameApplication.time`, the dt `UpdateWorlds` adds to `totalTime`; the same field in the
   Steam 1.17.30 `Gameloft.Engine.dll`) when the frame clock moved, and counts it in a histogram: samples, mean, longest, and
-  how many were over 8.3, 11.1, 16.7 and 33.3 ms (120, 90, 60 and 30 FPS). It restarts at every match (the GS lobbyconfigs
-  requests) with one line for the one that ended: `[watchdog] frames: match 3 (from its GS lobbyconfigs to the next
-  match's): 1520 frame-time samples (the game's last frame, one per 100 ms poll): mean 9.1 ms, longest 52.0 ms; over 8.3 ms
-  41.0% (623), ...; 1 hitch of 700 ms or more` (also `before the first match`); the `[status]` lines show the current one.
+  how many were over 10.0, 13.3, 20.0 and 40.0 ms (1.2 times the frame time of 120, 90, 60 and 30 FPS; the review moved
+  them up from 8.3, 11.1, 16.7 and 33.3 ms, at which a steady 120 FPS, whose dt jitters around 8.3 ms, counted about half
+  its frames as late). It restarts at every match (the GS lobbyconfigs requests) with one line for the one that ended:
+  `[watchdog] frames: match 3 (from its GS lobbyconfigs to the next match's): 1520 frame-time samples (the game's last
+  frame, one per 100 ms poll): mean 9.1 ms, longest 52.0 ms; over 10.0 ms 6.1% (93), ...; 1 hitch of 700 ms or more` (also
+  `before the first match`); the `[status]` lines show the current one. Whether the engine clamps or smooths that dt
+  before it reaches `time` is not checked.
   These are samples (about one frame in 12 at 120 FPS), not every frame; a per-frame count would need a hook in every
   frame, which this part does not add.
 - **The `json normalize` line** now says on which thread it ran (`thread 'name' #id (the game thread)` or `(not the game
@@ -164,7 +167,7 @@ Android data pack is not present, so the tests that need them failed for that re
 (settings diagnostics.hitchDumps 0); stall dumps on` line; no `threaddump-hitch-*.txt` file; every `hitch over` line ends
 with `not dumped (hitch dumps are off)`; `server.log` without request bodies, and, on a settings.json from build 32, one
 `settings: logging.fileLevel changed once from debug to info` line in bootstrap.log (not at the next start); play 2-3
-matches on the 120 Hz screen: one `frames: match N` line per match (how many samples over 8.3 and 16.7 ms in combat), the
+matches on the 120 Hz screen: one `frames: match N` line per match (how many samples over 10.0 and 20.0 ms in combat), the
 `json normalize` lines (thread, GC counts, callers, the last save's World and how long before) and the `[status]` line's
 `profile saves by World` part; whether the dips feel different from build 32. Then turn on **Diagnostics mode (for bug
 reports)**, restart: `settings: diagnostics mode, start 1 of 3`, `diagnostics: mode on, start 1 of 3` in the status line,
@@ -175,7 +178,8 @@ after the third start the switch is off on the page. Send the logs.
 
 **Why.** Part 1 made the log say which World saves the profile; the code already says that the match server inside the
 game (the GS World) saves every player's profile every 5 minutes during a match, and with an unlock-all profile each save
-is a few hundred milliseconds of work on the game thread (the `json normalize` lines of issue #21 are 85-432 ms; the
+is a few hundred milliseconds of work, probably on the game thread (part 1's `json normalize` lines will say; those of
+issue #21 are 85-432 ms; the
 build-30 cache leaves one normalization per save, and the save still writes the whole profile). What the decompiled Android 1.17.32 `Game.dll` shows (read
 in a scratch folder, nothing of it in the repository; the Steam `Game.dll` has the same code):
 
@@ -251,7 +255,10 @@ bootstrap.log; play a match longer than 5 minutes: one `profile: the GS World's 
 per 5 minutes of it, no `profile: save in the GS World` line in the middle of the match (one at its end), the status
 line's `periodic autosaves due: GS n (GS left out n, ...)`; after the match the profile has the match's result, XP and
 contract progress; with the switch on (restart): the GS saves are back in the middle of a long match. Close the game in
-the middle of a match once with the switch off: the next start has the profile of before that match (expected).
+the middle of a match once with the switch off: the next start has the profile of before that match (expected). Leave a
+match that ran longer than 5 minutes from the pause menu with the switch off, after a contract step was reached in it:
+the contract progress is kept (the leave's save; `GameServerComponent.CloseConnectionAsync` returns without saving if the
+GS `GameObject` is already disposed, which the code alone does not rule out).
 
 ### Part 3: the physics steps timed by thread, and the step gate's modes
 
@@ -269,9 +276,12 @@ how long each step held the gate, or what a match looked like on its own. What t
 - The hooks get no World: `McvsPhysics.EnterStep()` and `ExitStep()` take no argument. Times per World kind (client, TS,
   GS) would need an IL change (the `PhysicsComponent` passed to the hook); this part changes no IL, as planned, and counts
   by thread. The plan's "per World kind" item is therefore done per thread only (open, below).
-- `LevelArguments.ReloadSceneComponents` is never set to true in the shipped assemblies, so a World builds its
-  `PhysicsComponent` once: with the default settings the client World's Havok world is the only multithreaded one in the
-  process (the TS and GS Worlds are single-threaded since device test 2; on PC every World is).
+- `LevelArguments.ReloadSceneComponents` is never set to true in the shipped assemblies, so a `PhysicsComponent` that is a
+  scene component is built once per World. But `World.ExecuteLoadLevel` uncreates the level's components and builds them
+  again at every level load, and whether `PhysicsComponent` is a scene or a level component is decided by data (.tx) that
+  was not checked here (review). So with the default settings the client World's Havok world is expected to be the only
+  multithreaded one in the process (the TS and GS Worlds are single-threaded since device test 2; on PC every World is),
+  to be confirmed by a device log (the `[status]` line's `physics: N Havok worlds built (..., M multithreaded)`).
 
 **The change (no IL change).**
 
@@ -284,8 +294,9 @@ how long each step held the gate, or what a match looked like on its own. What t
   gate) or `off`. `embedded.physics.stepGate` false still means off, whatever the mode; an unknown value is `always`, with
   a warning. The count of multithreaded Havok worlds comes from `PhysicsMultithreading` and never goes down (the hook does
   not see a World go away); when `auto` starts gating, one `[boot] physics: step gate auto: a second multithreaded Havok
-  world was built ...` line says so. With the default settings `auto` never gates (one multithreaded Havok world), and on
-  PC it never does. The embedded host writes `always` into settings.json on both platforms and logs any value other than
+  world was built ...` line says so. With the default settings `auto` is expected never to gate (one multithreaded Havok
+  world; if the client's `PhysicsComponent` is rebuilt at each map, `auto` starts gating at the second match, the safe
+  direction), and on PC it never does. The embedded host writes `always` into settings.json on both platforms and logs any value other than
   the defaults in its A/B warning; the settings page shows it read-only ("Physics step gate mode", Advanced).
 - Counters, with any mode (one `Stopwatch` read at the enter and at the exit, under the gate's short lock): per stepping
   thread (the game thread, known from the watchdog's heartbeat, `GameHooks.GameThreadId`; other threads; or, before the
@@ -336,12 +347,58 @@ timeouts with `always`) and one `[game] physics: (match N ended ...)` line per m
 match with issue #21's 9,856 in 20 minutes. Only if the owner agrees (it can bring back the device-test-2 freeze): set
 `embedded.physics.stepGateMode` to `auto` in settings.json, restart, check `step gate auto (not gating: 1 multithreaded
 Havok world built)`, play 2-3 matches (the overlaps count up, the game thread's gate waits stay 0); on any freeze, wait
-60 s, send the logs and go back to `always`.
+60 s, send the logs and go back to `always`. Either way, read `M multithreaded` in the `[status]` line's `physics: N Havok
+worlds built (...)` after 2-3 matches: 1 means `auto` does not gate with the defaults; one more per match means it gates
+from the second.
+
+### Review fixes (after part 3)
+
+Two code reviews of parts 1-3 found no blocker; what was confirmed is fixed, with tests:
+
+- **Hitch dumps over the limit.** A managed dump was given to any hitch at least 5 s after the last one while managed dumps
+  were left, whatever its number, so N = 3 could dump 5 hitches (up to 2N - 1). Now only the first N hitches of a start get
+  a dump, managed and native counted together, as documented (`GameThreadWatchdog.CheckHitch`;
+  `OnlyTheFirstHitchesGetADumpWhateverItsKind`, which fails without the fix). The default (0) was not affected.
+- **The diagnostics mode turned off and on between two starts** continued the old count. A settings save that turns
+  `diagnostics.mode` on or off now clears `diagnostics.modeStartsLeft` (`Settings.SetAndSave`); saving it unchanged keeps
+  the run going (`TheDiagnosticsModeCountsItsStartsThenTurnsItselfOff`).
+- **Stale match numbers.** The physics step counters and the profile save and autosave counters read the match number
+  before their lock, so a step on another thread could bring the number of a match that had just ended and start that
+  match again (a false `physics: (match N ended)` line, the new match's first steps lost); a match number that could not
+  be read cleared the current match's save counts. Match numbers only go up now, and a failed read is ignored
+  (`AStaleOrFailedMatchNumberDoesNotSwitchMatches`, `AStaleOrFailedMatchNumberKeepsTheMatchCount`). Log lines and counters
+  only; no gameplay effect.
+- **No BootTrace lock per physics step.** The match number came from `BootTrace.GsLobbyConfigs`, which took the lock every
+  server request's start and end also takes, on every physics step's exit on the game thread. It is now a volatile copy
+  written under that lock and read without it.
+- **The step gate's short lock** no longer builds text: `ExitPhysicsStep` copies the ended match's counters under the lock and
+  writes the line after it, and releases the gate and the in-flight counts in a `finally`; the status line copies the
+  counters and formats them outside the lock; `EnterPhysicsStep` answers true once a step is in flight, whatever its
+  logging does.
+- **Frame-time thresholds** moved from 8.3, 11.1, 16.7 and 33.3 ms to 10.0, 13.3, 20.0 and 40.0 ms (above, part 1): at
+  120 FPS the dt jitters around 8.3 ms, so a smooth match could look like a 40% dip (`FrameTimesGetAHistogramPerMatch`
+  now samples 9.5 ms frames and counts none of them).
+- **The `json normalize` line's stack walk** is limited to the first 40 lines of a process (`NormalizeCallerLines`; the
+  later lines say `callers not walked`); the lines themselves have no limit (`OnlyTheFirstNormalizeLinesWalkTheStack`).
+- **Docs and help texts:** "auto never gates with the defaults" is now "expected", with a device check (part 3); the GS
+  autosave's work is "probably on the game thread" until the normalize lines say; "Save the profile during a match" says
+  contract and achievement progress (a match's kills are part of its result, applied only at its end); the diagnostics
+  mode's help says the dumps can make hitches noticeably longer; part 2's checklist adds leaving a long match from the pause
+  menu (`CloseConnectionAsync` returns without saving when the GS `GameObject` is already disposed, which the code alone
+  does not rule out).
+
+Not changed: nothing found by the reviews touched the defaults' behaviour (the `always` gate, `gsautosave`, the
+`logging.fileLevel` migration). The `physics:` lines and counters of the PC host run the same code (not run on Windows).
+
+**Tests (review fixes).** Tests 1667 (1651 passed), Embed 1449 (1446 passed), PcKit 63 (all passed), PcSpike 62 (61
+passed); the solution and the embedded DLL against the APK's assemblies built. The 20 failures are the same environmental
+ones as in parts 1-3. The changed watchdog, physics, autosave and normalize tests passed 3 more runs in a row. No APK or PC
+kit was built.
 
 ### Build 33 as a whole
 
-**Tests (final, after part 3):** Tests 1667 (1651 passed), Embed 1445 (1442 passed), PcKit 63 (all passed), PcSpike 62
-(61 passed). The 20 failures are environmental and fail the same way on the base commit `ceaa68c`: 13 need the Android
+**Tests (final, after the review fixes):** Tests 1667 (1651 passed), Embed 1449 (1446 passed), PcKit 63 (all passed),
+PcSpike 62 (61 passed). The 20 failures are environmental and fail the same way on the base commit `ceaa68c`: 13 need the Android
 data pack, 2 real-client end-to-end tests stop on a Newtonsoft "JSON integer too large" error, 5 read Steam files this
 copy lacks.
 
@@ -351,8 +408,9 @@ false with `gsautosave` in the default patch sets, `embedded.physics.stepGate` t
 always, `embedded.physics.stepGateTimeoutMs` 2000.
 
 **Device checklist:** the checklists of part 1, part 2 and part 3 above, in one session with the default settings and 2-3
-matches on the 120 Hz screen (one longer than 5 minutes), then the diagnostics mode; the `auto` run only if the owner
-agrees. Nothing in build 33 is claimed to fix a dip or a hitch: the logs of that session decide.
+matches on the 120 Hz screen (one longer than 5 minutes, and one longer than 5 minutes left from the pause menu), then the
+diagnostics mode (turn it off and on again once: the next start is `start 1 of 3`); the multithreaded Havok worlds
+counted (part 3); the `auto` run only if the owner agrees. Nothing in build 33 is claimed to fix a dip or a hitch: the logs of that session decide.
 
 **Open (not in build 33):**
 
@@ -364,6 +422,8 @@ agrees. Nothing in build 33 is claimed to fix a dip or a hitch: the logs of that
   `IsModified` off the game thread, the watchdog off by default.
 - Whether the data pack changes `AutoSaveIntervalMinutes`; the `GamePatchProbe` and `PcInstaller` witness lists (they also
   leave out `crmtables`, `jsonnorm` and `templates`).
+- Whether the client's `PhysicsComponent` is rebuilt at each level load (data-driven; decides when `auto` starts gating),
+  and whether the engine clamps or smooths the dt the `frames:` lines sample.
 - No APK or PC kit was built for build 33; nothing is confirmed on a phone or on Windows.
 
 ## Build 32 (November 2026): the template reader without its quadratic name scan (the 27.7 s agent-select freeze), the same for the saves' writer and the loads' merge, a profile lock left by an earlier start answered as released, managed dumps at the first hitches

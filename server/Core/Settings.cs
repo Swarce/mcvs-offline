@@ -275,7 +275,14 @@ namespace McvsOffline.Server.Core
                 Dictionary<string, object> before = JsonValue.DeepCloneObject(values);
                 try
                 {
+                    // Build 33 review: turning the diagnostics mode on or off (the page) clears a leftover count, so that turning
+                    // it off and on again without a start in between still gives a new run of DiagnosticsModeStarts.
+                    object mode;
+                    bool modeFlips = changes.TryGetValue(DiagnosticsModeKey, out mode) &&
+                                     (JsonValue.AsBool(mode) == true) != (JsonValue.AsBool(JsonPath.Get(values, DiagnosticsModeKey)) == true);
                     foreach (var kv in changes) JsonPath.Set(values, kv.Key, JsonValue.DeepClone(kv.Value));
+                    if (modeFlips && !changes.ContainsKey(DiagnosticsModeStartsLeftKey) && JsonPath.Get(values, DiagnosticsModeStartsLeftKey) != null)
+                        JsonPath.Set(values, DiagnosticsModeStartsLeftKey, 0L);
                     effective = null;
                     Save();
                 }
@@ -527,7 +534,8 @@ namespace McvsOffline.Server.Core
         /// <see cref="DiagnosticsModeKey"/> is true, this start runs in it (server.log at debug detail, hitch dumps; the host applies
         /// them) and <see cref="DiagnosticsModeStartsLeftKey"/> counts down from <see cref="DiagnosticsModeStarts"/>; the start that
         /// uses the last one turns the switch off for the next start. With the switch off a leftover count is cleared, so turning it
-        /// on again starts a new run of <see cref="DiagnosticsModeStarts"/>. Saves the file when it changed (not for a fallback
+        /// on again starts a new run of <see cref="DiagnosticsModeStarts"/> (<see cref="SetAndSave"/> also clears it when it turns the
+        /// switch on or off, for a switch turned off and on again between two starts). Saves the file when it changed (not for a fallback
         /// instance or in-memory settings; a failed save is logged and the start still runs in the mode). Returns the starts this
         /// one was (1 = the first of the run), or 0 when the mode is off. Thread-safe; never throws.
         /// </summary>

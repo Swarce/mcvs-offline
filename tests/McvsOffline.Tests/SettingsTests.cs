@@ -217,6 +217,17 @@ namespace McvsOffline.Tests
             Settings.Load(path, null).SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, true } });
             Assert.Equal(1, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
 
+            // Build 33 review: saving the switch unchanged (true) keeps the run going; turning it off and on again between two
+            // starts (no start that saw it off) still starts a new run of 3.
+            Settings.Load(path, null).SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, true } });
+            Assert.Equal(2L, JsonPath.Get(MiniJson.ParseObject(File.ReadAllText(path)), Settings.DiagnosticsModeStartsLeftKey));
+            Assert.Equal(2, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
+            var page = Settings.Load(path, null);
+            page.SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, false } });
+            Assert.Equal(0L, JsonPath.Get(MiniJson.ParseObject(File.ReadAllText(path)), Settings.DiagnosticsModeStartsLeftKey));
+            page.SetAndSave(new Dictionary<string, object> { { Settings.DiagnosticsModeKey, true } });
+            Assert.Equal(1, Settings.Load(path, null).BeginDiagnosticsModeStart(null));
+
             // A count out of range (edited by hand) starts a full run; in-memory settings count without a file.
             File.WriteAllText(path, "{\"diagnostics\":{\"mode\":true,\"modeStartsLeft\":99}}");
             Assert.Equal(1, Settings.Load(path, null).BeginDiagnosticsModeStart(null));

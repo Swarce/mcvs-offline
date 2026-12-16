@@ -45,8 +45,9 @@ namespace McvsOffline.Embedded.Diagnostics
     /// <para>
     /// Frame times (build 33, issue #21): every poll while the probe is on also reads the game's last frame time (the private
     /// <c>time</c>, the dt UpdateWorlds added to <c>totalTime</c>) when the clock moved, a sample of about one frame per poll at no cost
-    /// on the game thread, and counts it in a histogram (over 8.3, 11.1, 16.7 and 33.3 ms: 120, 90, 60 and 30 FPS). The histogram
-    /// restarts at every match (<see cref="MatchNumber"/>) with one "frames:" line for the one that ended.
+    /// on the game thread, and counts it in a histogram (over 10.0, 13.3, 20.0 and 40.0 ms: 1.2 times the frame time of 120, 90, 60
+    /// and 30 FPS, so that a steady 120 FPS, whose dt jitters around 8.3 ms, is not counted as late). The engine may clamp or
+    /// smooth that dt (not checked). The histogram restarts at every match (<see cref="MatchNumber"/>) with one "frames:" line for the one that ended.
     /// </para>
     /// </summary>
     public sealed class GameThreadWatchdog
@@ -96,8 +97,10 @@ namespace McvsOffline.Embedded.Diagnostics
         private static volatile int gameManagedThreadId;
 
         // Frame-time samples (build 33): written by the watchdog thread only; Describe reads them unlocked (a status line).
-        private static readonly double[] FrameLimitsMs = { 1000.0 / 120, 1000.0 / 90, 1000.0 / 60, 1000.0 / 30 };
-        private static readonly string[] FrameLimitNames = { "8.3", "11.1", "16.7", "33.3" };
+        // Build 33 review: 1.2 times each frame budget (120, 90, 60, 30 FPS). At the budget itself a steady 120 FPS counted about half
+        // its frames as late (dt jitters around 8.33 ms).
+        private static readonly double[] FrameLimitsMs = { 1.2 * 1000.0 / 120, 1.2 * 1000.0 / 90, 1.2 * 1000.0 / 60, 1.2 * 1000.0 / 30 };
+        private static readonly string[] FrameLimitNames = { "10.0", "13.3", "20.0", "40.0" };
         private readonly int[] frameOver = new int[4];   // samples over FrameLimitsMs[i]
         private int frameSamples;
         private double frameSumMs;
@@ -447,7 +450,9 @@ namespace McvsOffline.Embedded.Diagnostics
             int n = Interlocked.Increment(ref armedHitches);
             if (n <= HitchSnapshots)
                 Note(Snapshot(standing, standing, false, false, "HITCH: the game thread has not finished a frame for "));
-            if (HitchManagedDump != null && managedHitchDumps < HitchManagedDumps &&
+            // Build 33 review: only the first hitches of a start get a dump, managed and native counted together (the spacing
+            // alone let a later hitch take a managed dump that an earlier, closer hitch had left for it).
+            if (HitchManagedDump != null && n <= HitchManagedDumps && managedHitchDumps < HitchManagedDumps &&
                 (managedHitchDumps == 0 || unchecked(now - lastManagedHitchDump) >= HitchManagedDumpSpacingMs))
             {
                 managedHitchDumps++;
@@ -603,7 +608,7 @@ namespace McvsOffline.Embedded.Diagnostics
             frameHitchBase = hitches;
         }
 
-        /// <summary>"412 frame-time samples (...): mean 9.1 ms, longest 52.0 ms; over 8.3 ms 40.0% (165), ...; 1 hitch of 700 ms or more".</summary>
+        /// <summary>"412 frame-time samples (...): mean 9.1 ms, longest 52.0 ms; over 10.0 ms 4.4% (18), ...; 1 hitch of 700 ms or more".</summary>
         internal string DescribeFrames()
         {
             int n = frameSamples;

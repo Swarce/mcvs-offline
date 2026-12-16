@@ -105,6 +105,37 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 33 review: a stale (lower) match number, or one that could not be read, does not start a new match's count.
+        /// </summary>
+        [Fact]
+        public void AStaleOrFailedMatchNumberKeepsTheMatchCount()
+        {
+            Fresh();
+            try
+            {
+                GameDataHooks.ConfigureProfileSaves(false);
+                int match = 5;
+                GameDataHooks.MatchNumber = () => match >= 0 ? match : throw new InvalidOperationException("no match");
+                Assert.False(GameDataHooks.ProfileAutoSave(Of("GS")));
+                match = 4;
+                Assert.False(GameDataHooks.ProfileAutoSave(Of("GS")));
+                match = -1;
+                Assert.False(GameDataHooks.ProfileAutoSave(Of("GS")));
+                match = 5;
+                Assert.Contains("(GS left out 3, 3 this match; gsMatchAutoSave false)", GameDataHooks.Describe());
+                match = 6;
+                Assert.False(GameDataHooks.ProfileAutoSave(Of("GS")));
+                Assert.Contains("(GS left out 4, 1 this match; gsMatchAutoSave false)", GameDataHooks.Describe());
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+                GameDataHooks.Configure(null);
+                GameDataHooks.MatchNumber = null;
+            }
+        }
+
         [Fact]
         public void TheLinesStopAtTheLimitAndTheCountersGoOn()
         {
