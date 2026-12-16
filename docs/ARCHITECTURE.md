@@ -324,6 +324,13 @@ keeps its index in line; [design/hd-install.md](design/hd-install.md), the pack:
 up; removed on uninstall), standalone `./data/`. The in-game **settings page** (`/_mcvs/ui/`, build 9,
 [design/settings-page.md](design/settings-page.md)) edits an allowlist of these keys in the server's copy, and manages
 backups, save export/import (staged and applied at the next start, before the port opens) and logs.
+Diagnostics (build 33, issue #21): `logging.fileLevel` defaults to `info` (a stored `debug` without the marker
+`logging.fileLevelVersion` becomes `info` once, `Settings.MigrateDefaults`); the embedded host's watchdog keeps its STALL
+reports, STALL thread dumps (`diagnostics.threadDump`), HITCH lines and a per-match frame-time histogram sampled from
+`GameApplication.time` off the game thread, while thread dumps at hitches are opt-in (`diagnostics.hitchDumps`, default 0).
+`diagnostics.mode` ("Diagnostics mode (for bug reports)") is counted per start by the host
+(`Settings.BeginDiagnosticsModeStart`, `diagnostics.modeStartsLeft`) and gives 3 starts with server.log at debug
+(`ServerOptions.FileLevelAtLeast`, the stored level unchanged) and at least 3 hitch dumps.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

@@ -163,7 +163,8 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Null(GameDataHooks.CachedNormalizedJson(Big('a', 1)));
                 Assert.Single(lines);
                 Assert.StartsWith("json normalize: " + a.Length + " chars in ", lines[0]);
-                Assert.EndsWith(" ms (0 large ones from the cache since the last line)", lines[0]);
+                Assert.Contains(" ms (0 large ones from the cache since the last line); thread '", lines[0]);
+                Assert.Contains("; the last profile save: none yet", lines[0]);
 
                 // Small inputs are never kept (and the result passes through).
                 Assert.Null(GameDataHooks.CachedNormalizedJson("{\"b\":1}"));

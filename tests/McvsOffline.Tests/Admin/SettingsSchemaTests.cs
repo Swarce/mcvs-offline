@@ -28,9 +28,9 @@ namespace McvsOffline.Tests.Admin
             "liveops.seasonStart", "liveops.dailyResetHour", "liveops.modifiers", "liveops.difficulty", "liveops.seasonRewardMultiplier",
             "liveops.arenaEvents", "liveops.arenaRotation", "liveops.arenaHours", "liveops.arenaMap",
             "crm.newsfeedLink",
-            "storage.backups.keep", "storage.backups.intervalMinutes", "storage.autoRestoreCorrupt", "logging.fileLevel", "logging.keepStarts",
+            "diagnostics.mode", "storage.backups.keep", "storage.backups.intervalMinutes", "storage.autoRestoreCorrupt", "logging.fileLevel", "logging.keepStarts",
             "gameLog.levels",
-            "gameLog.mute", "gameLog.file", "diagnostics.watchdog", "diagnostics.threadDump", "diagnostics.publicLogCopy", "tracking.disable",
+            "gameLog.mute", "gameLog.file", "diagnostics.watchdog", "diagnostics.threadDump", "diagnostics.hitchDumps", "diagnostics.publicLogCopy", "tracking.disable",
         };
 
         private static SettingDefinition Def(string key) => SettingsSchema.Find(key) ?? throw new Exception(key + " not editable");
@@ -137,6 +137,15 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(true, Default("diagnostics.watchdog"));
             Assert.Equal(true, Default("diagnostics.threadDump"));
             Assert.Equal(true, Default("diagnostics.publicLogCopy"));
+            // Build 33 (issue #21): hitch dumps opt-in, server.log at info, the diagnostics mode off; the same as Settings and
+            // the embedded host's AddEmbeddedDefaults.
+            Assert.Equal(0L, Default(SettingsSchema.HitchDumpsKey));
+            Assert.Equal("restart", Def(SettingsSchema.HitchDumpsKey).Apply);
+            Assert.Equal(false, Default(Settings.DiagnosticsModeKey));
+            Assert.Equal("restart", Def(Settings.DiagnosticsModeKey).Apply);
+            Assert.Equal("info", Default("logging.fileLevel"));
+            Assert.Equal("info", new Settings().GetString("logging.fileLevel", null));
+            Assert.Null(SettingsSchema.Find(Settings.DiagnosticsModeStartsLeftKey));
             Assert.Equal("MCVSOFFLINE", Default("admin.redeemCode"));
             // Read by the embedded host (AdminHost.HideDeadAccountButtons) each time Settings › Account opens.
             Assert.Equal(true, Default("admin.accountMenu.hideDeadButtons"));
@@ -292,6 +301,20 @@ namespace McvsOffline.Tests.Admin
             Assert.False(Check("economy.versusCoinsMultiplier", "2").ok);
             Assert.True(Check("economy.priceMultiplier", 0.05).ok);
             Assert.False(Check("economy.priceMultiplier", 0.04).ok);
+        }
+
+        /// <summary>Build 33: the Diagnostics group's switches all say what they do (they had empty help texts).</summary>
+        [Fact]
+        public void EveryDiagnosticsKeyHasAHelpText()
+        {
+            foreach (string key in new[] { "logging.fileLevel", "gameLog.file", "diagnostics.watchdog", "diagnostics.threadDump",
+                                           SettingsSchema.HitchDumpsKey, Settings.DiagnosticsModeKey })
+                Assert.False(string.IsNullOrWhiteSpace(Def(key).Help), key);
+            Assert.Equal("Diagnostics mode (for bug reports)", Def(Settings.DiagnosticsModeKey).Label);
+            Assert.Contains("3 starts", Def(Settings.DiagnosticsModeKey).Help);
+            Assert.Equal((true, (object)3L), Check(SettingsSchema.HitchDumpsKey, 3L));
+            Assert.False(Check(SettingsSchema.HitchDumpsKey, 11L).ok);
+            Assert.False(Check(SettingsSchema.HitchDumpsKey, -1L).ok);
         }
 
         [Fact]

@@ -273,6 +273,12 @@ namespace McvsOffline.Server.Services.Admin
             "assets.coupons", "admin.enabled", "admin.openVia", "admin.restartVia", "security.", "install.",
         };
 
+        /// <summary>Build 33: how many hitches of a start get a thread dump (default 0; Android only).</summary>
+        public const string HitchDumpsKey = "diagnostics.hitchDumps";
+
+        /// <summary>Hitch dumps per start while the diagnostics mode runs (<see cref="Settings.DiagnosticsModeKey"/>).</summary>
+        public const int DiagnosticsModeHitchDumps = 3;
+
         /// <summary><c>AdminHostInfo.Platform</c> of the PC (Steam) host.</summary>
         public const string PlatformWindows = "windows";
 
@@ -285,7 +291,7 @@ namespace McvsOffline.Server.Services.Admin
         /// </summary>
         private static readonly string[] WindowsHidden =
         {
-            "hd.", "install.", "notifications.", "diagnostics.publicLogCopy", "diagnostics.threadDump",
+            "hd.", "install.", "notifications.", "diagnostics.publicLogCopy", "diagnostics.threadDump", HitchDumpsKey,
             AccountMenuHideDeadButtonsKey, SettingsMenuAboutCentreKey, SettingsMenuPerformanceKey, GraphicsMsaaKey, GraphicsRenderScaleKey,
             GraphicsLowResMapsKey, GraphicsFpsListVersionKey,
         };
@@ -918,6 +924,13 @@ namespace McvsOffline.Server.Services.Admin
                      "The \"MCVS Encore\" inbox message. Off removes it at the next CRM fetch."),
 
                 // Diagnostics
+                // Build 33 (issue #21): the heavy diagnostics are off by default; this switch turns them on for a few starts.
+                Bool("diagnostics", Settings.DiagnosticsModeKey, "Diagnostics mode (for bug reports)", false, Restart,
+                     "For the next " + Settings.DiagnosticsModeStarts.ToString(CultureInfo.InvariantCulture) + " starts: server.log at debug "
+                     + "detail (every request and response) and, on Android, thread dumps of the first "
+                     + DiagnosticsModeHitchDumps.ToString(CultureInfo.InvariantCulture) + " hitches of each start. Then it turns "
+                     + "itself off. Turn it on, restart the game, play until the problem shows, then save the logs for your report. "
+                     + "The dumps and the larger log can make those hitches a little longer."),
                 Confirmed(Integer("diagnostics", "storage.backups.keep", "Automatic backups kept", 20, 0, 200, 1, Live,
                                   "Per account. Counts only the automatic backups taken every N minutes; backups before imports, "
                                   + "restores, risky settings and events, and your own backups are kept separately. "
@@ -926,7 +939,10 @@ namespace McvsOffline.Server.Services.Admin
                 Integer("diagnostics", "storage.backups.intervalMinutes", "Minutes between automatic backups", 30, 5, 1440, 5, Live, ""),
                 Bool("diagnostics", "storage.autoRestoreCorrupt", "Repair unreadable saves", true, Live,
                      "An unreadable save file is replaced by its newest readable backup (the broken file is kept)."),
-                Choice("diagnostics", "logging.fileLevel", "server.log detail", "debug", Restart, "",
+                Choice("diagnostics", "logging.fileLevel", "server.log detail", "info", Restart,
+                       "info: what the server did, one line per request. debug: also every request and response body (large; "
+                       + "written in the middle of a match too). trace: even more. warn and error: problems only. Since build 33 the "
+                       + "default is info; the diagnostics mode uses debug for a few starts without changing this.",
                        "trace", "debug", "info", "warn", "error"),
                 Integer("diagnostics", "logging.keepStarts", "Starts whose logs are kept", 1, 0, 10, 1, Restart,
                         "At every start the game deletes the logs of older starts: in logs/ (server, bootstrap and game logs with their "
@@ -939,9 +955,19 @@ namespace McvsOffline.Server.Services.Admin
                      "Space-separated category:level pairs (levels all, debug, info, warning, error).",
                      "^([A-Za-z]+:(all|debug|info|warning|error))?( [A-Za-z]+:(all|debug|info|warning|error))*$", 512,
                      IsMuteList, "Space-separated category:level pairs, for example profile:debug."),
-                Bool("diagnostics", "gameLog.file", "Copy the game's log to logs/game.log", true, Restart, ""),
-                Bool("diagnostics", "diagnostics.watchdog", "Freeze watchdog", true, Restart, ""),
-                Bool("diagnostics", "diagnostics.threadDump", "Thread dumps on freezes", true, Restart, ""),
+                Bool("diagnostics", "gameLog.file", "Copy the game's log to logs/game.log", true, Restart,
+                     "The game's own log lines (the levels above, Fatal always) in logs/game.log, next to server.log."),
+                Bool("diagnostics", "diagnostics.watchdog", "Freeze watchdog", true, Restart,
+                     "Logs where the game waits when it stops responding (after 5 s) and a short HITCH line when a frame takes "
+                     + "0.7 s or more, with a frame-time summary per match. Cheap: it reads the game's frame clock from a thread "
+                     + "of its own."),
+                Bool("diagnostics", "diagnostics.threadDump", "Thread dumps on freezes", true, Restart,
+                     "When the game has not responded for 15 s (and again at 180 s): where every thread is, in the log and "
+                     + "logs/threaddump-*.txt. Only on such freezes; hitches have their own setting below."),
+                Integer("diagnostics", HitchDumpsKey, "Thread dumps of hitches per start", 0, 0, 10, 1, Restart,
+                        "The first this many hitches of a start (after the first match began) also get a thread dump. A dump "
+                        + "pauses every thread for a moment, so it can make that hitch longer: 0 (the default) takes none. The "
+                        + "diagnostics mode uses " + DiagnosticsModeHitchDumps.ToString(CultureInfo.InvariantCulture) + "."),
                 Bool("diagnostics", "diagnostics.publicLogCopy", "Log copies in Downloads/MCVS-Offline", true, Restart,
                      "Android 11 and later."),
                 Bool("diagnostics", "tracking.disable", "Block the game's analytics uploads", false, Live, ""),

@@ -16,7 +16,7 @@ namespace McvsOffline.Tests.Admin
         private static bool AndroidOnly(string key) =>
             key.StartsWith("hd.", StringComparison.Ordinal) || key.StartsWith("install.", StringComparison.Ordinal)
             || key.StartsWith("notifications.", StringComparison.Ordinal)
-            || key == "diagnostics.publicLogCopy" || key == "diagnostics.threadDump"
+            || key == "diagnostics.publicLogCopy" || key == "diagnostics.threadDump" || key == "diagnostics.hitchDumps"
             || key == SettingsSchema.AccountMenuHideDeadButtonsKey  // no effect on PC: no Facebook/Google/Restore entry
             // The Android PERFORMANCE page and its values: Steam keeps its own page (docs/design/settings-menu.md §1.1).
             // Build 23: ABOUT drawn on MORE GAMES' button (Steam's setup() hides MORE GAMES, and its ABOUT is centred already).
@@ -255,7 +255,8 @@ namespace McvsOffline.Tests.Admin
             var groups = (List<object>)AdminTestClient.Json(client.Get("settings"))["groups"];
             string windows = MiniJson.Serialize(groups);
             foreach (string key in new[] { "\"hd.enabled\"", "\"install.manageInstaller\"", "\"notifications.request\"",
-                                           "\"diagnostics.publicLogCopy\"", "\"diagnostics.threadDump\"" })
+                                           "\"diagnostics.publicLogCopy\"", "\"diagnostics.threadDump\"",
+                                           "\"diagnostics.hitchDumps\"" })
                 Assert.DoesNotContain(key, windows);
             Assert.Contains("this PC", windows);
             Assert.Contains("\"graphics.pcFpsLimit\"", windows);

@@ -184,6 +184,12 @@ namespace McvsOffline.Embedded
         /// <summary>The game-thread watchdog, or null when it is off.</summary>
         public GameThreadWatchdog Watchdog { get; private set; }
 
+        /// <summary>Build 33: which start of the diagnostics mode this is (1 to 3), or 0 when it is off (<see cref="Settings.BeginDiagnosticsModeStart"/>).</summary>
+        public int DiagnosticsModeStart { get; private set; }
+
+        /// <summary>Build 33: how many hitches of this start get a thread dump (diagnostics.hitchDumps, or 3 in the diagnostics mode).</summary>
+        public int HitchDumpsThisStart { get; private set; }
+
         /// <summary>The log retention of this start (settings logging.keepStarts, logs/starts.txt), or null before the settings are read.</summary>
         internal LogRetention Retention { get; private set; }
 
@@ -244,6 +250,7 @@ namespace McvsOffline.Embedded
                 if (Boot != null) sb.Append("boot: ").Append(Boot.Describe()).Append('\n');
                 if (Watchdog != null) sb.Append("watchdog: ").Append(Watchdog.Describe()).Append('\n');
                 else sb.Append("watchdog: ").Append(watchdogOff ?? "not started yet").Append('\n');
+                sb.Append("diagnostics: ").Append(DescribeDiagnosticsMode()).Append('\n');
                 if (bootstrapSink != null) sb.Append("log ").Append(bootstrapSink.File.Describe()).Append('\n');
                 McvsServer s = server;
                 if (s != null)
@@ -401,6 +408,9 @@ namespace McvsOffline.Embedded
 
             Settings = Settings.Load(Paths.SettingsFile, Logger.For("settings"));
             AddEmbeddedDefaults(platform);
+            // Build 33: the settings page's "Diagnostics mode (for bug reports)" counts this start (once per start, before the
+            // server loads its own copy of settings.json): server.log at debug detail and hitch dumps for a few starts.
+            DiagnosticsModeStart = Settings.BeginDiagnosticsModeStart(Logger.For("settings"));
             if (isWindows)
             {
                 // LAN is not supported on PC (docs/design/pc-port.md X): the host's copy here, the server's in RunServer.
@@ -415,6 +425,10 @@ namespace McvsOffline.Embedded
             GameHooks.Configure(Settings.GetBool("embedded.nativeOnlineSdk", false), Logger.For("game"), Boot);
             Log dataLog = Logger.For("game");
             GameDataHooks.Configure(line => dataLog.Info(line));
+            // Build 33 (issue #21): the json normalize line names the thread and the status line counts the saves per match.
+            BootTrace boot = Boot;
+            GameDataHooks.MatchNumber = () => boot.GsLobbyConfigs;
+            GameDataHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
             ConfigurePhysics();
             ConfigureBots();
             ConfigureGraphics();
@@ -868,11 +882,33 @@ namespace McvsOffline.Embedded
         internal const string WatchdogOffBySettings =
             "off: settings diagnostics.watchdog is false (no stall reports, no thread dumps, no hitch probe)";
 
-        /// <summary>Build 32: the first this many hitches after arming get a managed thread dump too (at least 5 s apart).</summary>
-        internal const int HitchManagedDumpsPerStart = 3;
-
         /// <summary>Build 32: the first this many hitches before arming get one line each when they end.</summary>
         internal const int EarlyHitchLinesPerStart = 20;
+
+        /// <summary>Build 33: most hitch dumps a start takes, whatever diagnostics.hitchDumps says.</summary>
+        internal const int MaxHitchDumpsPerStart = 10;
+
+        /// <summary>
+        /// Build 33 (issue #21): how many hitches of this start get a thread dump: diagnostics.hitchDumps (default 0, at most
+        /// <see cref="MaxHitchDumpsPerStart"/>), or at least <see cref="SettingsSchema.DiagnosticsModeHitchDumps"/> in the diagnostics mode.
+        /// </summary>
+        internal static int HitchDumpsFor(Settings settings, bool diagnosticsMode)
+        {
+            long configured = settings == null ? 0 : settings.GetLong(SettingsSchema.HitchDumpsKey, 0);
+            int n = (int)Num.Clamp(configured, 0, MaxHitchDumpsPerStart);
+            if (diagnosticsMode && n < SettingsSchema.DiagnosticsModeHitchDumps) n = SettingsSchema.DiagnosticsModeHitchDumps;
+            return n;
+        }
+
+        /// <summary>The status line's "diagnostics:" part.</summary>
+        internal string DescribeDiagnosticsMode()
+        {
+            string dumps = HitchDumpsThisStart.ToString(CultureInfo.InvariantCulture) + " hitch dumps per start" +
+                           (isWindows ? " (no thread dumps on PC)" : diagnostics == null ? " (no thread dumps on this platform)" : "");
+            if (DiagnosticsModeStart <= 0) return "mode off; " + dumps;
+            return "mode on, start " + DiagnosticsModeStart.ToString(CultureInfo.InvariantCulture) + " of " +
+                   Settings.DiagnosticsModeStarts.ToString(CultureInfo.InvariantCulture) + " (server.log at debug detail); " + dumps;
+        }
 
         /// <summary>The status-line text when the host's options start no watchdog (tests, tools).</summary>
         internal const string WatchdogOffByHost = "off: this host starts no watchdog";
@@ -915,16 +951,22 @@ namespace McvsOffline.Embedded
                     Action<int, string> threadDump = null;
                     Action<int, string> hitchDump = null;
                     Action<int, string> hitchManagedDump = null;
+                    int hitchDumps = HitchDumpsFor(Settings, DiagnosticsModeStart > 0);
                     // No in-process thread dump on the .NET Framework CLR ([WH] §4.5): the PC build has only ThreadDumpStub.
-                    if (diagnostics != null && !isWindows && Settings.GetBool("diagnostics.threadDump", true))
+                    // Build 33 (issue #21): diagnostics.threadDump covers the STALL dumps only (on by default); the hitch dumps,
+                    // which pause the game's threads during the hitch they describe, follow diagnostics.hitchDumps (default 0).
+                    if (diagnostics != null && !isWindows)
                     {
                         // Device test 2: the game thread slept in a futex and nothing said where. Managed stacks of every thread
                         // (Mono's own dump) and native stacks of the game thread, into logcat, bootstrap.log and logs/threaddump-*.txt.
                         Log dumpLog = Logger.For("threaddump");
                         string logsDir = Paths.LogsDir;
-                        threadDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
-                            Path.Combine(logsDir, "threaddump-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt"),
-                            10000, s => dumpLog.Warn(WithoutTag(s, "[threaddump] ")));
+                        if (Settings.GetBool("diagnostics.threadDump", true))
+                        {
+                            threadDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
+                                Path.Combine(logsDir, "threaddump-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt"),
+                                10000, s => dumpLog.Warn(WithoutTag(s, "[threaddump] ")));
+                        }
                         // A hitch (build 30) is no problem: the native view only (no Mono managed dump, which suspends every managed
                         // thread and would lengthen the player's hitch; no file, so nothing in Downloads), at INFO.
                         hitchDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm), null, 0,
@@ -938,6 +980,15 @@ namespace McvsOffline.Embedded
                             Path.Combine(logsDir, "threaddump-hitch-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt"),
                             3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative);
                     }
+                    string noDumps = isWindows ? "not on PC" : diagnostics == null ? "not on this platform" : null;
+                    if (noDumps != null) hitchDumps = 0;
+                    HitchDumpsThisStart = hitchDumps;
+                    watchdogLog.Info("hitch probe on (HITCH and hitch over lines, a frame-time summary per match); " +
+                                     (noDumps != null ? "no hitch dumps (" + noDumps + ")"
+                                      : hitchDumps > 0 ? "thread dumps of the first " + hitchDumps.ToString(CultureInfo.InvariantCulture) + " hitches of this start" +
+                                                         (DiagnosticsModeStart > 0 ? " (diagnostics mode)" : " (settings diagnostics.hitchDumps)")
+                                      : "no hitch dumps (settings diagnostics.hitchDumps 0)") +
+                                     "; stall dumps " + (threadDump != null ? "on" : noDumps ?? "off (settings diagnostics.threadDump false)"));
                     // Stall snapshots at WARN (the page's "recent problems"); the tid and the page's pause/resume at INFO.
                     Watchdog = new GameThreadWatchdog(() => Boot.Describe(), s => watchdogLog.Warn(WithoutTag(s, "[watchdog] ")),
                                                       javaStacks, 1000, null, threadDump)
@@ -949,11 +1000,15 @@ namespace McvsOffline.Embedded
                         HitchMs = GameThreadWatchdog.DefaultHitchMs,
                         HitchArmed = () => Boot.GsLobbyConfigs > 0,
                         HitchDump = hitchDump,
-                        // Build 32: the first 3 hitches after arming (at least 5 s apart) with Mono's managed stacks too, and
+                        // Build 32: the first hitches after arming (at least 5 s apart) with Mono's managed stacks too, and
                         // one line for each of the first 20 hitches before arming (the boot's had no time in the build-31 log).
+                        // Build 33: both only for the first diagnostics.hitchDumps hitches (default 0: none).
+                        HitchDumps = hitchDumps,
                         HitchManagedDump = hitchManagedDump,
-                        HitchManagedDumps = HitchManagedDumpsPerStart,
+                        HitchManagedDumps = hitchDumps,
                         EarlyHitchLines = EarlyHitchLinesPerStart,
+                        // Build 33: one frame-time histogram per match (the GS lobbyconfigs requests).
+                        MatchNumber = () => Boot.GsLobbyConfigs,
                     };
                     if (extensions != null)
                     {
@@ -1059,6 +1114,9 @@ namespace McvsOffline.Embedded
             }
             // Keys added after the first device builds: added one by one, so an existing settings.json gets them too.
             if (android) changed |= AddDefault("diagnostics.threadDump", true);
+            // Build 33 (issue #21): hitch dumps are opt-in, and the diagnostics mode turns them on for a few starts.
+            if (android) changed |= AddDefault(SettingsSchema.HitchDumpsKey, 0L);
+            changed |= AddDefault(Settings.DiagnosticsModeKey, false);
             changed |= AddDefault("logging.keepStarts", (long)LogRetention.DefaultKeepStarts);
             changed |= AddDefault("embedded.physics.serverMultithreaded", false);
             changed |= AddDefault("embedded.physics.clientMultithreaded", true);
@@ -1176,6 +1234,8 @@ namespace McvsOffline.Embedded
                     BootTrace = Boot,
                     FileLogOptions = LogFileOptions(),
                     ClientCapabilities = WatchPatches(!tookOver).Target,
+                    // Build 33: the diagnostics mode records the request and response bodies without changing logging.fileLevel.
+                    FileLevelAtLeast = DiagnosticsModeStart > 0 ? LogLevel.Debug : (LogLevel?)null,
                 };
                 // LAN is not supported on PC: the server's own copy of the settings too (never saved).
                 if (isWindows) serverOptions.LanMode = false;

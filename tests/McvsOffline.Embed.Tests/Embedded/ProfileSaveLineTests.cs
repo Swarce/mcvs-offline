@@ -85,6 +85,23 @@ namespace Game
         [MethodImpl(MethodImplOptions.NoInlining)]
         public void LoadProfile(PlayerProfileComponent profile) { profile.Section.GetTemplate(); }
     }
+    public static class JsonHelper
+    {
+        // The patched NormalizeJsonString's shape: the cache first, else the game's code and then RememberNormalizedJson.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static string NormalizeJsonString(string json)
+        {
+            string cached = McvsOffline.GameDataHooks.CachedNormalizedJson(json);
+            if (cached != null) return cached;
+            GC.Collect(0);
+            return McvsOffline.GameDataHooks.RememberNormalizedJson(""normalized"", json);
+        }
+    }
+    public class ProfileSaveRequest
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public string Build(string json) { return JsonHelper.NormalizeJsonString(json); }
+    }
 }";
 
         [Fact]
@@ -150,6 +167,90 @@ namespace Game
                 Assert.Equal(limit, lines.FindAll(l => l.StartsWith("profile: ", StringComparison.Ordinal)).Count);
                 hooks.GetMethod("Reset", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
                 hooks.GetMethod("Configure").Invoke(null, new object[] { null });
+            }
+        }
+
+        /// <summary>
+        /// Build 33 (issue #21: 85-432 ms normalizes in the middle of a match): a large normalize's line names its thread (and whether
+        /// it is the game thread), the garbage collections during it, the game methods that asked for it and the last profile
+        /// save's World with how long before it started; the status line counts the saves per World, in all and in this match.
+        /// </summary>
+        [Fact]
+        public void ALargeNormalizeNamesItsThreadCallersGcAndTheLastSave()
+        {
+            byte[] game = FixtureCompiler.Compile("Game", GameSource, FixtureCompiler.RepoSource("hosts", "embedded", "GameDataHooks.cs"));
+            using (var box = new FixtureCompiler.Sandbox().With("Game", game))
+            {
+                Assembly g = box.Get("Game");
+                Type hooks = g.GetType("McvsOffline.GameDataHooks", true);
+                hooks.GetMethod("Reset", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+                var lines = new List<string>();
+                hooks.GetMethod("Configure").Invoke(null, new object[] { new Action<string>(l => { lock (lines) lines.Add(l); }) });
+                int match = 0;
+                int gameThread = Environment.CurrentManagedThreadId;
+                hooks.GetProperty("MatchNumber").SetValue(null, new Func<int>(() => match));
+                hooks.GetProperty("GameThreadId").SetValue(null, new Func<int>(() => gameThread));
+                try
+                {
+                    object request = Activator.CreateInstance(g.GetType("Game.ProfileSaveRequest", true));
+                    MethodInfo build = request.GetType().GetMethod("Build");
+                    int min = (int)hooks.GetField("NormalizeLogMinChars").GetValue(null);
+                    string Big(char c) => "{\"k\":\"" + new string(c, min) + "\"}";
+
+                    // No save yet, on this (the "game") thread.
+                    Assert.Equal("normalized", build.Invoke(request, new object[] { Big('a') }));
+                    string first = lines.Find(l => l.StartsWith("json normalize: ", StringComparison.Ordinal));
+                    Assert.NotNull(first);
+                    Assert.Contains(" (the game thread)", first);
+                    Assert.Matches(@"; GC gen0 \+[1-9]\d*(, gen\d+ \+\d+)? during it", first);
+                    Assert.Contains("; for JsonHelper.NormalizeJsonString <- ProfileSaveRequest.Build", first);
+                    Assert.EndsWith("; the last profile save: none yet", first);
+                    Assert.Contains("profile saves by World: none yet", (string)hooks.GetMethod("Describe").Invoke(null, null));
+
+                    // A GS save in match 2, then a normalize on another thread.
+                    match = 2;
+                    object server0 = Activator.CreateInstance(g.GetType("Gameloft.Engine.ServerComponent", true));
+                    server0.GetType().GetProperty("ServerType").SetValue(server0, "gs");
+                    object world = Activator.CreateInstance(g.GetType("Gameloft.Engine.World", true));
+                    world.GetType().GetProperty("IsServer").SetValue(world, (bool?)true);
+                    world.GetType().GetProperty("Server").SetValue(world, server0);
+                    object go = Activator.CreateInstance(g.GetType("Gameloft.Engine.GameObject", true));
+                    go.GetType().GetProperty("World").SetValue(go, world);
+                    object profile = Activator.CreateInstance(g.GetType("Game.PlayerProfileComponent", true));
+                    profile.GetType().GetField("GameObject").SetValue(profile, go);
+                    object gameplay = Activator.CreateInstance(g.GetType("Game.GameplayComponent", true));
+                    ((Task)gameplay.GetType().GetMethod("OnMatchOverAsync").Invoke(gameplay, new[] { profile })).Wait();
+                    ((Task)gameplay.GetType().GetMethod("OnMatchOverAsync").Invoke(gameplay, new[] { profile })).Wait();
+                    System.Threading.Thread.Sleep(20);
+                    var worker = new System.Threading.Thread(() => build.Invoke(request, new object[] { Big('b') })) { Name = "pool-worker" };
+                    worker.Start();
+                    worker.Join();
+                    string second = lines.FindLast(l => l.StartsWith("json normalize: ", StringComparison.Ordinal));
+                    Assert.NotSame(first, second);
+                    Assert.Contains("; thread 'pool-worker' #", second);
+                    Assert.Contains(" (not the game thread)", second);
+                    var since = System.Text.RegularExpressions.Regex.Match(second, @"; the last profile save: the GS World's, (\d+\.\d+) ms before$");
+                    Assert.True(since.Success, second);
+                    Assert.InRange(double.Parse(since.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), 15.0, 10000.0);
+
+                    string status = (string)hooks.GetMethod("Describe").Invoke(null, null);
+                    Assert.Contains("; profile saves by World: GS 2 (match 2 so far: GS 2)", status);
+                    match = 3;
+                    Assert.Contains("; profile saves by World: GS 2 (match 3 so far: none)", (string)hooks.GetMethod("Describe").Invoke(null, null));
+                    // Counted past the line limit too.
+                    int limit = (int)hooks.GetField("ProfileLineLimit").GetValue(null);
+                    for (int i = 0; i < limit + 3; i++)
+                        ((Task)gameplay.GetType().GetMethod("OnMatchOverAsync").Invoke(gameplay, new[] { profile })).Wait();
+                    Assert.Contains("; profile saves by World: GS " + (limit + 5) + " (match 3 so far: GS " + (limit + 3) + ")",
+                                    (string)hooks.GetMethod("Describe").Invoke(null, null));
+                }
+                finally
+                {
+                    hooks.GetProperty("MatchNumber").SetValue(null, null);
+                    hooks.GetProperty("GameThreadId").SetValue(null, null);
+                    hooks.GetMethod("Reset", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+                    hooks.GetMethod("Configure").Invoke(null, new object[] { null });
+                }
             }
         }
     }

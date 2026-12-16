@@ -44,6 +44,12 @@ namespace McvsOffline.Server
 
         public bool FileLog { get; set; }
 
+        /// <summary>
+        /// Build 33: server.log records at least this much detail for this run (the more detailed of it and logging.fileLevel; null:
+        /// the setting alone). The embedded host passes Debug during the diagnostics mode, without changing the stored setting.
+        /// </summary>
+        public LogLevel? FileLevelAtLeast { get; set; }
+
         /// <summary>Additional sinks (e.g. logcat in the embedded host, a MemoryLogSink in tests).</summary>
         public List<LogSink> ExtraSinks { get; set; }
 
@@ -156,7 +162,9 @@ namespace McvsOffline.Server
             FileLogSink fileSink = null;
             if (options.FileLog)
             {
-                logger.AddSink(fileSink = new FileLogSink(Path.Combine(dataDir, "logs", "server.log"), settings.FileLogLevel,
+                LogLevel fileLevel = settings.FileLogLevel;
+                if (options.FileLevelAtLeast.HasValue && options.FileLevelAtLeast.Value < fileLevel) fileLevel = options.FileLevelAtLeast.Value;
+                logger.AddSink(fileSink = new FileLogSink(Path.Combine(dataDir, "logs", "server.log"), fileLevel,
                                                settings.LogFileMaxBytes, settings.LogFileCount, options.FileLogOptions));
             }
 

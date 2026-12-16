@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
 same text and tree; their gain on a phone is not measured yet), answers a profile lock left by a start that was killed as
 released (the 7.4 s ownership loop at boot; to be confirmed on a device), names the World and callers of every profile
 save in the log, and takes managed thread dumps at the first hitches of a start; see "Build 32". Build 31 removes the main cost of the stutter every 5 s during agent selection (each bot the match adds made the game parse `MCVS_Meta.xlsx` three times; a file read before is now restored from memory; to be confirmed on a device, see "Build 31" for the per-bot work that is left) and says in the log when the watchdog is off by the settings; see "Build 31". Build 30 removes two hitches of ours (the game no longer reloads `MCVS_Meta.xlsx` at every match, and a profile save normalizes its JSON once instead of four times), adds a hitch probe for the rest, and ships the in-match bot names off; see "Build 30". Build 29 is **the 1.0 release** (players already use it; the owner approved every open device check of builds 22-29, the Cosmetic crate included): build 29 replaces the generic gamer tags with about 2,000 hand-written names; see "Build 29". Build 28 gives the leaderboard rivals gamer-tag names and their own emblems, and the in-match bots thousands of names; see "Build 28". The owner confirmed build 27's bot fix on Steam. Build 27 fixes the Steam bots (a resting bot could not start on frames shorter than 1/60 s) and adds a Steam frame rate setting up to unlimited; see "Build 27". Build 26 starts normally when another program holds the server's port (it moves to a free one and everything follows); see "Build 26". Build 25 brings the project's own launcher icon (the owner's art), a dark red launch screen and a new background for the game's data installer (kept outside the repository); see "Build 25". Build 24 keeps ABOUT centred on the return from a tab (the owner's build-23 log: the tile just tapped was still in its pressed animation and our width check refused it); see "Build 24". Build 23 fixes what the owner saw on the phone in build 22 (the PERFORMANCE title drawn over its icon, ABOUT right of centre, a small stutter on the gear tap) and adds timings to the `settings menu:` log lines; Steam is unchanged apart from log text; not yet tested on a phone or on Windows; see "Build 23". The Steam bots' report (they idle at spawn and sometimes stop moving) is open: its investigation was stopped before any result, see "Build 23". Build 22: on the owner's phone build 21 still flashed
@@ -68,6 +68,106 @@ HD texture probe and a Windows test kit for the Steam version. Build 11 installs
 version into the game's own data. Build 12 accepts a full ASTC data pack with 2,215 PC textures in it: **device test 9:
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
+
+## Build 33 (December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1)
+
+On `wip/b33` (`McvsVersion.Build` is `33`). This section covers the first part of build 33 (the diagnostics and settings
+changes); the GS World's mid-match autosave and the physics step gate's modes are separate parts. Tests: Tests 1664 (1648 passed), Embed 1423 (1420 passed), PcKit 63 (all passed), PcSpike 62 (61 passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built. The 20 failures are all environmental and fail the same way on the base commit (`ceaa68c`): 13 need the Android data pack (`MCVS_DATAPACK`, not present here: the collector conformance tests, the bot-name and rival-emblem checks), 2 real-client end-to-end tests stop on a Newtonsoft "JSON integer too large" error, and 5 read Steam files this environment's copy lacks (no `Assets` folder, an incomplete `Data` folder: `RealPcDataPackDecodes`, the two depot-listing tests, `RealPcGameLoadTests`, the PcSpike data view). No APK or PC kit was built for this part.
+Not yet tested on a phone or on Steam. Nothing here is claimed to fix a dip or a hitch: what changes on a device is to be
+confirmed by a device log.
+
+**Issue #21** (a player, build 30, Galaxy S26 Ultra at 120 Hz, unlock-all profile): the frame rate drops by 15-20% in
+combat; the log has `json normalize` lines of 85-432 ms in the middle of matches (on the game thread, by the player's
+reading); the player suspected the hitch probe of making hitches longer; the step gate's status line counted 9,856 waits in
+20 minutes (the longest 8 ms).
+
+What the code says about the suspicions:
+
+- The HITCH snapshot itself reads `/proc/self/task` from the watchdog's own thread (no game-thread work), but the hitch
+  dumps do not stay off the game thread: Mono's managed dump (build 32, the first 3 hitches of a start) suspends every
+  managed thread, the game thread included, while it runs, and the native view reads every thread's `/proc` files and
+  stacks and allocates while the hitch lasts. So a dumped hitch can be longer than it would have been; the other hitches are
+  not affected by the probe.
+- `logging.fileLevel` was `debug` by default: every request and response body went to `server.log`, mid-match too (the
+  profile saves' bodies are hundreds of KB with an unlock-all profile). Written by the server's threads, not the game
+  thread, but it costs CPU and garbage on a phone where the game shares the cores.
+- The normalizes: build 30 cached the result per input text, so each one logged is a new text (a new save). Which World
+  saves mid-match and why is the subject of the autosave part; this part makes the log say it.
+
+**The changes (part 1):**
+
+- **Hitch dumps opt-in.** New key `diagnostics.hitchDumps` (default 0, 0-10, Android only; on the settings page as "Thread
+  dumps of hitches per start"): how many hitches of a start get a thread dump, managed (Mono's dump, at least 5 s apart)
+  or else native, both kinds counted together. `diagnostics.threadDump` now covers only the STALL dumps (15 s and 180 s)
+  and stays on. The watchdog itself stays on: STALL reports, `HITCH:` lines with the cheap `/proc/self/task` snapshot and
+  `hitch over` lines, which now end with `dumped: a managed thread dump`, `dumped: a native thread dump`, `not dumped
+  (hitch dumps are off)` or `not dumped (only the first N of a start)`. One `[watchdog] hitch probe on (...)` line per start
+  says what this start dumps.
+- **server.log at `info`.** The default of `logging.fileLevel` is `info` (one line per request, no bodies). A settings.json
+  without the new marker `logging.fileLevelVersion` (33) that stored `debug` (every file written before build 33) gets
+  `info` once, with one `settings: logging.fileLevel changed once from debug to info ...` line; `debug` chosen afterwards is
+  kept, other stored levels are never touched (`Settings.MigrateDefaults`, the same pattern as build 30's
+  `crm.botNamesVersion`).
+- **Diagnostics mode (for bug reports).** New switch `diagnostics.mode` (default off; Android and PC): while it is on, each
+  start runs with `server.log` at debug detail (`ServerOptions.FileLevelAtLeast`, so the stored `logging.fileLevel` stays
+  as it is and the settings page shows it unchanged) and at least 3 hitch dumps (Android); the embedded host counts the
+  starts in `diagnostics.modeStartsLeft` (`Settings.BeginDiagnosticsModeStart`, once per start, before the server loads
+  its copy) and the third start turns the switch off for the next one. Off clears a leftover count, so turning it on again
+  gives a new run of 3. A broken settings.json is never written. The `[status]` lines have a `diagnostics:` part (`mode on,
+  start 2 of 3 (server.log at debug detail); 3 hitch dumps per start` or `mode off; 0 hitch dumps per start`). The standalone
+  server ignores the switch.
+- **Help texts** for `logging.fileLevel`, `gameLog.file`, `diagnostics.watchdog` and `diagnostics.threadDump` (they were
+  empty), and for the two new keys.
+- **Frame times per match** (watchdog, no IL change, nothing on the game thread): every 100 ms poll of the hitch probe
+  reads the game's last frame time (`GameApplication.time`, the dt `UpdateWorlds` adds to `totalTime`; the same field in the
+  Steam 1.17.30 `Gameloft.Engine.dll`) when the frame clock moved, and counts it in a histogram: samples, mean, longest, and
+  how many were over 8.3, 11.1, 16.7 and 33.3 ms (120, 90, 60 and 30 FPS). It restarts at every match (the GS lobbyconfigs
+  requests) with one line for the one that ended: `[watchdog] frames: match 3 (from its GS lobbyconfigs to the next
+  match's): 1520 frame-time samples (the game's last frame, one per 100 ms poll): mean 9.1 ms, longest 52.0 ms; over 8.3 ms
+  41.0% (623), ...; 1 hitch of 700 ms or more` (also `before the first match`); the `[status]` lines show the current one.
+  These are samples (about one frame in 12 at 120 FPS), not every frame; a per-frame count would need a hook in every
+  frame, which this part does not add.
+- **The `json normalize` line** now says on which thread it ran (`thread 'name' #id (the game thread)` or `(not the game
+  thread)`, from the watchdog's first heartbeat, which now records the game thread's managed id:
+  `GameThreadWatchdog.GameManagedThreadId`, also for the step gate's per-waiter counters of the other part), the garbage
+  collections during it (`GC gen0 +a, gen1 +b`), the game methods that asked for it (the same caller chain as the
+  `profile:` lines), and the last profile save's World with how long before the normalize it started (`the last profile
+  save: the GS World's, 12.3 ms before`).
+- **Profile saves per World**: the `[status]` line's data-hooks part ends with `profile saves by World: GS 5, TS 3, client
+  2 (match 4 so far: GS 2)` (every `TObject.FromObject` of a `GameObject`, counted past the 40-line limit of the `profile:`
+  lines; the last save's World and time are kept past it too).
+- **Dump headers**: the native view's and the managed dump's header lines end with `; N ms into the capture, GC gen0 +a,
+  gen1 +b since it started`, so a dump's own cost can be told from the hitch.
+- `McvsVersion.Build` 33.
+
+**Defaults after this part:** `diagnostics.watchdog` true, `diagnostics.threadDump` true (STALL only),
+`diagnostics.hitchDumps` 0, `diagnostics.mode` false, `logging.fileLevel` info. The embedded host writes
+`diagnostics.mode` (both platforms) and `diagnostics.hitchDumps` (Android) into settings.json for the page.
+
+**Not checked:** on a phone (all of it); on Steam: the PC suites ran against the Steam files in this environment, but the
+game was not started on Windows (the `frames:` lines, the `diagnostics:` status part and the diagnostics mode's debug
+server.log are not checked there); the Steam files here have no `Assets` folder and an incomplete `Data` folder, and the
+Android data pack is not present, so the tests that need them failed for that reason only (listed under Tests above).
+
+**Not done in this part (open):**
+
+- The per-World update time on the game thread: there is no existing hook around `World.Update(dt)` (the loop in
+  `GameApplication.UpdateWorlds`); measuring it would need an IL probe there (a clock read before and after each
+  `item.Update(dt)`, fingerprinted with the game's code as fallback).
+- An allocation-light native view (the hitch dumps are off by default now instead).
+- The step gate's counters per waiter and per World kind, the step gate's modes, and the GS World's mid-match autosave:
+  the other parts of build 33.
+
+**Checklist (phone):** a start with the default settings: one `[watchdog] hitch probe on (...); no hitch dumps
+(settings diagnostics.hitchDumps 0); stall dumps on` line; no `threaddump-hitch-*.txt` file; every `hitch over` line ends
+with `not dumped (hitch dumps are off)`; `server.log` without request bodies, and, on a settings.json from build 32, one
+`settings: logging.fileLevel changed once from debug to info` line in bootstrap.log (not at the next start); play 2-3
+matches on the 120 Hz screen: one `frames: match N` line per match (how many samples over 8.3 and 16.7 ms in combat), the
+`json normalize` lines (thread, GC counts, callers, the last save's World and how long before) and the `[status]` line's
+`profile saves by World` part; whether the dips feel different from build 32. Then turn on **Diagnostics mode (for bug
+reports)**, restart: `settings: diagnostics mode, start 1 of 3`, `diagnostics: mode on, start 1 of 3` in the status line,
+request bodies in server.log, the first 3 hitches dumped (`dumped: ...`, the dump headers' `N ms into the capture, GC ...`);
+after the third start the switch is off on the page. Send the logs.
 
 ## Build 32 (November 2026): the template reader without its quadratic name scan (the 27.7 s agent-select freeze), the same for the saves' writer and the loads' merge, a profile lock left by an earlier start answered as released, managed dumps at the first hitches
 

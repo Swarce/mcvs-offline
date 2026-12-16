@@ -205,7 +205,11 @@ since build 27; `[boot] patches: … fpslimit yes`).
   `%TEMP%\McvsOffline\logs\`. Debug output also goes to `OutputDebugString` (DebugView, or the kit's `watch`).
   Both folders are cleaned at every start: each start begins new log files (the previous start's are usually the `.1` files)
   and the logs of older starts are deleted (setting `logging.keepStarts`, default 1: this start and the previous one).
-  So run `collect` before you start the game twice more.
+  So run `collect` before you start the game twice more. Since build 33 `server.log` records at `info` (one line per
+  request; a `debug` stored by an earlier build becomes `info` once). For a bug report turn on **Diagnostics mode (for bug
+  reports)** on the settings page (Diagnostics): the next 3 starts record at `debug` (every request and response), then it
+  turns itself off. The PC takes no thread dumps, so the mode's hitch dumps do nothing there; the `HITCH` lines and the
+  per-match `frames:` lines of the watchdog work the same (not yet checked on Windows).
 * If the game misbehaves, close capture and overlay tools and try again.
 * **The port is busy** (from build 26). When another program holds 127.0.0.1:51780 at start, or Windows reserves it
   (Hyper-V/WSL excluded port ranges: `netsh int ipv4 show excludedportrange protocol=tcp`), the game does not wait for it:

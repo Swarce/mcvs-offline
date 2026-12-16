@@ -279,7 +279,11 @@ Build 29 is the **1.0 release**. Build 30 smooths the match start and the result
 names off (the leaderboard rivals keep theirs). Build 31 removes the three `MCVS_Meta.xlsx` parses per bot during agent
 selection, the main cost of the stutter every 5 s there (to be confirmed on a device). Build 32 makes the template reader
 find a JSON object's properties with a dictionary: each bot's copy of the unlock-all profile at agent selection (about 4 s
-each on the owner's phone, 27.7 s for 7 bots) and every profile load and reload (to be confirmed on a device).
+each on the owner's phone, 27.7 s for 7 bots) and every profile load and reload (to be confirmed on a device). Build 33
+(issue #21, FPS dips in combat on a 120 Hz phone) makes the heavy diagnostics opt-in (no thread dumps at hitches,
+server.log at `info` instead of `debug`), adds a **Diagnostics mode (for bug reports)** switch that turns them on for 3
+starts, and logs a frame-time summary per match and more about the mid-match JSON normalizes (whether the dips change is
+not confirmed on a device yet).
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).
@@ -295,6 +299,9 @@ Bug reports from real devices are the most useful contribution. Please include:
 - the player build (on the MCVS Encore page, under Status), your phone model and Android version;
 - what you did and what happened; for a hang, wait at least 60 seconds before closing the game, so the watchdog can log
   what it waits for;
+- for stutters or freezes, turn on **Diagnostics mode (for bug reports)** (MCVS Encore page › Settings › Diagnostics,
+  build 33 and later) first, restart the game and play until it happens: for 3 starts the logs carry the request bodies
+  and thread dumps of the first hitches;
 - the logs. On the phone: MCVS Encore page › Logs › **Build**, then **Share** (the "Recent" scope stays under 8 MB).
   Without the page: Files › Downloads › MCVS-Offline, the files of the newest start. With a PC:
   `adb logcat -s McvsOffline mono-stdout`.

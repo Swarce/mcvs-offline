@@ -48,6 +48,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Matches(@"for \d+ ms; frame clock \(totalTime\) unchanged for \d+ ms", hitch);
                 string over = notices.Single(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal));
                 int waited = int.Parse(Regex.Match(over, @"finished a frame again after about (\d+) ms \(hitch 1 of this start\)").Groups[1].Value);
+                // Build 33: "hitch over" says whether the hitch was dumped; the heartbeat recorded the game thread's managed id.
+                Assert.EndsWith("; dumped: a native thread dump", over);
+                Assert.Equal(game.ThreadId, GameThreadWatchdog.GameManagedThreadId);
                 Assert.InRange(waited, 1300, 3000);
                 Assert.True(SpinWait.SpinUntil(() => dumps.Count == 1, 5000));
                 Assert.Equal(1, watchdog.Hitches);
@@ -56,6 +59,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 // A second hitch: noticed and measured; no second dump (HitchDumps 1).
                 game.Block(1000);
                 Assert.True(SpinWait.SpinUntil(() => notices.Count(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)) == 2, 10000));
+                Assert.EndsWith("; not dumped (only the first 1 of a start)", notices.Last(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)));
                 Assert.Equal(2, watchdog.Hitches);
                 Thread.Sleep(300);
                 Assert.Single(dumps);
@@ -66,6 +70,110 @@ namespace McvsOffline.Embed.Tests.Embedded
                 watchdog.Stop();
                 game.Stop();
                 HitchGame.Instance = null;
+            }
+        }
+
+        /// <summary>
+        /// Build 33 (issue #21): the host's default of no hitch dumps (diagnostics.hitchDumps 0): the HITCH snapshot and "hitch over"
+        /// still come, no dump is started, and "hitch over" says so.
+        /// </summary>
+        [Fact]
+        public void WithHitchDumpsOffAHitchGetsItsLinesAndNoDump()
+        {
+            var notices = new ConcurrentQueue<string>();
+            var dumps = new ConcurrentQueue<int>();
+            var game = new HitchGame9();
+            HitchGame9.Instance = game;
+            var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, (tid, comm) => dumps.Enqueue(tid))
+            {
+                Notice = s => notices.Enqueue(s),
+                HitchMs = 400,
+                HitchDumps = 0,
+                HitchDump = (tid, comm) => dumps.Enqueue(-tid),
+                HitchManagedDump = (tid, comm) => dumps.Enqueue(-tid),
+                HitchManagedDumps = 0,
+            };
+            Assert.True(watchdog.Bind(typeof(HitchGame9)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                game.Block(1200);
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)), 10000),
+                            string.Join("\n", notices));
+                Assert.Single(notices, n => n.StartsWith("[watchdog] HITCH: ", StringComparison.Ordinal));
+                Assert.EndsWith("(hitch 1 of this start); not dumped (hitch dumps are off)",
+                                notices.Single(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)));
+                Thread.Sleep(300);
+                Assert.Empty(dumps);
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                HitchGame9.Instance = null;
+            }
+        }
+
+        /// <summary>
+        /// Build 33 (issue #21): the probe's polls sample the game's last frame time (<c>GameApplication.time</c>) into a histogram
+        /// that restarts at every match with one "frames:" line for the one that ended (before the first match included).
+        /// </summary>
+        [Fact]
+        public void FrameTimesGetAHistogramPerMatch()
+        {
+            var notices = new ConcurrentQueue<string>();
+            var game = new HitchGame8();
+            HitchGame8.Instance = game;
+            int match = 0;
+            game.FrameSeconds = 0.008;
+            var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                HitchMs = GameThreadWatchdog.DefaultHitchMs,
+                MatchNumber = () => Volatile.Read(ref match),
+            };
+            Assert.True(watchdog.Bind(typeof(HitchGame8)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watchdog.FrameSamples >= 5, 10000));
+                Assert.Contains("; frames so far: ", watchdog.Describe());
+                Volatile.Write(ref match, 1);
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal)), 5000));
+                string before = notices.Single(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal));
+                Assert.StartsWith("[watchdog] frames: before the first match: ", before);
+                Assert.Contains(" frame-time samples (the game's last frame, one per 100 ms poll): mean 8.0 ms, longest 8.0 ms; over 8.3 ms 0.0% (0), " +
+                                "over 11.1 ms 0.0% (0), over 16.7 ms 0.0% (0), over 33.3 ms 0.0% (0); 0 hitches of 700 ms or more", before);
+                Assert.EndsWith("; the next histogram starts now", before);
+
+                // Match 1: 20 ms frames, then a 40 ms one; the line comes when match 2 begins.
+                // (The poll that wrote the line may sample one last 8 ms frame into match 1.)
+                game.FrameSeconds = 0.020;
+                Thread.Sleep(600);
+                game.FrameSeconds = 0.040;
+                Thread.Sleep(400);
+                Assert.Contains("; frames of match 1: ", watchdog.Describe());
+                Volatile.Write(ref match, 2);
+                Assert.True(SpinWait.SpinUntil(() => notices.Count(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal)) == 2, 5000));
+                string first = notices.Last(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal));
+                Assert.StartsWith("[watchdog] frames: match 1 (from its GS lobbyconfigs to the next match's): ", first);
+                Assert.Contains("longest 40.0 ms; over 8.3 ms ", first);
+                var over16 = Regex.Match(first, @"over 16\.7 ms \d+\.\d% \((\d+)\)");
+                Assert.True(over16.Success, first);
+                Assert.True(int.Parse(over16.Groups[1].Value) >= 3, first);
+                var over33 = Regex.Match(first, @"over 33\.3 ms (\d+\.\d)% \((\d+)\)");
+                Assert.True(over33.Success, first);
+                Assert.InRange(int.Parse(over33.Groups[2].Value), 1, 100);
+                Assert.True(double.Parse(over33.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) < 100.0, first);
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                HitchGame8.Instance = null;
             }
         }
 
@@ -383,6 +491,15 @@ namespace McvsOffline.Embed.Tests.Embedded
             /// <summary>Like <c>GameApplication.totalTime</c>: advanced every frame (the watchdog reads it by reflection).</summary>
             internal double totalTime;
 
+            /// <summary>Like <c>GameApplication.time</c>: the last frame's dt in seconds (build 33's frame-time samples read it).</summary>
+            internal double time;
+
+            /// <summary>The dt each frame reports (the loop itself still sleeps 16 ms).</summary>
+            public double FrameSeconds = 0.016;
+
+            /// <summary>The fake game thread's managed id.</summary>
+            public int ThreadId;
+
             /// <summary>Like <c>GameApplication.Interrupted</c>: true in the background, where no frame runs.</summary>
             public bool Interrupted { get; set; }
 
@@ -399,6 +516,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             {
                 new Thread(() =>
                 {
+                    ThreadId = Environment.CurrentManagedThreadId;
                     while (!stopped)
                     {
                         int block = Interlocked.Exchange(ref blockMs, 0);
@@ -413,6 +531,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                             Thread.Sleep(16);
                             continue;
                         }
+                        Volatile.Write(ref time, FrameSeconds);
                         Volatile.Write(ref totalTime, totalTime + 0.016);
                         while (queue.TryDequeue(out var item)) item.Item1(item.Item2);
                         Thread.Sleep(16);
@@ -479,6 +598,16 @@ namespace McvsOffline.Embed.Tests.Embedded
         private sealed class HitchGame7 : GameLoop
         {
             public static HitchGame7 Instance { get; set; }
+        }
+
+        private sealed class HitchGame8 : GameLoop
+        {
+            public static HitchGame8 Instance { get; set; }
+        }
+
+        private sealed class HitchGame9 : GameLoop
+        {
+            public static HitchGame9 Instance { get; set; }
         }
     }
 

@@ -59,11 +59,14 @@ namespace McvsOffline.Embedded.Diagnostics
             }
             try
             {
+                // Build 33 (issue #21): each header says how long after the capture's start it was written and how many garbage
+                // collections ran meanwhile, so a dump's own cost can be told from the hitch it describes.
+                var clock = new CaptureClock();
                 var scan = new List<int>();
                 if (gameTid > 0) scan.Add(gameTid);
                 if (scanTids != null) foreach (int t in scanTids) if (t > 0 && !scan.Contains(t)) scan.Add(t);
-                NativeView(scan, emit);
-                if (managedDumpFile != null) ManagedDump(managedDumpFile, managedTimeoutMs, emit, managedThreads);
+                NativeView(scan, emit, clock);
+                if (managedDumpFile != null) ManagedDump(managedDumpFile, managedTimeoutMs, emit, managedThreads, clock);
             }
             catch (Exception ex)
             {
@@ -114,7 +117,23 @@ namespace McvsOffline.Embedded.Diagnostics
 
         // ------------------------------------------------------------------------------------------------ native view
 
-        private static void NativeView(List<int> scan, Action<string> emit)
+        /// <summary>The capture's start (Environment.TickCount) and GC counts, for the headers' "N ms into the capture, GC +a/+b".</summary>
+        internal sealed class CaptureClock
+        {
+            private readonly int started = Environment.TickCount;
+            private readonly int gen0 = GC.CollectionCount(0);
+            private readonly int genMax = GC.CollectionCount(GC.MaxGeneration);
+
+            /// <summary>"; 12 ms into the capture, GC gen0 +0, gen1 +0 since it started".</summary>
+            public string Describe()
+            {
+                int max = GC.MaxGeneration;
+                return "; " + Str(Environment.TickCount - started) + " ms into the capture, GC gen0 +" + Str(GC.CollectionCount(0) - gen0) +
+                       (max > 0 ? ", gen" + Str(max) + " +" + Str(GC.CollectionCount(max) - genMax) : "") + " since it started";
+            }
+        }
+
+        private static void NativeView(List<int> scan, Action<string> emit, CaptureClock clock)
         {
             int was = SafePrctl(PR_GET_DUMPABLE, 0);
             bool raised = was == 0 && SafePrctl(PR_SET_DUMPABLE, 1) == 0;
@@ -127,7 +146,8 @@ namespace McvsOffline.Embedded.Diagnostics
                 var sb = new StringBuilder();
                 sb.Append("[threaddump] native view: dumpable ").Append(Str(was)).Append(raised ? " (raised to 1 for the reads)" : "")
                   .Append(", /proc/self/mem ").Append(!memory.Direct ? "open" : "unavailable (errno " + Str(memory.OpenErrno) + "): stacks read directly, futex words skipped").Append(", ").Append(Str(maps.Count))
-                  .Append(" mappings, arch ").Append(maps.Arch).Append(", fd 1 -> ").Append(ReadLink("/proc/self/fd/1") ?? "?").Append('\n');
+                  .Append(" mappings, arch ").Append(maps.Arch).Append(", fd 1 -> ").Append(ReadLink("/proc/self/fd/1") ?? "?");
+                int headerAt = sb.Length;
                 sb.Append("  tid comm state wchan | syscall (futex: word -> mapping, op, timeout) | pc\n");
                 foreach (int tid in NativeThreads.Tids())
                 {
@@ -140,6 +160,8 @@ namespace McvsOffline.Embedded.Diagnostics
                     sb.Append("  ").Append(Str(tid)).Append(" '").Append(comm).Append("' ").Append(stat == null ? "?" : stat[0])
                       .Append(' ').Append(wchan).Append(" | ").Append(sc.Describe(maps, memory)).Append('\n');
                 }
+                // The thread list is read before the header's time: the time covers it.
+                sb.Insert(headerAt, (clock != null ? clock.Describe() : "") + "\n");
                 Emit(emit, sb.ToString());
 
                 if (!StackScanSupported(maps.Arch, IntPtr.Size))
@@ -328,7 +350,7 @@ namespace McvsOffline.Embedded.Diagnostics
             return threadBlock != null && threadBlock.IndexOf("(wrapper native-to-managed)", StringComparison.Ordinal) >= 0;
         }
 
-        private static void ManagedDump(string path, int timeoutMs, Action<string> emit, Func<string, bool> managedThreads)
+        private static void ManagedDump(string path, int timeoutMs, Action<string> emit, Func<string, bool> managedThreads, CaptureClock clock)
         {
             string binding = MonoRuntime.Bind();
             if (binding == null)
@@ -396,7 +418,7 @@ namespace McvsOffline.Embedded.Diagnostics
               .Append(finished ? "complete" : "NOT complete (the finalizer thread did not finish it: see its line in the native view)")
               .Append(" after ").Append(Str(elapsed)).Append(" ms (polled every 50 ms), ").Append(Str(size)).Append(" bytes, completion by ")
               .Append(flag != 0 ? "thread_dump_requested @0x" + Hex(flag) : "file size").Append(", fd 1 was ").Append(fd1 ?? "?")
-              .Append(", file ").Append(path).Append('\n');
+              .Append(", file ").Append(path).Append(clock != null ? clock.Describe() : "").Append('\n');
             Emit(emit, sb.ToString());
             string text = null;
             try

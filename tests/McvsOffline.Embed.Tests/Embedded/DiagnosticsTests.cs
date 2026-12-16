@@ -725,6 +725,8 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
             string all = string.Join("\n", sections);
             Assert.StartsWith("[threaddump] native view: dumpable ", sections[0]);
+            // Build 33: the header says how long the thread list took and the garbage collections meanwhile.
+            Assert.Matches(@"^\[threaddump\] native view: [^\n]*; \d+ ms into the capture, GC gen0 \+\d+, gen2 \+\d+ since it started\n", sections[0]);
             string line = sections[0].Split('\n').Single(l => l.StartsWith("  " + blockedTid + " ", StringComparison.Ordinal));
             Assert.Contains("futex(", line);   // syscall readable (dumpable raised and restored)
             Assert.Contains("timeout none (untimed wait)", line);

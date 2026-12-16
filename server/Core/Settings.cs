@@ -40,6 +40,25 @@ namespace McvsOffline.Server.Core
         /// <summary>The value of <see cref="BotNamesVersionKey"/>: the build whose default (off) the stored value follows.</summary>
         public const long BotNamesVersion = 30;
 
+        /// <summary>
+        /// Marker of the build-33 change of <c>logging.fileLevel</c> from "debug" to "info" (issue #21: every request and response
+        /// body went to server.log in the middle of a match). Every settings.json written before build 33 stored "debug" (the then
+        /// default), so a stored "debug" without this marker becomes "info" once; a player who chooses debug from build 33 on keeps it.
+        /// </summary>
+        public const string FileLevelVersionKey = "logging.fileLevelVersion";
+
+        /// <summary>The value of <see cref="FileLevelVersionKey"/>: the build whose default ("info") the stored value follows.</summary>
+        public const long FileLevelVersion = 33;
+
+        /// <summary>The settings page's "Diagnostics mode (for bug reports)" switch (build 33): see <see cref="BeginDiagnosticsModeStart"/>.</summary>
+        public const string DiagnosticsModeKey = "diagnostics.mode";
+
+        /// <summary>How many more starts the diagnostics mode runs (written by <see cref="BeginDiagnosticsModeStart"/>, not on the page).</summary>
+        public const string DiagnosticsModeStartsLeftKey = "diagnostics.modeStartsLeft";
+
+        /// <summary>The diagnostics mode lasts this many starts, then turns itself off.</summary>
+        public const int DiagnosticsModeStarts = 3;
+
         private readonly object gate = new object();
         private readonly Dictionary<string, object> values;
         private readonly Dictionary<string, object> overrides = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -91,7 +110,8 @@ namespace McvsOffline.Server.Core
 
             var logging = new Dictionary<string, object>(StringComparer.Ordinal);
             logging["consoleLevel"] = "info";
-            logging["fileLevel"] = "debug";
+            // Build 33 (issue #21): "info"; an older settings.json's stored "debug" is changed once (MigrateDefaults).
+            logging["fileLevel"] = "info";
             logging["bodyLimit"] = 64L * 1024;
             logging["fileMaxBytes"] = 5L * 1024 * 1024;
             logging["fileCount"] = 5L;
@@ -421,7 +441,7 @@ namespace McvsOffline.Server.Core
 
         public LogLevel ConsoleLogLevel { get { return LogEntry.ParseLevel(GetString("logging.consoleLevel", "info"), LogLevel.Info); } }
 
-        public LogLevel FileLogLevel { get { return LogEntry.ParseLevel(GetString("logging.fileLevel", "debug"), LogLevel.Debug); } }
+        public LogLevel FileLogLevel { get { return LogEntry.ParseLevel(GetString("logging.fileLevel", "info"), LogLevel.Info); } }
 
         /// <summary>Maximum characters of a request body/parameter written to the normal request log.</summary>
         public int LogBodyLimit { get { return (int)Num.Clamp(GetLong("logging.bodyLimit", 64 * 1024), 256, 64L * 1024 * 1024); } }
@@ -463,26 +483,103 @@ namespace McvsOffline.Server.Core
         }
 
         /// <summary>
-        /// One-time changes of stored values whose default changed (<see cref="BotNamesVersionKey"/>). Reads and writes the
-        /// document only, never the overrides. True when the document changed (the caller saves it).
+        /// One-time changes of stored values whose default changed (<see cref="BotNamesVersionKey"/>, <see cref="FileLevelVersionKey"/>).
+        /// Reads and writes the document only, never the overrides. True when the document changed (the caller saves it).
         /// </summary>
         private bool MigrateDefaults(Log log)
         {
             lock (gate)
             {
+                bool changed = false;
                 long? version = JsonValue.AsLong(JsonPath.Get(values, BotNamesVersionKey));
-                if (version.HasValue && version.Value >= BotNamesVersion) return false;
-                if (JsonValue.AsBool(JsonPath.Get(values, "crm.botNames")) == true)
+                if (!version.HasValue || version.Value < BotNamesVersion)
                 {
-                    JsonPath.Set(values, "crm.botNames", false);
-                    log.Info("settings: crm.botNames turned off once (build 30: the in-match bots use the game's own names by default; " +
-                             "builds 28 and 29 stored true for a reset or a toggle back on). Turn 'Generated bot names' on again to keep them.");
+                    if (JsonValue.AsBool(JsonPath.Get(values, "crm.botNames")) == true)
+                    {
+                        JsonPath.Set(values, "crm.botNames", false);
+                        log.Info("settings: crm.botNames turned off once (build 30: the in-match bots use the game's own names by default; " +
+                                 "builds 28 and 29 stored true for a reset or a toggle back on). Turn 'Generated bot names' on again to keep them.");
+                    }
+                    JsonPath.Set(values, BotNamesVersionKey, BotNamesVersion);
+                    changed = true;
                 }
-                JsonPath.Set(values, BotNamesVersionKey, BotNamesVersion);
-                effective = null;
-                return true;
+                long? levelVersion = JsonValue.AsLong(JsonPath.Get(values, FileLevelVersionKey));
+                if (!levelVersion.HasValue || levelVersion.Value < FileLevelVersion)
+                {
+                    string stored = JsonValue.AsString(JsonPath.Get(values, "logging.fileLevel"));
+                    if (string.Equals(stored, "debug", StringComparison.OrdinalIgnoreCase))
+                    {
+                        JsonPath.Set(values, "logging.fileLevel", "info");
+                        log.Info("settings: logging.fileLevel changed once from debug to info (build 33: request and response bodies no longer go " +
+                                 "to server.log by default). Choose debug again under Diagnostics, server.log detail, to keep them; " +
+                                 "'Diagnostics mode (for bug reports)' turns it on for 3 starts.");
+                    }
+                    JsonPath.Set(values, FileLevelVersionKey, FileLevelVersion);
+                    changed = true;
+                }
+                if (changed) effective = null;
+                return changed;
             }
         }
+
+        /// <summary>
+        /// The diagnostics mode at the start of a process (the embedded host, once per start, after <see cref="Load"/>): while
+        /// <see cref="DiagnosticsModeKey"/> is true, this start runs in it (server.log at debug detail, hitch dumps; the host applies
+        /// them) and <see cref="DiagnosticsModeStartsLeftKey"/> counts down from <see cref="DiagnosticsModeStarts"/>; the start that
+        /// uses the last one turns the switch off for the next start. With the switch off a leftover count is cleared, so turning it
+        /// on again starts a new run of <see cref="DiagnosticsModeStarts"/>. Saves the file when it changed (not for a fallback
+        /// instance or in-memory settings; a failed save is logged and the start still runs in the mode). Returns the starts this
+        /// one was (1 = the first of the run), or 0 when the mode is off. Thread-safe; never throws.
+        /// </summary>
+        public int BeginDiagnosticsModeStart(Log log)
+        {
+            log = log ?? Log.Null;
+            int number;
+            int left;
+            lock (gate)
+            {
+                bool on = JsonValue.AsBool(JsonPath.Get(values, DiagnosticsModeKey)) == true;
+                long? stored = JsonValue.AsLong(JsonPath.Get(values, DiagnosticsModeStartsLeftKey));
+                if (!on)
+                {
+                    if (!stored.HasValue || stored.Value == 0) return 0;
+                    JsonPath.Set(values, DiagnosticsModeStartsLeftKey, 0L);
+                    effective = null;
+                    number = 0;
+                    left = 0;
+                }
+                else
+                {
+                    long current = stored.HasValue && stored.Value > 0 && stored.Value <= DiagnosticsModeStarts ? stored.Value : DiagnosticsModeStarts;
+                    left = (int)current - 1;
+                    number = DiagnosticsModeStarts - left;
+                    JsonPath.Set(values, DiagnosticsModeStartsLeftKey, (long)left);
+                    if (left == 0) JsonPath.Set(values, DiagnosticsModeKey, false);
+                    effective = null;
+                }
+            }
+            DiagnosticsModeStart = number;
+            if (number > 0)
+            {
+                log.Info("settings: diagnostics mode, start " + number.ToString(System.Globalization.CultureInfo.InvariantCulture) + " of " +
+                         DiagnosticsModeStarts.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                         ": server.log at debug detail and thread dumps of the first hitches of this start" +
+                         (left == 0 ? "; the switch turns itself off for the next start" : ""));
+            }
+            if (FilePath == null || IsFallback) return number;
+            try
+            {
+                Save();
+            }
+            catch (Exception ex)
+            {
+                log.Warn("cannot save " + FilePath + " (diagnostics mode count)", ex);
+            }
+            return number;
+        }
+
+        /// <summary>What <see cref="BeginDiagnosticsModeStart"/> returned for this instance (0: not in the diagnostics mode).</summary>
+        public int DiagnosticsModeStart { get; private set; }
 
         private static bool HasMissingKeys(Dictionary<string, object> defaults, Dictionary<string, object> actual)
         {
