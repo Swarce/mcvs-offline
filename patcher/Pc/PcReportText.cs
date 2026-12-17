@@ -26,6 +26,21 @@ namespace McvsOffline.Patcher.Pc
             }
         }
 
+        /// <summary>
+        /// A version as people read it: a bare build number ("37", the version since build 37) gives "build 37"; anything else
+        /// (an install.json of build 36 or older says "0.1.0") stays as it is; null or empty gives "?". The same rule as the
+        /// server's McvsVersion.Describe, which the patcher does not reference.
+        /// </summary>
+        public static string VersionText(string version)
+        {
+            if (string.IsNullOrEmpty(version)) return "?";
+            foreach (char c in version)
+            {
+                if (c < '0' || c > '9') return version;
+            }
+            return "build " + version;
+        }
+
         public static List<string> Status(PcStatusReport r)
         {
             var lines = new List<string>();
@@ -39,7 +54,7 @@ namespace McvsOffline.Patcher.Pc
             lines.Add("game running: " + (r.GameRunning ? "yes" : "no"));
             if (r.Manifest != null)
             {
-                lines.Add("installed by: " + r.Manifest.InstallerName + " " + r.Manifest.InstallerVersion + " (server build " + (r.Manifest.ServerBuild ?? "?") + ") at " +
+                lines.Add("installed by: " + r.Manifest.InstallerName + " " + VersionText(r.Manifest.InstallerVersion) + " (server build " + (r.Manifest.ServerBuild ?? "?") + ") at " +
                           r.Manifest.WrittenUtc + "; patches " + string.Join(",", r.Manifest.Patches));
             }
             if (r.ManifestError != null) lines.Add("install.json: " + r.ManifestError);

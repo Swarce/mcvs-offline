@@ -1114,7 +1114,13 @@ ExeConfig.cs` `OwnerComment`).
 }
 ```
 
-Keys in this order; paths relative to the game folder with `/`; MiniJson-compatible (the host reads it, §6.2). The keys
+Since build 37 the build number is the version: a new install writes `"installer": {"version": "37", "serverBuild": "37"}`
+and `"serverVersion": "37"` (the kit's informational version is Directory.Build.props' `McvsBuild`; the server DLL's
+`McvsVersion.Current` is its build); an install of build 36 or older keeps `"0.1.0"` and `"0.1.0-dev"`, which every
+reader still accepts. `status` prints `installed by: McvsOffline.PcKit build 37 (server build 37)` (an older install:
+`McvsOffline.PcKit 0.1.0 (server build 36)`), the kit's menu `MCVS Encore build 37 - PC kit`, and every `pc-kit.log`
+command header and `summary.txt` `kit build 37, sha256 …`. The assembly versions do not change (the patched DLLs
+reference the server DLL by its assembly version). Keys in this order; paths relative to the game folder with `/`; MiniJson-compatible (the host reads it, §6.2). The keys
 other readers may use are fixed in §3.10 (Day-0). `mvid` of a written assembly is its `DerivedMvid` (a fresh,
 deterministic "this is our copy" marker, [PP] §2.1).
 

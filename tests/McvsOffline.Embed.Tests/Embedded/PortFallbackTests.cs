@@ -145,6 +145,9 @@ namespace McvsOffline.Embed.Tests.Embedded
         public void ClassifyNeedsTheMcvsServerName()
         {
             Assert.Equal(PortHolderKind.Mcvs, PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-offline\", \"version\": \"0.26\"}").Kind);
+            // Build 37: the version is the build number ("37" reads "MCVS Encore build 37 answers"); an older holder says "0.1.0-dev".
+            Assert.StartsWith("MCVS Encore build 37 answers", PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-offline\", \"version\": \"37\"}").Detail);
+            Assert.StartsWith("MCVS Encore 0.1.0-dev answers", PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-offline\", \"version\": \"0.1.0-dev\"}").Detail);
             Assert.Equal(PortHolderKind.Foreign, PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"nginx\"}").Kind);
             Assert.Equal(PortHolderKind.Foreign, PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-off").Kind);
             Assert.Equal(PortHolderKind.Foreign, PortProbe.Classify("SSH-2.0-OpenSSH_9.6\r\n").Kind);

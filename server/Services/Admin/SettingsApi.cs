@@ -131,6 +131,20 @@ namespace McvsOffline.Server.Services.Admin
                 presets.Add(p);
             }
             body["presets"] = presets;
+
+            // Build 37: the new page's layout (tabs, sections, master switches with their state); groups and presets above stay
+            // as they were for an older page (docs/design/settings-page.md §4.4).
+            string platform = host == null ? null : host.Platform;
+            body["layout"] = SettingsLayout.Describe(platform, key =>
+            {
+                SettingDefinition def = SettingsSchema.Find(key);
+                if (def == null) return null;
+                string ignored;
+                return SettingsSchema.Read(def, Settings, out ignored);
+            });
+            // How many starts the diagnostics mode still runs (host-written, read-only): the page's "2 starts left".
+            object startsLeft = Settings.Get(Settings.DiagnosticsModeStartsLeftKey);
+            body["diagnosticsModeStartsLeft"] = startsLeft is long ? startsLeft : startsLeft is double ? (object)(long)(double)startsLeft : null;
             return body;
         }
 

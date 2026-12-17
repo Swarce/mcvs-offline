@@ -426,6 +426,7 @@ namespace McvsOffline.Tests.Admin
                 Assert.Equal(Path.Combine(s.DataDir, "admin", "exports", file), call[0]);
                 string text = File.ReadAllText(call[0]);
                 Assert.StartsWith("MCVS Encore save of 123456789 (level 37, revision 1)", text);
+                Assert.Contains(", made by MCVS Encore build " + McvsOffline.Server.Core.McvsVersion.Build + ".\n", text);   // build 37: the build is the version
                 Assert.Equal((long)Encoding.UTF8.GetByteCount(text), J(r)["size"]);
                 var parts = SaveTransfer.Extract(text, null);
                 SaveBundle bundle = SaveBundle.Parse(Encoding.UTF8.GetString(SaveTransfer.Decode(parts)), SavesServer.T0);

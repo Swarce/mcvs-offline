@@ -18,7 +18,13 @@
     <EnableSourceLink>false</EnableSourceLink>
     <Features>strict</Features>
 
+    <!-- The assembly version stays 0.1.0 (0.1.0.0): the patched PC game DLLs reference the server assembly by its version.
+         Since build 37 the build number IS the product version (docs/STATUS.md "Build 37"): McvsBuild is the
+         informational version of every tool (the PC kit, the patcher), and it must equal McvsVersion.Build in
+         server/Core/McvsConstants.cs (a test checks both). -->
     <Version>0.1.0</Version>
+    <McvsBuild>37</McvsBuild>
+    <InformationalVersion>$(McvsBuild)</InformationalVersion>
     <Product>MCVS Encore</Product>
     <Company>MCVS Encore contributors</Company>
     <Copyright>MCVS Encore contributors</Copyright>

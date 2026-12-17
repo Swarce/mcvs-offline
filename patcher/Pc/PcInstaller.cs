@@ -709,7 +709,7 @@ namespace McvsOffline.Patcher.Pc
             build = number == null ? null : number.Constant as string;
         }
 
-        /// <summary>This patcher's informational version (Directory.Build.props), without a source-revision suffix.</summary>
+        /// <summary>This patcher's informational version (Directory.Build.props' McvsBuild: "37"), without a source-revision suffix.</summary>
         public static string ToolVersion()
         {
             var attribute = typeof(PcInstaller).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();

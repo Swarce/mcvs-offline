@@ -715,13 +715,14 @@ async function fullRun(url, jar, mode, fx) {
   check(jar.cookies.mcvs_s, 'run 1: no mcvs_s cookie after the session exchange');
   check(p.requests.some((r) => r.method === 'POST' && r.url === '/_mcvs/api/v1/session' && r.status === 200), 'run 1: POST session did not succeed');
   check(p.isShown('screen-status') && /Server/.test(p.text('status-body')), 'run 1: the status screen did not render');
+  check(/MCVS Encore build [0-9]+/.test(p.text('status-body')) && !/dev/.test(p.text('status-body').split('Server')[0]), 'run 1: the status heading does not say "MCVS Encore build N"');
 
   // Every screen.
   await screenCheck(p, 'settings', () => !!p.el('set-instantBots') && !!p.el('grp-gameplay'), '#set-instantBots / #grp-gameplay');
   await screenCheck(p, 'saves', () => p.text('saves-current').length > 10, '#saves-current');
   await screenCheck(p, 'logs', () => p.el('logs-files').children.length > 0, '#logs-files');
   await screenCheck(p, 'actions', () => !!p.el('action-files'), '#action-files');
-  await screenCheck(p, 'about', () => p.text('about-ua') === UA && p.text('about-version') !== '–', '#about-ua / #about-version');
+  await screenCheck(p, 'about', () => p.text('about-ua') === UA && /^MCVS Encore build [0-9]+$/.test(p.text('about-version')), '#about-ua / #about-version (MCVS Encore build N)');
   await screenCheck(p, 'status', () => /Player/.test(p.text('status-body')), '#status-body');
   if (mode === 'fixtures') {
     check(/Notifications\s*not allowed yet; the game asks once at the main menu/.test(p.text('status-body')), 'fixtures: no notification row');
@@ -1313,7 +1314,7 @@ function startFixtures(html) {
   });
   const caps = { openPage: true, shareFile: true, saveToDownloads: true, shareText: true, clipboard: true, toast: true, save: true, exit: true };
   const statusBody = (storage) => ({
-    version: '0.1.0-dev', build: '9',
+    version: '9', build: '9', display: 'MCVS Encore build 9',
     server: { started: ISO(started), uptimeSeconds: Math.round((Date.now() - started) / 1000) + 3600, instance: 'mcvs1a2b3c4d', port, bind: '127.0.0.1', lanMode: false, hostCheck: true, dataDir: '/storage/emulated/0/Android/data/com.gameloft.android.ANMP.GloftMVHM/files/McvsOffline', dataPack: '/storage/emulated/0/Android/data/com.gameloft.android.ANMP.GloftMVHM/files/Data' },
     host: { platform: state.platform, sdkInt: state.platform === 'android' ? 36 : null, deviceId: 'dev', logsDir: '/storage/emulated/0/Android/data/com.gameloft.android.ANMP.GloftMVHM/files/McvsOffline/logs', fallbackLogsDir: null, publicLogsDir: '/storage/emulated/0/Download/MCVS-Offline', mirror: 'active, 3 files, last copy 12 s ago', watchdog: 'game thread tid 1234, paused for the page', browser: 'initialized', browserOpen: true, freeBytes: 12345678901, gameCredential: 'anonymous:a1b2…f9e8', restartVia: 'game', missingJni: [], capabilities: caps,
             relaunchUnconfirmed: true, notifications: 'not allowed yet; the game asks once at the main menu',

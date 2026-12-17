@@ -1086,7 +1086,7 @@ p { margin: 4px 0 8px; }
     var d = S.status;
     var body = clear($('status-body'));
     if (!d) return;
-    add(body, el('h2', null, 'MCVS Encore ' + (d.version || '') + (d.build ? ' (build ' + d.build + ')' : '')));
+    add(body, el('h2', null, versionText(d)));
 
     add(body, el('h3', null, 'Player'));
     var p = d.player;
@@ -2542,9 +2542,16 @@ p { margin: 4px 0 8px; }
     }
   }
 
+  // Build 37: the build number is the version ("MCVS Encore build 37"); an older server sends version "0.1.0-dev" and its build.
+  function versionText(d) {
+    if (d.display) return d.display;
+    if (d.build) return 'MCVS Encore build ' + d.build;
+    return 'MCVS Encore ' + (d.version || '');
+  }
+
   function renderAbout() {
     var d = S.status;
-    $('about-version').textContent = d && d.version ? d.version + (d.build ? ' (build ' + d.build + ')' : '') : '–';
+    $('about-version').textContent = d && (d.display || d.build || d.version) ? versionText(d) : '–';
     $('about-ua').textContent = navigator.userAgent || '–';
   }
 

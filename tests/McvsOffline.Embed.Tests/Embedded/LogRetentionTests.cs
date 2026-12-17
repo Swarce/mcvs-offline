@@ -70,6 +70,23 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
 
         /// <summary>
+        /// Build 37: a start is recorded as "&lt;time&gt; android build 37"; the lines of build 36 and older ("&lt;time&gt; android
+        /// 0.1.0-dev") are still read: only the time counts.
+        /// </summary>
+        [Fact]
+        public void OldAndNewStartLabelsAreBothRead()
+        {
+            string logs = Path.Combine(TestEnvironment.NewTempDir("logret-labels"), "logs");
+            Directory.CreateDirectory(logs);
+            File.WriteAllText(StartsPath(logs), LogRetention.FormatStart(S1) + " android 0.1.0-dev\n");
+            LogRetention current = LogRetention.Begin(logs, S0, 1, "android build 37", Log.Null);
+            Assert.Equal(S1, current.CutoffUtc);
+            Assert.Equal(new[] { "2026-10-28T19:02:11.412Z android 0.1.0-dev", "2026-10-29T08:14:03.020Z android build 37" }, StartLines(logs));
+            LogRetention next = LogRetention.Begin(logs, S0.AddHours(1), 1, "android build 38", Log.Null);
+            Assert.Equal(S0, next.CutoffUtc);
+        }
+
+        /// <summary>
         /// starts.txt is in file order, not time order, once the clock was corrected (a start after the correction is still
         /// appended): the cutoff is the earliest kept start, so no kept start's files are older than it.
         /// </summary>

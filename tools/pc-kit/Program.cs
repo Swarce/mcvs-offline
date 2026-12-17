@@ -329,7 +329,7 @@ namespace McvsOffline.PcKit
         /// <summary>The double-click menu: a numbered list until 0 or the end of the input; <paramref name="run"/> runs a choice.</summary>
         public static int Menu(KitEnvironment env, KitOptions options, Func<KitOptions, int> run)
         {
-            env.Out.WriteLine("MCVS Encore - PC kit " + KitServer.Version());
+            env.Out.WriteLine("MCVS Encore " + KitServer.Label() + " - PC kit");
             while (true)
             {
                 env.Out.WriteLine();

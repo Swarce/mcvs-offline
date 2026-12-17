@@ -146,7 +146,7 @@ namespace McvsOffline.PcSpike
         {
             s.AppendLine("MCVS Encore - PC spike (WP0) summary");
             s.AppendLine("collected:   " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture));
-            s.AppendLine("kit:         McvsOffline.PcSpike " + typeof(Collector).Assembly.GetName().Version + " (server " + McvsOffline.Server.Core.McvsVersion.Current + ")");
+            s.AppendLine("kit:         McvsOffline.PcSpike of " + McvsOffline.Server.Core.McvsVersion.Display);
             s.AppendLine("windows:     " + RuntimeInformation.OSDescription + ", " + RuntimeInformation.OSArchitecture + ", " +
                          Environment.ProcessorCount + " logical CPUs, " +
                          (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024 * 1024)).ToString(CultureInfo.InvariantCulture) + " MB RAM");

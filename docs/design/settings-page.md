@@ -220,6 +220,11 @@ Main flows:
 | **Actions** (`#nav-actions` / `#screen-actions`) | "Where are my files" `#action-files`: data dir, logs dir, `Download/MCVS-Offline/`, the adb commands of PLAYER-SETUP §6/§8, the import folder and which Android versions can write it (§6.8). | Restart the game (`#action-restart`; the confirmation shows the last save time and a checkbox "Restart even if the game does not save (you may lose the progress since 10:42)"; only when the host can); Rebuild the CRM document (`#action-crm-reload`, "takes effect when you close this page"); Grant unlock-all now (`#action-unlock-now`, only when `unlockAll` is on: "starts when you close this page; close it now?"). |
 | **About** (`#nav-about` / `#screen-about`) | Project name, version `#about-version`, one paragraph on what the page is ("runs inside your game; nothing leaves the phone unless you share it"), the WebView user agent `#about-ua`. | Close (`exit:`). |
 
+Build 37 (in progress): the owner chose a redesign, "Liquid glass, redesigned", with feature tabs, master switches and
+fine-tune tabs. Part 1 (on `wip/b37`) serves its layout from the server (§3.4) and makes the version the build number
+(Status and About say "MCVS Encore build 37"); the page above is otherwise unchanged until part 2 rewrites it, and this
+table and §2.1 with it.
+
 ### 2.3 Page technology rules (checked by WP4's tests, §11 item 4)
 
 * One `index.html`, ≤ 200 KB, one inline `<style>`, one inline `<script>`; `<meta charset="utf-8">`,
@@ -293,7 +298,8 @@ no duplicates, stored as one string). Page ranges are tighter than what the modu
 page range. Schema fields per key: `key`, `label`, `help`, `type`, `min`, `max`, `step`, `options`, `pattern`,
 `maxLength`, `default`, `apply`, `editable`, `confirm` (text shown before saving a change), `confirmWhen` (`any`,
 `enable` = false → true, `decrease`), `backupBefore` (the server takes a `presettings` backup of the current player's
-save before saving the change, §4.4).
+save before saving the change, §4.4), and since build 37 `summary` (one plain line for the row; `help` stays the full
+text, §3.4).
 
 ### 3.1 Editable keys
 
@@ -368,7 +374,9 @@ settings.json keeps the key; nothing reads it.)
 | Diagnostics | `diagnostics.threadDump` | Thread dumps on freezes | bool | true | restart | Since build 33 the STALL dumps only (15 s and 180 s). Android only. |
 | Diagnostics | `diagnostics.hitchDumps` | Thread dumps of hitches per start | int 0–10 | 0 | restart | Build 33 (issue #21): the first N hitches after the first match began get a thread dump (Mono's managed dump, at least 5 s apart, else the native view; the two kinds counted together); 0 takes none; the diagnostics mode uses at least 3. Android only. |
 | Diagnostics | `diagnostics.publicLogCopy` | Log copies in Downloads/MCVS-Offline | bool | true | restart | Android 11 and later. |
-| Diagnostics | `tracking.disable` | Block the game's analytics uploads | bool | false | live | |
+| Diagnostics | `tracking.disable` | Block the game's analytics uploads | bool | false | live | Build 37 help: the uploads reach this server, not Gameloft; on, the server refuses them with the code that stops the game sending them; off, it accepts them and stores nothing of them. |
+| This page | `admin.appearance` | Appearance | enum `glass`, `frosted`, `solid` | `glass` | live | Build 37. Read by the page only (no browser storage on the WebView). Glass: translucent header, tab bar and dialogs, blurred where the browser can; Frosted: the same without the blur; Solid: opaque surfaces. The system's reduce-transparency and high-contrast settings win. |
+| This page | `admin.motion` | Motion | enum `auto`, `full`, `reduced` | `auto` | live | Build 37. Read by the page only. Automatic: full motion unless the system asks for reduced motion. |
 | Graphics | `graphics.msaa` | Antialiasing | enum `auto`, `off`, `2x`, `4x`, `8x` | `auto` | restart | ANTIALIASING on the game's PERFORMANCE page: GameOptions `renderTargetMSAA` in the `graphics` rewrite; `auto` leaves the text byte-identical. Android only ([settings-menu.md](settings-menu.md) §2). |
 | Graphics | `graphics.renderScale` | Screen scale | string `^(auto\|[0-9]{1,3})$`, at most 100 | `auto` | restart | SCREEN SCALE on the PERFORMANCE page: `RenderTargetSizeScale` = `v > 0.97 ? 1 : 0.4 + 0.6 v`. From this page: at the next start; the game's PERFORMANCE page applies it at once. Android only. |
 | Graphics | `graphics.lowResMaps` | Low resolution maps | enum `auto`, `on`, `off` | `auto` | restart | LOW RESOLUTION MAPS on the PERFORMANCE page: the levels' low-end layers. From this page: at the next start; the game's PERFORMANCE page applies it from the next level load. Android only. |
@@ -377,6 +385,12 @@ New keys introduced by this design (defaults live in code, nothing is added to `
 `admin.redeemCode`, `crm.newsfeedLink` (editable above), and the file-only keys `admin.enabled` (bool, true; kill
 switch), `admin.openVia` (enum `auto`, `game`, `jni`, `post`; §8.3), `admin.restartVia` (enum `game`, `host`, `none`;
 default `game`; §8.8), `security.hostCheck` (bool, true; the Host allowlist on every route, §5.2).
+
+Build 37 gave every editable key a help text (the seven Live ops keys without one, `economy.collector.itemsPerCrate`,
+`storage.backups.intervalMinutes`, `tracking.disable`) and made `storage.backups.keep`'s help and confirmation agree with
+the code: a lower number deletes the oldest automatic backups beyond it at the next automatic backup; 0 takes no new
+automatic backup and keeps the existing ones (`ProfileBackups.Create` does not prune the automatic pool when the count is
+0). The two page keys form a new group `page` ("This page") before `advanced`, so an older page shows them too.
 
 ### 3.2 Advanced (read-only on the page)
 
@@ -409,6 +423,57 @@ refused the same way.
 
 A preset only fills the controls; Save writes them. It touches only these five keys (a key one preset leaves out goes
 back to its default); the Cosmetic crate's `economy.collector.*` keys in the same group keep their value.
+
+### 3.4 Layout and master switches (build 37, `server/Services/Admin/SettingsLayout.cs`)
+
+The build-37 page (the owner's "Liquid glass, redesigned") is laid out in two layers, from the server's layout table; the
+page still keeps no key list of its own. **No key is renamed, removed or added for the layout**: a master switch has no
+key of its own, so `settings.json`, saves and older builds stay compatible. The only new keys are `admin.appearance` and
+`admin.motion` (§3.1).
+
+* **Feature tabs** (kind `feature`): Gameplay, Graphics & performance, Progress, System. Plain switches, the few plain
+  choices (graphics profile, the PC frame rate limit, Appearance, Motion) and the master switches.
+* **Fine-tune tabs** (kind `finetune`): Bot behaviour, Graphics details, Economy, Live ops, Menus & codes, Diagnostics.
+  Every value and sub-switch, in titled sections.
+* **Saves screen** (kind `screen`, `screen: "saves"`): the backup settings (`storage.backups.keep`,
+  `intervalMinutes`), rendered on the Saves screen.
+* **Advanced** (kind `readonly`): the read-only keys of §3.2 in sections (Network, Game server login, Physics, Game
+  start, Installer, Store and CRM, Matchmaking, Storage, This page, Notifications, Logging internals, Graphics).
+* **Developer** (kind `developer`, last, its body collapsed each time it opens): `devMenu`, `embedded.bots.emoteProbe`,
+  `embedded.bots.dataDiagnostics`, `gameLog.levels`, `gameLog.mute`, `unlocks.batchSize`.
+
+Every editable key the platform shows has **exactly one home** (one row in one section of one tab); a master that is one
+key (Live events = `liveops.enabled`, Special Events = `liveops.arenaEvents`) is that key's home. Platform filtering is
+the one of §3.1/§3.2 (`SettingsSchema.IsShownOn`): a hidden key's row, a hidden member of a master, a master with no
+member left and an empty section or tab are left out.
+
+**Master switches.** Each lists its members (key, `on` = the preset value, `off` = the value turning it off stages or
+`null` = left as it is, optional `onValues` that also count as on, optional `onMin` for numbers, `counts` = whether the
+key decides the state), its family's value keys (never changed by the master), its fine-tune tab and section, and its
+apply badge (the slowest member's: restart, then menu, then live).
+
+| Id | Label (tab) | Members (on → off) | Values | Badge |
+|---|---|---|---|---|
+| `dynamicBots` | Dynamic bots (Gameplay) | `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `personalities`, `generatedProfile`, `loadoutVariety`, `cheapUnlock`, `fastSpawn` true → false; `emotes` normal (calm, lively also on) → off | `duplicateOperatorChance`, `personalityJitter`, `bodyguard`, `weaponVariety` | restart |
+| `smootherMatches` | Smoother matches (Graphics & performance) | `embedded.profile.gsMatchAutoSave` false → true (inverted), `embedded.profile.fastSave`, `embedded.bots.moveFromRest` true → false | | restart |
+| `tidyMenus` | Tidy game menus (System) | `admin.settingsMenu.trim`, `sameFrame`, `aboutCentre` (Android), `admin.accountMenu.hideDeadButtons` (Android) true → false | | live |
+| `rewardsPace` | Rewards pace (Progress; a preset choice) | the five economy keys of §3.3; Standard / Relaxed / Fast, any other combination is Custom | | menu |
+| `liveEvents` | Live events (Progress) | `liveops.enabled` true → false | `divisionSeasons`, `dailyQuests`, `weeklyEvents` | menu |
+| `specialEvents` | Special Events (Progress; requires `liveEvents`) | `liveops.arenaEvents` true → false; `liveops.arenaRotation` rotate (any mode also on) → left as it is | `arenaHours`, `arenaMap` | menu |
+| `redeemCodes` | Redeem codes (Progress) | `assets.couponsEnabled`, `crm.redeemCoupons` true → false | | menu |
+| `bugReportMode` | Diagnostics for bug reports (System) | `diagnostics.mode` true → false; on also makes sure of `diagnostics.watchdog`, `diagnostics.threadDump` (Android), `gameLog.file` (not counted, never turned off) | | restart |
+| `autoBackups` | Automatic backups (System) | `storage.backups.keep` 20 (any count ≥ 1 is on) → 0 | `intervalMinutes` | live |
+
+**The state rule** (`SettingsLayout.StateOf`, served as `layout.stateRule`): a switch is **On** when every key it counts
+holds an on value, **Off** when every key it counts that it can turn off holds its off value, else **Custom**; On while a
+member holds another on value than its preset, or a value key differs from its default, is **On (tuned)**. A preset
+choice is the preset whose values every member holds, else Custom. The defaults give On for every master but
+`bugReportMode` (Off) and `rewardsPace` (Standard). The page computes the state from pending edits too; the server's
+`state` is the saved one. Turning a master on stages the `on` value of each member that holds no on value; off stages
+each non-null `off`; Save sends them in one `POST settings` with the usual per-key confirmations and backups.
+
+Each key also has a one-line `summary` (served in its `groups` entry): the row shows it, the full `help` stays behind
+"More".
 
 ## 4. HTTP API
 
@@ -516,7 +581,7 @@ calls `IAdminHost.PageAlive()` (watchdog lease, §8.5).
 
 ```json
 {
-  "version": "0.1.0-dev", "build": "9",
+  "version": "37", "build": "37", "display": "MCVS Encore build 37",
   "server": {"started": "...", "uptimeSeconds": 3600, "instance": "mcvs1a2b3c4d", "port": 51780, "configuredPort": 51780,
              "portNote": null, "bind": "127.0.0.1",
              "lanMode": false, "hostCheck": true, "dataDir": "/storage/emulated/0/Android/data/.../files/McvsOffline",
@@ -542,7 +607,10 @@ calls `IAdminHost.PageAlive()` (watchdog lease, §8.5).
 }
 ```
 
-`host` is `null` without an `IAdminHost` (standalone). `player.lastGameSave` is the time of the last
+Since build 37 the build number is the version (the owner: "the current builds are already release builds"):
+`version` and `build` are both the number ("37"; up to build 36 `version` was "0.1.0-dev"), and `display` is what people
+see, "MCVS Encore build 37" (the page's Status heading and About, the text report's first status line). `host` is `null`
+without an `IAdminHost` (standalone). `player.lastGameSave` is the time of the last
 `storage.profile.changed` event with source `http` for that account in this process (`GameSaveTracker`, §8.8), else
 null; the page then shows the profile's `modified` time. `exit.state`: `idle`, `saving`, `restarting`. `storage` is
 present only with `?storage=1`; the scan walks `<data>` (never `Data/`) and stops after 20,000 files or 500 ms
@@ -568,9 +636,23 @@ not `idle`, `player.level` is omitted (no account lock is taken, §4.5).
       {"key": "superPassword", "label": "Super password", "type": "string", "editable": false, "display": "•••• (default)"}
     ]}
   ],
-  "presets": [{"id": "relaxed", "label": "Relaxed", "values": {"economy.versusCoinsMultiplier": 2, "economy.priceMultiplier": 0.5}}]
+  "presets": [{"id": "relaxed", "label": "Relaxed", "values": {"economy.versusCoinsMultiplier": 2, "economy.priceMultiplier": 0.5}}],
+  "layout": {
+    "version": 1, "stateRule": "...",
+    "tabs": [{"id": "gameplay", "label": "Gameplay", "kind": "feature", "help": null, "sections": [
+      {"id": "main", "label": null, "help": null, "rows": [{"key": "instantBots"}, {"master": "dynamicBots"}]}]}],
+    "masters": [{"id": "dynamicBots", "label": "Dynamic bots", "help": "...", "kind": "switch", "apply": "restart",
+                 "fineTune": "bots", "fineTuneSection": "operators", "requires": null, "offNote": null,
+                 "members": [{"key": "embedded.bots.emotes", "on": "normal", "off": "off", "onValues": ["calm", "lively"], "counts": true}],
+                 "values": ["embedded.bots.duplicateOperatorChance"], "state": "on"}],
+    "keys": {"embedded.bots.distinctOperators": {"tab": "bots", "section": "operators", "master": "dynamicBots", "role": "member"}}
+  },
+  "diagnosticsModeStartsLeft": null
 }
 ```
+
+Build 37 added `layout` (§3.4), `summary` in each key entry and `diagnosticsModeStartsLeft` (the host-written
+`diagnostics.modeStartsLeft`, or null); every older field is unchanged, so an older page still works (a test checks it).
 
 `value` is `Settings.Get(key)` (effective), coerced to the schema type for display (a value of the wrong type in the
 file is shown with `"invalidStored": true`, `"invalidNote"` and the default). The Cosmetic crate's two keys are shown as
@@ -740,7 +822,8 @@ or, when the set is complete (or the text was a whole bundle), the validation re
 {
   "complete": true, "uploadId": "u-1a2b3c4d5e6f7a8b",
   "bundle": {"account": "fedcba...", "alias": "...", "level": 41, "revision": 900, "modified": "...",
-             "hasGameProfile": true, "size": 640000, "messages": 2, "created": "...", "server": "0.1.0-dev"},
+             "hasGameProfile": true, "size": 640000, "messages": 2, "created": "...", "server": "0.1.0-dev",
+             "serverBuild": "9", "serverLabel": "MCVS Encore build 9"},
   "local": {"exists": true, "isCurrent": false, "revision": 120, "modified": "...", "hasGameProfile": true},
   "current": {"account": "0123...", "alias": "...", "level": 3, "source": "game"},
   "plans": ["switch"], "plan": "switch",
@@ -979,7 +1062,7 @@ GET: the browser's Refresh button reloads it with the cookie instead of re-POSTi
   "format": "mcvs-offline/save-bundle",
   "version": 1,
   "created": "2026-10-26T10:15:00.123Z",
-  "server": {"version": "0.1.0-dev", "build": "9", "instance": "mcvs1a2b3c4d"},
+  "server": {"version": "37", "build": "37", "instance": "mcvs1a2b3c4d"},
   "account": {"id": "0123456789abcdef01234567", "alias": "Player4711", "created": "2026-01-02T03:04:05Z"},
   "profile": "<the profile file text exactly as on disk (storage/profiles/<key>.json), as a JSON string>",
   "profileLength": 612000,
@@ -988,6 +1071,10 @@ GET: the browser's Refresh button reloads it with the cookie instead of re-POSTi
   "settings": null
 }
 ```
+
+`server.version` is the build number since build 37 (`McvsVersion.Current`); a bundle of build 36 or older carries
+`"0.1.0-dev"` and its build number, and imports exactly as before (nothing checks the version). The page and the export's
+first line name the build that made a save as "MCVS Encore build N" (`SaveBundle.ServerLabel`).
 
 * `profile` is read under `LocalProfileStore.Locks.Acquire(account)` with `AtomicFile.ReadAllTextOrNull(store.PathFor
   (account))`, so the verbatim `_mcvs.gameProfile` bytes survive. `profileLength` is the UTF-8 byte count, `profileCrc32`

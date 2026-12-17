@@ -322,6 +322,11 @@ whole profile (setting "Lighter bot profiles", on by default; checked at every m
 fails). Bots stay as strong as before and wear skins and camos you own for their operator (setting "Bots wear different
 skins", on); a different weapon is off by default (setting "Bots use different weapons"). This should shorten the pause when
 a match with bots starts, but a pause of a few seconds remains. Not tried on a phone or on Windows yet.
+Build 37 (in progress): from now on the build number is the version. The page, the logs, the PC kit and save exports say
+"MCVS Encore build 37" (no more "0.1.0-dev"); saves and logs of older builds still import and read as before. Its first part
+also prepares a redesigned settings page (the owner's choice, "Liquid glass"): main tabs with plain switches such as
+**Dynamic bots**, which turns all the bot features on or off at once, and separate tabs for the fine values. No setting is
+renamed or removed, so `settings.json` and saves stay compatible. The new page itself comes in the next part.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

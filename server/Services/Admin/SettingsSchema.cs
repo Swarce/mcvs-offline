@@ -306,6 +306,19 @@ namespace McvsOffline.Server.Services.Admin
         /// </summary>
         public const string GraphicsPcFpsLimitKey = "graphics.pcFpsLimit";
 
+        /// <summary>
+        /// Build 37: how the settings page looks (the owner's "Liquid glass" design, docs/design/settings-page.md §2.1): glass (the
+        /// default: translucent header, tab bar and dialogs where the browser can blur), frosted (the same without the blur) or
+        /// solid. Read by the page only; applies at once. Both platforms.
+        /// </summary>
+        public const string AppearanceKey = "admin.appearance";
+
+        /// <summary>
+        /// Build 37: how much the settings page moves: auto (the default: full motion unless the system asks for reduced motion),
+        /// full or reduced. Read by the page only; applies at once. Both platforms.
+        /// </summary>
+        public const string MotionKey = "admin.motion";
+
         /// <summary>liveops.arenaRotation: rotate, off and every mode of the shipped liveops.json <c>arena.modes</c> (a test
         /// keeps the list equal to the catalogue).</summary>
         internal static readonly string[] ArenaRotationChoices =
@@ -324,6 +337,8 @@ namespace McvsOffline.Server.Services.Admin
             new SettingGroup("unlocks", "Unlocks & codes"),
             new SettingGroup("liveops", "Live ops"),
             new SettingGroup("diagnostics", "Diagnostics"),
+            // Build 37: the page's own look (admin.appearance, admin.motion); an older page shows it as one more group.
+            new SettingGroup("page", "This page"),
             new SettingGroup("advanced", "Advanced"),
         };
 
@@ -514,6 +529,22 @@ namespace McvsOffline.Server.Services.Admin
                 views.Add(view);
             }
             return views;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="platform"/>'s page shows <paramref name="key"/> (an editable or a read-only key): the PC leaves
+        /// out <see cref="WindowsHidden"/>, every other platform the PC-only keys (<see cref="WindowsOnly"/> and the PC's
+        /// read-only <c>embedded.physics.keepPhysicsLayer</c>).
+        /// </summary>
+        public static bool IsShownOn(string key, string platform)
+        {
+            if (string.Equals(platform, PlatformWindows, StringComparison.Ordinal)) return !HiddenOnWindows(key);
+            if (IsWindowsOnly(key)) return false;
+            for (int i = 0; i + 2 < WindowsAdvanced.Length; i += 3)
+            {
+                if (WindowsAdvanced[i] == key) return false;
+            }
+            return true;
         }
 
         private static bool HiddenOnWindows(string key)
@@ -795,6 +826,8 @@ namespace McvsOffline.Server.Services.Admin
             o["key"] = def.Key;
             o["label"] = def.Label;
             o["help"] = def.Help;
+            // Build 37: one plain line for the row (SettingsLayout); the help stays the full text behind "More".
+            o["summary"] = SettingsLayout.SummaryOf(def.Key);
             o["type"] = def.Type;
             if (def.Type == TypeInt || def.Type == TypeNumber)
             {
@@ -1042,7 +1075,9 @@ namespace McvsOffline.Server.Services.Admin
                                            "The running daily missions and weekly event are replaced after the next match: "
                                            + "their progress is lost (rewards already claimed stay).", "any", null)),
                 ReadingCollector(Integer("economy", CollectorOptions.SettingsPath + ".itemsPerCrate", "Items per Cosmetic crate",
-                                         CollectorOptions.DefaultItemsPerCrate, 1, 10, 1, Menu, "")),
+                                         CollectorOptions.DefaultItemsPerCrate, 1, 10, 1, Menu,
+                                         "How many cosmetic items one Cosmetic crate gives (1 to 10; 5 by default). Applies to the "
+                                         + "crates of the next CRM fetch, after the next match.")),
 
                 // Unlocks & codes
                 Confirmed(Bool("unlocks", "unlockAll", "Unlock everything", false, Live,
@@ -1064,20 +1099,29 @@ namespace McvsOffline.Server.Services.Admin
 
                 // Live ops
                 Bool("liveops", "liveops.enabled", "Live events", true, Menu, "Division seasons, daily missions and weekly events."),
-                Bool("liveops", "liveops.divisionSeasons", "Division seasons", true, Menu, ""),
-                Bool("liveops", "liveops.dailyQuests", "Daily missions", true, Menu, ""),
-                Bool("liveops", "liveops.weeklyEvents", "Weekly events", true, Menu, ""),
-                Confirmed(Integer("liveops", "liveops.seasonDays", "Season length (days)", 7, 1, 28, 1, Menu, ""),
+                Bool("liveops", "liveops.divisionSeasons", "Division seasons", true, Menu,
+                     "Ranked division seasons with their leaderboards and end-of-season rewards. Off: no seasons (Live events stays "
+                     + "on for the other parts)."),
+                Bool("liveops", "liveops.dailyQuests", "Daily missions", true, Menu,
+                     "A new set of daily missions every day at the daily reset hour. Off: no daily missions."),
+                Bool("liveops", "liveops.weeklyEvents", "Weekly events", true, Menu,
+                     "A weekly event with goals, rewards and the weekly modifier. Off: no weekly event."),
+                Confirmed(Integer("liveops", "liveops.seasonDays", "Season length (days)", 7, 1, 28, 1, Menu,
+                                  "How many days a division season lasts (1 to 28; 7 by default). The weekly event's goals and the "
+                                  + "rivals' targets scale with it, so the daily effort stays the same."),
                           backupConfirm, "any", "any"),
                 Confirmed(Text("liveops", "liveops.seasonStart", "Season anchor (UTC)", "2024-01-01T00:00:00Z", Menu,
                                "Any season start; seasons repeat every season length from it.",
                                @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", 20, IsIsoUtc, "A UTC date and time like 2024-01-01T00:00:00Z."),
                           backupConfirm, "any", "any"),
-                Integer("liveops", "liveops.dailyResetHour", "Daily reset hour (UTC)", 0, 0, 23, 1, Menu, ""),
+                Integer("liveops", "liveops.dailyResetHour", "Daily reset hour (UTC)", 0, 0, 23, 1, Menu,
+                        "The hour (UTC, 0 to 23) at which the daily missions change. The Special Events' windows start from it too."),
                 Choice("liveops", "liveops.modifiers", "Weekly modifier", "rotate", Menu, "Rotate changes it every season.",
                        "rotate", "off", "standard", "coinRush", "trophyFever", "creditRush", "mvpBounty", "rivalSurge"),
-                Number("liveops", "liveops.difficulty", "Event difficulty", 0.1, 10, 0.1, Menu, ""),
-                Number("liveops", "liveops.seasonRewardMultiplier", "Season rewards", 0.1, 20, 0.1, Menu, ""),
+                Number("liveops", "liveops.difficulty", "Event difficulty", 0.1, 10, 0.1, Menu,
+                       "Scales every season rival's score (0.1 to 10): 0.5 halves the matches needed for a promotion, 2 doubles them."),
+                Number("liveops", "liveops.seasonRewardMultiplier", "Season rewards", 0.1, 20, 0.1, Menu,
+                       "Multiplies the quantities of the end-of-season rewards."),
                 // Special Events (docs/LIVEOPS.md §8a). Once the game has shown one, switching them off (here or with Live
                 // events) only applies after a restart: the game keeps the Special Event it has seen.
                 Bool("liveops", "liveops.arenaEvents", "Special Events", true, Menu,
@@ -1113,9 +1157,13 @@ namespace McvsOffline.Server.Services.Admin
                 Confirmed(Integer("diagnostics", "storage.backups.keep", "Automatic backups kept", 20, 0, 200, 1, Live,
                                   "Per account. Counts only the automatic backups taken every N minutes; backups before imports, "
                                   + "restores, risky settings and events, and your own backups are kept separately. "
-                                  + "0: no new automatic backups (existing ones stay)."),
-                          "Older automatic backups beyond the new number are deleted at the next automatic backup.", "decrease", null),
-                Integer("diagnostics", "storage.backups.intervalMinutes", "Minutes between automatic backups", 30, 5, 1440, 5, Live, ""),
+                                  + "A lower number deletes the oldest automatic backups beyond it at the next automatic backup. "
+                                  + "0: no new automatic backups, and the existing ones stay."),
+                          "Older automatic backups beyond the new number are deleted at the next automatic backup. With 0 no new "
+                          + "automatic backup is taken and the existing ones stay.", "decrease", null),
+                Integer("diagnostics", "storage.backups.intervalMinutes", "Minutes between automatic backups", 30, 5, 1440, 5, Live,
+                        "An automatic backup is taken at the first save of your profile at least this many minutes after the last "
+                        + "one (5 to 1440; 30 by default)."),
                 Bool("diagnostics", "storage.autoRestoreCorrupt", "Repair unreadable saves", true, Live,
                      "An unreadable save file is replaced by its newest readable backup (the broken file is kept)."),
                 Choice("diagnostics", "logging.fileLevel", "server.log detail", "info", Restart,
@@ -1149,7 +1197,21 @@ namespace McvsOffline.Server.Services.Admin
                         + "diagnostics mode uses " + DiagnosticsModeHitchDumps.ToString(CultureInfo.InvariantCulture) + "."),
                 Bool("diagnostics", "diagnostics.publicLogCopy", "Log copies in Downloads/MCVS-Offline", true, Restart,
                      "Android 11 and later."),
-                Bool("diagnostics", "tracking.disable", "Block the game's analytics uploads", false, Live, ""),
+                Bool("diagnostics", "tracking.disable", "Block the game's analytics uploads", false, Live,
+                     "The game's analytics uploads reach this server, not Gameloft. On: the server refuses them with the code that "
+                     + "makes the game stop sending them for the session. Off (the default): the server accepts them and stores "
+                     + "nothing of them (only its own log lines)."),
+
+                // This page (build 37): read by the page itself; applied at once.
+                Choice("page", AppearanceKey, "Appearance", "glass", Live,
+                       "How this page looks. Glass (the default): the header, the tab bar and the dialogs are translucent over a still "
+                       + "background, blurred where the browser can. Frosted: the same without the blur. Solid: plain opaque surfaces, "
+                       + "the most legible. The system's reduce-transparency and high-contrast settings always win.",
+                       "glass", "frosted", "solid"),
+                Choice("page", MotionKey, "Motion", "auto", Live,
+                       "How much this page moves. Automatic (the default): full motion unless the system asks for reduced motion. "
+                       + "Full: the springs and the press feedback always. Reduced: changes appear at once, with short cross-fades only.",
+                       "auto", "full", "reduced"),
             };
             return keys;
         }

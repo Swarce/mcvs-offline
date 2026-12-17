@@ -73,6 +73,38 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(8, ((string)o["profileCrc32"]).Length);
         }
 
+        /// <summary>
+        /// Build 37: a save of build 36 or older carries version "0.1.0-dev" and imports as before; one of build 37 carries the
+        /// build number in both fields. Both read "MCVS Encore build N".
+        /// </summary>
+        [Fact]
+        public void OldAndNewVersionLabelsBothImport()
+        {
+            string file = ProfileFileText(Account);
+            SaveBundle old = SaveBundle.Parse(BundleText(file), Now);
+            Assert.True(old.IsValid, string.Join("; ", old.Errors));
+            Assert.Equal((McvsVersion.LegacyVersion, "9"), (old.ServerVersion, old.ServerBuild));
+            Assert.Equal("MCVS Encore build 9", old.ServerLabel());
+            Assert.Equal("MCVS Encore build 9", old.Summary()["serverLabel"]);
+            Assert.Equal("0.1.0-dev", old.Summary()["server"]);
+
+            string current = BundleText(file, edit: o =>
+            {
+                var server = (Dictionary<string, object>)o["server"];
+                server["version"] = McvsVersion.Current;
+                server["build"] = McvsVersion.Build;
+            });
+            SaveBundle parsed = SaveBundle.Parse(current, Now);
+            Assert.True(parsed.IsValid, string.Join("; ", parsed.Errors));
+            Assert.Equal(McvsVersion.Display, parsed.ServerLabel());
+            Assert.Equal(McvsVersion.Build, parsed.Summary()["serverBuild"]);
+
+            // No build at all (a hand-made bundle): the version as it is, still valid.
+            SaveBundle bare = SaveBundle.Parse(BundleText(file, edit: o => o.Remove("server")), Now);
+            Assert.True(bare.IsValid, string.Join("; ", bare.Errors));
+            Assert.Equal("an unknown MCVS Encore build", bare.ServerLabel());
+        }
+
         [Fact]
         public void BuildExportsTheStoredFileAndTheTwoMailboxes()
         {
@@ -96,6 +128,9 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(File.ReadAllText(store.PathFor(account.Id)), bundle.ProfileText);
             Assert.Equal("987654321", bundle.Alias);
             Assert.Equal(new[] { "inbox" }, bundle.Messages.Keys);
+            // Build 37: the version is the build number, and nothing says "dev".
+            Assert.Equal((McvsVersion.Build, McvsVersion.Build), (bundle.ServerVersion, bundle.ServerBuild));
+            Assert.Equal(McvsVersion.Display, bundle.ServerLabel());
             Assert.False(bundle.Settings.ContainsKey("superPassword"));
             string json = bundle.ToJson();
             Assert.DoesNotContain("secret-value", json);

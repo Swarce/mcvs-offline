@@ -524,8 +524,10 @@ cannot be rearranged, it stays as the game draws it and
 `http://127.0.0.1:51780/_mcvs/ui/` shows a view-only page at most: Android freezes the game about a minute after it leaves the screen, and the page's
 one-time links go only to the game's own browser.
 
-**Screens:** Status (version, the player, the last save by the game, recent problems), Settings, Saves, Logs, Actions
-and About. Each setting says when it applies: **Now**, **After the next match** (after you close the page) or **After a
+**Screens:** Status (the build, "MCVS Encore build 37" since build 37, which made the build number the version; the
+player, the last save by the game, recent problems), Settings, Saves, Logs, Actions and About. Build 37 adds a group
+**This page** with **Appearance** (Glass, Frosted, Solid) and **Motion** (Automatic, Full, Reduced); they are stored
+now and take effect with the redesigned page of build 37's next part. Each setting says when it applies: **Now**, **After the next match** (after you close the page) or **After a
 restart**. Saving writes `settings.json`; risky settings (cheat menu, unlock everything, season length) make a backup of
 your save first.
 

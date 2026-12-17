@@ -80,13 +80,22 @@ namespace McvsOffline.PcKit
             return removed;
         }
 
-        /// <summary>The kit's version (Directory.Build.props), without a source-revision suffix.</summary>
+        /// <summary>
+        /// The kit's version (Directory.Build.props' McvsBuild, the build number since build 37: "37"), without a source-revision
+        /// suffix. A machine field (install.json's installerVersion); people read <see cref="Label"/>.
+        /// </summary>
         public static string Version()
         {
             var attribute = typeof(KitServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
             string version = attribute == null ? typeof(KitServer).Assembly.GetName().Version.ToString() : attribute.InformationalVersion;
             int plus = version.IndexOf('+');
             return plus < 0 ? version : version.Substring(0, plus);
+        }
+
+        /// <summary>"build 37": the kit's version as people read it (<see cref="PcReportText.VersionText"/>).</summary>
+        public static string Label()
+        {
+            return PcReportText.VersionText(Version());
         }
 
         /// <summary>
@@ -107,7 +116,7 @@ namespace McvsOffline.PcKit
         private static string hashedValue;
 
         /// <summary>
-        /// "kit 0.1.0, sha256 0ca7d218…" (the whole hash) for the header of every pc-kit.log command and summary.txt (WR2 F9:
+        /// "kit build 37, sha256 0ca7d218…" (the whole hash; "kit 0.1.0, …" up to build 36) for the header of every pc-kit.log command and summary.txt (WR2 F9:
         /// a report names exactly which kit wrote it); "sha256 unknown" when the file cannot be read. Hashed once per path.
         /// </summary>
         public static string Identity(KitEnvironment env)
@@ -120,7 +129,7 @@ namespace McvsOffline.PcKit
             catch (Exception)
             {
             }
-            return "kit " + Version() + ", sha256 " + (Sha256Of(path) ?? "unknown");
+            return "kit " + Label() + ", sha256 " + (Sha256Of(path) ?? "unknown");
         }
 
         private static string Sha256Of(string path)
