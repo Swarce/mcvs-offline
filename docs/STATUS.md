@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 36 part 3 (December 2026, on `wip/b36`): a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament at the same average strength (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team in zone modes; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), gives every bot an operator no other player of the match plays (the player's included), within the game's own filters and class cap, with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 36 part 4 (December 2026, on `wip/b36`): a fourth new default patch, `botloadout` (Game.dll, Android and PC; needs `botspawn`), makes each bot's profile from the game's own `DefaultProfile.tx` plus only what a bot uses of the player's (merc entries with level and Xp, mods, weapons, accessories, gear slots and the gears they use, MMR, trophies, Xp, division, league; summarized once per room from the live profile with the game's own converter; no owned signatures; skins and camos drawn from the player's owned ones; the displayed operators unlocked without the game's build of every merc), checked per room at run time with build 35's copy as the fallback (reason on the `bots: CloseRoom` line); settings `embedded.bots.generatedProfile` (true), `loadoutVariety` (true), `weaponVariety` (false), `cheapUnlock` (true); estimated, not measured: the bot-spawn stall about 2.3-3.2 s, still a multi-second freeze; not tried on a device; see "Build 36" and "Build 36 as a whole". Build 36 part 3: a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament at the same average strength (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team in zone modes; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), gives every bot an operator no other player of the match plays (the player's included), within the game's own filters and class cap, with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
 the build-34 log found wanting: a `[status]` line (and the logs flushed) at each pause (the app going to the background, the MCVS
 Encore page), the first HITCH snapshot's busiest threads (a CPU baseline), the `[exit]` times in UTC with a `Z`, a bootstrap.log
 line and a status count for every exception report written, one `patch witnesses:` line naming `botmove`, `crmtables`, `jsonnorm`,
@@ -78,12 +78,12 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 36 (December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`); bot personalities (part 2, patch `botpersona`); bot emotes and taunts (part 3, patch `botemotes`)
+## Build 36 (December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`); bot personalities (part 2, patch `botpersona`); bot emotes and taunts (part 3, patch `botemotes`); generated bot profiles (part 4, patch `botloadout`)
 
 On `wip/b36` (`McvsVersion.Build` is `36`; it starts from `wip/b35` = build 35 at `a6c180d`, open as PR #25, stacked on #24 and
 #23). Build 36 is planned in four parts (agreed with the owner; the plan and its two reviews are kept outside the repository):
 (1) every bot a different operator, with a rare same-team duplicate, and one-time diagnostics of the data the later parts need,
-(2) personalities, (3) emotes, (4) generated bot profiles instead of a copy of the player's. This section covers parts 1 to 3.
+(2) personalities, (3) emotes, (4) generated bot profiles instead of a copy of the player's. This section covers all four parts.
 Nothing here is tried on a phone or on Windows yet; no effect on how the bots feel is claimed before a device log.
 
 ### Part 1: every bot prefers an operator no other player uses (patch `botmercs`), and the `bots: data` line
@@ -640,6 +640,216 @@ ultimate? The emotes lines of those matches.
 **Open (part 3):** the "match won" reaction of the plan is not done (at the match end the results screen takes over; whether an
 emote is still shown there is unknown); the "the player kills near the bot" variant of Thanks is reduced to "the player killed
 an enemy that hit that bot in the last 4 s"; tuning the chances and limits from the device's emotes lines; part 4.
+
+### Part 4: generated bot profiles (patch `botloadout`)
+
+**Why (the owner's question, and build 35's line).** Build 35 makes each bot's profile object from a `TNode.Copy()` of one read of
+the player's whole profile text (about 620,000 characters on an unlock-all profile), then `AllSignatures` (every owned
+signature list, row by row) and, in `InitBotPlayer`, `CheatsComponent.UnlockAllMercs`, which builds every merc of the specs
+(`MercsComponent.GetBuiltMerc`) only to unlock the displayed ones. A bot needs far less of the player's profile: its merc
+entries (level, Xp, mods, weapons, accessories, skins, camos, gear slots), the gears those slots use, MMR (difficulty),
+trophies, Xp (player level), division and league.
+
+**What changed.** A new default patch, `botloadout` (Game.dll, Android and PC; it needs `botspawn` earlier in the same run), is
+last in both default sets (the PC plan has 28 patches; no new PC DLL: Game.dll is already redirected). New files:
+`patcher/Patches/BotLoadoutPatch.cs`, `hosts/embedded/BotLoadoutHooks.cs` (System only, C# 7.3),
+`tests/McvsOffline.Embed.Tests/Embedded/BotLoadoutHookTests.cs`, `tests/McvsOffline.Embed.Tests/Patcher/RealBotLoadoutPatchTests.cs`.
+`GameDataHooks` gets `BotRoomNumber` (the room running on this thread, 0 outside one) and `BotRoomProfile` (the room's part on its
+line); the `no read seen` wording of the room line now names generated profiles.
+
+**The three sites (code evidence).** `CreateBotWithProfile` is the method `botspawn` already changed (its marks), so the patch
+refuses to run without `botspawn` before it (whose check of the shipped body, `de5dd8d3…`, ran in the same run), checks the body
+as `botspawn` leaves it (`66cc4493…`, the same on both builds) and finds its two sites by operand; `InitBotPlayer` is checked as
+shipped (`1f799834…`, the same on both builds). Each site keeps its stack shape:
+- **L1**, `call instance MultiplayerComponent::GetProfileTemplate(profile)` (`A/MultiplayerComponent.cs:1209`) becomes `call
+  McvsBotLoadout.Template(MultiplayerComponent, PlayerProfileComponent)`: the host's TObject when it gives one, else
+  `GetProfileTemplate`'s own two lines (`TObject.FromFile("DefaultProfile.tx", null)` for no profile, else
+  `McvsBotSpawn.ProfileTemplate(profile.GameProfileSection)`, build 35's kept read; `GetProfileTemplate` itself is private, so the
+  helper repeats its lines rather than calling it).
+- **L2**, `call CheatsComponent::AllSignatures(World, PlayerProfileComponent)` (`:1221`; after `botspawn`'s mark) becomes `ldarg.1;
+  call McvsBotLoadout.Fill(World, PlayerProfileComponent, PlayerComponent)`: the game's `AllSignatures` unless the host filled a
+  generated profile. Skipping it is safe: the bot's kill signature is drawn from the tables' `unlockable` rows
+  (`:1222-1232`), and the displayed ids resolve by table lookup (`A/PlayerProfileComponent.cs:2100-2142, 6802-6830`).
+- **L3**, `call int32 CheatsComponent::UnlockAllMercs(World, PlayerProfileComponent)` in `InitBotPlayer` (`:1170`) becomes `call
+  McvsBotLoadout.UnlockAll(...)`: a negative answer is the game's call.
+- One `hooksMissing` latch; without the server DLL, or after a failing call, every site runs the game's (build 35's) code. The
+  helper also gets 52 typed accessors, bound once as delegates (as `botmercs`).
+
+**How a generated bot is made.** Once per room (`CloseRoom`'s bot loop; the room number comes from `botspawn`'s marks):
+- **The DefaultProfile check** on the TemplateManager's cached `DefaultProfile.tx`: no `DeclaredBase` anywhere, at most 20,000
+  nodes (a full profile the game put in its place would be larger; there is no device value to calibrate against yet, see the
+  components line), and the `PlayerProfileComponent`, `LeagueComponent`, `DivisionsComponent` and `GearsComponent` declared at
+  its root or in a `$default` (without Gears the gear bonuses would vanish, `A/GearsComponent.cs:1377-1395`).
+- **The player's summary**, from the live profile (the profile passed to L1): each merc entry, and each gear a slot of an entry
+  uses (`GearSlotData.GetGear`), as a tree of the game's own converter (`TemplateActivator.CreateTemplate`, the writer of the
+  profile text: `[TemplateIgnore(false)]` members included, so a gear's protected `Stats`, `Sub` and `Slt` and a slot's private
+  `GearId` come with it, `Templates/DefaultConverter.cs` `KeepProperty`), plus MMR, gentle trophies, Xp, division trophies and the
+  league id. The trees are never handed out.
+- Any failure (switch off, no player profile, a failed check, no merc entries or no Gears, Divisions or League component on the
+  player's profile, members missing) gives every bot of the room build 35's copy, with the reason on the room's line.
+
+Per bot, in two phases:
+- **Phase 1, at L1, before the profile object exists:** new merc entries and gears by `TemplateActivator.CreateInstance` from the
+  summary's trees (new objects; strings are shared, nothing else), then the entries edited:
+  - every entry other than "0" `Locked` (the game's unlock opens the displayed ones, `A/MercsComponent.cs:2452-2455`; a bot only
+    picks displayed mercs, `A/AiUtils.cs:36`; the mastery loop skips locked entries, `:2271-2280`);
+  - `AutoclaimMasteryLevel` 0 and `MasteryToClaim` emptied (no reward claim, `A/PlayerProfileComponent.cs:3850-3871`); merc
+    `Level` and `Xp` come together from the converter (so `UpdateMercLevelAfterXpGained` has nothing to do, `:3873-3893`);
+  - the New* lists and the weapon fragments emptied; the weapon trials kept (they decide whether a trial weapon is owned,
+    `:3966-3980`); weapons without repeats (what `GetBuiltMerc` does, `A/MercsComponent.cs:545`);
+  - with `embedded.bots.loadoutVariety` the equipped skin and weapon camo drawn from the entry's own `Skins` and `Camos` (the
+    player's owned ones: everything on an unlock-all profile); with `embedded.bots.weaponVariety` (off) a weapon from its own
+    `Weapons`; accessories as the player equipped them.
+  Then `Copy()` of `DefaultProfile.tx` is returned. A fault here gives that bot build 35's copy.
+- **Phase 2, at L2:** the profile object must be the one made from that template (`GameObject.Template`) and have its Divisions,
+  League and Gears components (else a fault before anything is written); then the entries go into the existing `Mercs` list
+  (cleared; the property is never assigned: its setter raises `PlayerProfileMercsChangedEvent`, `:1269-1281`; a null list is
+  set through its field), the gears into the existing inventory (cleared), then the league id, gentle trophies (its setter lets
+  the league follow the trophies, as the game's own jitter does next), MMR, division trophies and Xp (protected setter: cached
+  reflection, once per bot). A fault here leaves that bot with DefaultProfile.tx's own values (the game's `AllSignatures` runs).
+- A fault in either phase writes one line and turns the copy path on for the rest of the session.
+- **Not written:** owned signatures, `MercsInTrial`, stats, CRM, IAP and subscription data. `DisableSave` follows in the game's
+  code (`:1236`), unchanged; nothing about a bot is saved or sent.
+
+**L3, the unlock without the builds (`embedded.bots.cheapUnlock`, default true).** For a generated profile the host does what
+`CheatUnlockAllMercs` does to the entries: for every spec other than "0" that is displayed and whose entry (the first with the
+id, as `GetMerc`) is locked, `UnlockMerc(id)`; the count is the game's. What it leaves out is `GetBuiltMerc` per spec: the
+weapon dedupe (done at the fill), and the repair of an equipped weapon the entry does not own. Equivalence for what a bot uses:
+the first spawn's `GetMercUpgraded` (`A/PlayerComponent.cs:842-844`) runs `GetBuiltMerc`'s inner checks before any weapon value is
+read, and `GetWeaponConfig` (`:893-905`) runs the full `GetBuiltMerc` with the repair again; so the only difference would be an
+entry whose equipped weapon is not in its `Weapons`, and such a bot gets the game's unlock (recorded at the fill). The fake-game
+test checks the result against a model of `CheatUnlockAllMercs` over 500 random spec sets.
+
+**Whether the profile initializes like a copied one.** The generated profile object is the same `PlayerProfileComponent` class,
+made by the game's `AddGameObject` from a template; `IsInitialized` follows from a valid FedId (`UserComponentBase.Initialize`),
+which the game sets before `FinishCreate` for both paths; `Level` is not serialized (private setter) and is computed from Xp in
+`InitAsync` in both paths. Not run: whether `ProfileLoaded` (raised by `OnInitialized`, after `InitAsync`) runs before
+`InitBotPlayer`. If it does, the locked entries spare its mastery loop's builds; if not, the loop runs after the unlock as in
+build 35, and claims nothing (autoclaim 0, Level and Xp a pair). The room line counts `profiles initialized before InitBotPlayer`.
+
+**Expected gain (an estimate against build 35, not measured).** The reviews put a bot at about 330-450 ms after this part, and
+the bot-spawn stall at about 2.3-3.2 s (build 34's was 5.7 s; build 35's estimate 0.2-0.4 s less). A freeze of several seconds
+remains: the Player object, the per-bot database restores (4 Meta, Gameplay, AI; about 70-100 ms per bot), `PlayerProfileComponent.Init`
+and the remaining builds are untouched. Build 35's 7 full profile trees per match are no longer kept alive (less memory and GC
+work, not measured). The room line's phases will say what is left.
+
+**Settings and log lines.**
+- Settings (Gameplay, after the emote probe, both platforms): `embedded.bots.generatedProfile` (true), `loadoutVariety` (true),
+  `weaponVariety` (false), `cheapUnlock` (true). The host writes the defaults and logs `settings embedded.bots.generatedProfile
+  true, embedded.bots.loadoutVariety true, embedded.bots.weaponVariety false, embedded.bots.cheapUnlock true (...)`.
+- Build 35's `bots: CloseRoom` line gets one part per room, before `(patch 'botspawn')`: `profile: generated (DefaultProfile.tx
+  412 nodes; 23 merc entries, locked until the unlock; 14 gears; 0 owned signatures; the player's summary 12.3 ms once, per bot
+  3.1 ms to build and 0.4 ms to write on average; variety: skins changed on 120 of 161 entries, camos on 98; unlock: without
+  the game's build of every merc for 7 bots, the game's for 0; profiles initialized before InitBotPlayer 0 of 7) (patch
+  'botloadout')` (illustrative numbers), or `profile: copied (reason)`; a mixed room says `generated for 3 of 7 bots (...);
+  copied 4 (reason)`. Counts only.
+- Once per session, `bots: loadout components (first room of this session, type names only): DefaultProfile.tx [/<name> <type>,
+  ...] (<n> nodes); the player's profile object [<type>, ...]`; once per session a fault line; once if members are missing.
+- The status part `bot loadouts: N rooms, generated N bots, copied N (last: reason), faults N; unlock without the game's build
+  N, the game's N; <the four settings>`; `[embedded] patch witnesses: ..., botloadout yes`.
+
+**Evidence (tests).**
+- `RealBotLoadoutPatchTests` (real assemblies, both builds, 10 cases):
+  - the fingerprints;
+  - the exact IL change against `botspawn` alone (two operands and one `ldarg.1` in `CreateBotWithProfile`, one operand in
+    `InitBotPlayer`, the game's calls kept in the helpers);
+  - the refusals (an already patched Game.dll, no `botspawn` before it, a server without each hook, the Steam file on Android),
+    both default sets ending with it (28 on PC), and it applies with every build-36 patch;
+  - ILVerify on Android (60 methods verify: the helper's 58 and the two changed ones; the whole Game.dll has 237 findings with
+    `botspawn` alone and with both) and on PC (60 methods verify; 1 finding before and after);
+  - the helpers executed on net8 with and without the server DLL (the game's calls run; the latch set without it);
+  - the reflection contract (every accessor binds, the `Xp` setter is protected, the `mercs` field and the inventory setter
+    exist, the required components are game types);
+  - the equivalence on real game objects (real `Merc.ShortDef`, `ModData`, `GearSlotData`, `GearData` and inventory, the real
+    converter and the real template reader): every field of every generated entry equals the same entry written as text and
+    read back (build 35's path) and the player's live entry, except the fields the fill changes on purpose (each checked), every
+    gear equals the player's in every field (the protected ones included), the slots point at the same gear ids, and no entry,
+    list, mod, slot, gear or dictionary is shared with the player's objects or between two bots; the variety draws come from the
+    entry's own lists.
+- `BotLoadoutHookTests` (a fake game behind the same bindings, 19 cases): a room's 7 bots generated (the Mercs property never
+  assigned, DefaultProfile's own entry and gear replaced, the player's objects untouched, the summary taken once); outside a
+  room and with the switch off; the per-room checks with synthetic trees (a declared base, an oversized tree, no Gears, no
+  League, no DefaultProfile) and the player's side (no Gears, no merc entries, no profile); the component name match; a fault in
+  phase 1 (that bot copied, the session latched, one line, the next room copied), a fault in phase 2 (the game's signatures,
+  the latch); a missing component on the bot or another profile object (nothing written); a null Mercs list (set by its field);
+  the cheap unlock against the model; the game's unlock for another profile, the switch off and a weapon not owned; the room's
+  part on build 35's CloseRoom line through `GameDataHooks`' marks.
+- Updated: the patch lists and their tests, `RealGameTests`' note counts (141 and 136), `AndroidOutputUnchangedTests` (a
+  `Build36Loadout` pin; the older pins leave `botloadout` out), `RealPcPatchTests` (`botloadout` applies "alone" with
+  `botspawn`), `PcHookContractTests`, `GamePatchProbeTests`, `SettingsSchemaTests`/`SettingsSchemaPlatformTests`,
+  `EmbeddedHostTests`, `PcHostWiringTests`, the server fixtures (they also compile BotLoadoutHooks.cs).
+- Build 35's `RealBotSpawnPatchTests.ACopyCostsLessThanARead` (a timing comparison) failed in 2 of 3 full runs of the Patcher
+  tests on this 4-core machine with the suite's other tests running in parallel (alone a copy took 66-70 % of a read); it now
+  measures read and copy interleaved, best of 9, and passed in the final run.
+
+**Defaults after this part:** parts 1 to 3's, plus `embedded.bots.generatedProfile` true (self-checked per room),
+`loadoutVariety` true, `weaponVariety` false, `cheapUnlock` true and `botloadout` in the default patch sets of the APK and of the
+PC install (28 patches on PC).
+
+**Not checked:** on a phone or on Windows (the game was not run): `DefaultProfile.tx`'s contents (whether it declares the four
+components with a `@type`; if not, every room is copied and the components line says so), its size, whether a generated
+profile shows up right in the lobby, the scoreboard, the kill feed and the MVP screen, whether `ProfileLoaded` runs before
+`InitBotPlayer`, the real stall. No claim about the stall time or how the bots look before a device log.
+
+**Open (part 4):** the best mod power is still computed per bot in `SpawnBot` (from the player's profile; not one of this part's
+sites); the per-bot database restores (a shared bot database key, rated high risk); a random accessory set (slot conflicts
+unknown); persona-weighted weapons (whether the data marks a sniper is unknown); the node bound calibrated from a device line.
+
+### Build 36 as a whole
+
+**What it contains:** four new default patches on Game.dll, Android and PC, each with its own switches and log lines, and
+`McvsVersion.Build` 36:
+1. `botmercs` (part 1): every bot prefers an operator no other player of the match plays (the player's included), a dead bot
+   re-picks at most once per death, the cooldown swap follows the same order, a rare budgeted same-team duplicate; the
+   once-per-start `bots: data` line.
+2. `botpersona` (part 2): a play style and a temperament per bot at the same average strength, a mood per life.
+3. `botemotes` (part 3): calm emotes sent from part 2's tick.
+4. `botloadout` (part 4): generated bot profiles, self-checked per room, with build 35's copy as the fallback.
+
+**All defaults (build 36):** `embedded.bots.distinctOperators` true, `avoidPlayerOperator` true, `duplicateOperatorChance` 0.02,
+`dataDiagnostics` true, `personalities` true, `personalityJitter` 0.15, `bodyguard` false, `emotes` normal, `emoteProbe` false,
+`generatedProfile` true, `loadoutVariety` true, `weaponVariety` false, `cheapUnlock` true; build 35's defaults unchanged
+(`embedded.bots.fastSpawn` true among them). The APK's default patch set ends `botspawn,botmercs,botpersona,botemotes,botloadout`;
+the PC plan has 28 patches.
+
+**Tests (final, after part 4):** all four suites in the foreground with `MCVS_REQUIRE_EMBEDDED=1 MCVS_REQUIRE_REAL_CLIENT=1`:
+
+| Suite | Total | Passed | Failed |
+|---|---|---|---|
+| Tests | 1680 | 1664 | 16 |
+| Embed (Patcher.Pc / other Patcher / the rest) | 1661 (198 / 361 / 1102) | 1658 (196 / 361 / 1101) | 3 |
+| PcKit | 64 | 64 | 0 |
+| PcSpike | 62 | 61 | 1 |
+
+The 20 failures are the known environmental ones (as on `a6c180d`): 13 need the Android data pack, 2 real-client end-to-end
+tests fall back to the synthetic dump, 5 read Steam files this partial copy lacks (Tests `RealPcDataPackDecodes`; Embed
+`TheDepotTopLevelIsTheRealInstalls`, `TheDepotNamesAreTheRealOnes`, `RealPcGameLoadTests`; PcSpike the data view). ILVerify ran
+(not skipped) for each part on both builds. The solution, the embedded DLL against the APK's assemblies and the PC server DLL
+build with no error. No APK or PC kit was built for build 36 and no PC end to end was run.
+
+**Device checklist (the next S22 session).** Start from a cool phone; the default settings unless said.
+1. **Build 35's checks, if not run yet:** its device checklist above (the `bots: CloseRoom` line, the repeated-save line, the
+   pause line, the witnesses, the fastSpawn A/B).
+2. **Part 1:** 5 bot matches: send each match's `bots: operators match N` line and the once-per-start `bots: data` line. Did the
+   bots visibly play different operators (and different from yours)? A same-team duplicate should be rare (about 1 match in 8
+   at most).
+3. **Part 2:** in the same matches, the `bots: personas` and `bots: persona results` lines. Did the bots feel different from one
+   another (rushers, campers, objective players)? Did they feel easier or harder than in build 35?
+4. **Part 3:** first 2-3 matches with "Bot emote test" on (`embedded.bots.emoteProbe` true): do you see and hear the first enemy
+   bot's wave and laugh? The `bots: emote probe` and `bots: emotes match N` lines. Then the probe off, 3-5 matches at the
+   default level: did anything feel spammy?
+5. **Part 4:** each match start's `bots: CloseRoom` line: `profile: generated (...)` or `profile: copied (reason)`, its total
+   time against build 35's, and the session's `bots: loadout components` line. Do the bots' skins vary? Do the bots still
+   feel as strong? Look at the lobby, the kill feed, the scoreboard and the MVP screen for anything wrong with the bots.
+6. **The A/B, one match each (restart after each change):** "Lighter bot profiles" off (`generatedProfile` false: the room line
+   says `copied (embedded.bots.generatedProfile false)`), then back on with "Quicker bot operator unlock" off (`cheapUnlock`
+   false), then "Bots wear different skins" off; also one match each with "Bots play different operators", "Bot personalities"
+   and "Bot emotes" off, for the same comparison.
+7. Before copying the logs, put the app in the background (Home): the `[status] at a pause` line closes the session's counts
+   and flushes the files. Send the logs.
+
+**Open (build 36):** everything above is unconfirmed on a device; the per-part open items above; `PcInstaller.Witnesses` still
+lacks the patches added since build 30; no APK, PC kit or PC end to end for build 36 yet.
 
 ## Build 35 (December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1); the match-end saves: no change could be proven safe, a diagnostic line instead (part 2); the diagnostics and docs fixes of the build-34 log (part 3)
 

@@ -236,6 +236,25 @@ namespace McvsOffline.Server.Services.Admin
         public const string BotEmoteProbeKey = "embedded.bots.emoteProbe";
 
         /// <summary>
+        /// Build 36 part 4 (patch 'botloadout'): each bot's profile is made from the game's DefaultProfile.tx plus only what a bot uses
+        /// of the player's profile (merc entries, gears, MMR, trophies, Xp, division, league), checked per room at run time (any failed
+        /// check: build 35's copy). Default true. Read by the embedded host at start (McvsOffline.BotLoadoutHooks). Both platforms.
+        /// </summary>
+        public const string BotGeneratedProfileKey = "embedded.bots.generatedProfile";
+
+        /// <summary>Build 36 part 4: each bot's skins and weapon camos drawn from the ones the player owns for that operator (default true).</summary>
+        public const string BotLoadoutVarietyKey = "embedded.bots.loadoutVariety";
+
+        /// <summary>Build 36 part 4: each bot may also use a different weapon the player owns for that operator (default false: it changes strength).</summary>
+        public const string BotWeaponVarietyKey = "embedded.bots.weaponVariety";
+
+        /// <summary>
+        /// Build 36 part 4: a generated bot's displayed operators are unlocked without the game building every operator first (default
+        /// true; a bot with an equipped weapon it does not own gets the game's unlock).
+        /// </summary>
+        public const string BotCheapUnlockKey = "embedded.bots.cheapUnlock";
+
+        /// <summary>
         /// Read by the embedded host (AdminHost.SettingsMenuTrim) each time the game's Settings menu opens: SOCIAL MEDIA, FORUM,
         /// CUSTOMER CARE (and MORE GAMES) hidden and the tiles left centred (docs/design/settings-menu.md §3.2). Both platforms.
         /// </summary>
@@ -902,6 +921,24 @@ namespace McvsOffline.Server.Services.Admin
                 Bool("gameplay", BotEmoteProbeKey, "Bot emote test", false, Restart,
                      "A test for bug reports: the first enemy bot of each match waves when it first appears and laughs the first time "
                      + "it kills you, and the log says whether each was sent. Off (the default) for normal play."),
+                // Read by the embedded host at start (BotLoadoutHooks.ConfigureBotLoadout; patch 'botloadout', build 36).
+                Bool("gameplay", BotGeneratedProfileKey, "Lighter bot profiles", true, Restart,
+                     "On (the default): each bot's profile is made from the game's own starter profile plus only what a bot uses of "
+                     + "yours (your operators, their levels, upgrades, weapons, gear and skins, your rating and trophies), instead of a "
+                     + "full copy of your whole profile. This shortens the pause when a match with bots starts, but a pause of a few "
+                     + "seconds remains. Bots stay as strong as before. If a check fails for a match, that match uses the full copy "
+                     + "(build 35), and the log says why. Off: always the full copy. Needs a build with the 'botloadout' patch (build 36 "
+                     + "or later)."),
+                Bool("gameplay", BotLoadoutVarietyKey, "Bots wear different skins", true, Restart,
+                     "On (the default): each bot wears a skin and a weapon camo picked from the ones you own for its operator (on a "
+                     + "profile with everything unlocked, any of them). Off: bots wear what you equipped. Needs 'Lighter bot profiles' on."),
+                Bool("gameplay", BotWeaponVarietyKey, "Bots use different weapons", false, Restart,
+                     "On: a bot may use another weapon you own for its operator. This can make bots a little stronger or weaker. Off "
+                     + "(the default): bots use the weapon you equipped. Needs 'Lighter bot profiles' on."),
+                Bool("gameplay", BotCheapUnlockKey, "Quicker bot operator unlock", true, Restart,
+                     "On (the default): when a match with bots starts, each bot's operators are unlocked without the game building "
+                     + "every operator first, which saves time in the start pause. The result is the same. Off: the game's own unlock. "
+                     + "Needs 'Lighter bot profiles' on."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "

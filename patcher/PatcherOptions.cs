@@ -59,12 +59,15 @@ namespace McvsOffline.Patcher
         /// avoidPlayerOperator, duplicateOperatorChance, dataDiagnostics). Build 36 part 2: "botpersona" gives every bot a play style
         /// and a temperament at the same average strength (Patches.BotPersonaPatch; settings embedded.bots.personalities,
         /// personalityJitter, bodyguard). Build 36 part 3: "botemotes" lets bots use the game's emotes now and then, calmly, sent from
-        /// botpersona's tick (Patches.BotEmotesPatch; needs "botpersona"; settings embedded.bots.emotes, emoteProbe).
+        /// botpersona's tick (Patches.BotEmotesPatch; needs "botpersona"; settings embedded.bots.emotes, emoteProbe). Build 36 part 4:
+        /// "botloadout" makes each bot's profile from the game's DefaultProfile.tx plus the player's merc entries and gears instead of a
+        /// copy of the player's whole profile (Patches.BotLoadoutPatch; needs "botspawn"; settings embedded.bots.generatedProfile,
+        /// loadoutVariety, weaponVariety, cheapUnlock).
         /// </summary>
         public static readonly string[] DefaultPatches =
         {
             "nativeonline", "waits", "geo", "finder", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "graphics", "targetsdk", "game",
-            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes",
+            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes", "botloadout",
         };
 
         /// <summary>
@@ -76,7 +79,7 @@ namespace McvsOffline.Patcher
         public static readonly string[] OptionalPatches =
         {
             "nativeonline", "waits", "geo", "finder", "lan", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "targetsdk", "forum",
-            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes",
+            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes", "botloadout",
         };
 
         /// <summary>

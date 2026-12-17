@@ -78,7 +78,7 @@ The patcher prints every change it makes and finishes with a signature check. Us
 
 | Option | Meaning |
 |---|---|
-| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn,botmercs,botpersona,botemotes` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
+| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn,botmercs,botpersona,botemotes,botloadout` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
 | `--target-sdk 29` | The Android version the app declares it was built for (`targetsdk` patch). The default, 35, avoids Play Protect's "built for an older version of Android" warning up to Android 17; 36 also covers Android 18. For both the patcher also fixes the game's own Java code (`classes.dex`) where a newer target would make Android refuse it. `--target-sdk 29` keeps the game's own value and files, exactly as builds 9 and earlier: the fallback if something misbehaves on 35. By Android's rules a 29 build installs over a 35 build signed with the same key, but this has not been tried on a phone yet. 35 and 36 need `debloat` (so `--patch` without `debloat` also needs `--target-sdk 29`), and 36 also needs `game`. |
 | `--game-log all` | The game's own log at every level in logcat (`mono-stdout`), for bug reports; this is the default while the offline build is being tested. `--game-log fatal` keeps the game's original setting (fatal errors only). |
 | `--keystore <file.p12>` | Your signing key. Without it a key is created once in `~/.config/McvsOffline/` (Windows: `%APPDATA%\McvsOffline\`) and reused. |
@@ -203,6 +203,21 @@ What the patches do:
   (Settings page, Gameplay): "Bot emotes" (`embedded.bots.emotes`: off, calm (at most 1 per minute), normal (the default),
   lively (up to 5 per minute)) and "Bot emote test" (`embedded.bots.emoteProbe`, off; for a bug report: the first enemy bot
   of each match waves when it first appears and laughs the first time it kills you); each takes effect at the next start.
+- **botloadout** (build 36): when a match with bots starts, the game used to give every bot a copy of your whole profile
+  (build 35 already read it only once per match). With the patch each bot's profile is the game's own starter profile
+  (`DefaultProfile.tx`) plus only what a bot uses of yours: your operators with their levels, upgrades, weapons, accessories,
+  gear slots and the gear in them, your rating, trophies, level, division and league. No kill signature is copied (the game
+  picks a bot's from its tables anyway). Bots stay as strong as before. Each bot wears a skin and a weapon camo picked from
+  the ones you own for its operator (on a profile with everything unlocked, any of them). The patch checks the starter
+  profile at every match start (no `@base`, not too large, the profile, League, Divisions and Gears parts present) and
+  your profile (operators and gear present); if a check fails, that match uses build 35's copy and the log says why. It
+  also unlocks the bots' operators without the game building every operator first. This shortens the pause at the start
+  of a match with bots, but a pause of a few seconds remains (each bot's game databases are still set up one by one). It
+  needs `botspawn`. The settings (Settings page, Gameplay): "Lighter bot profiles" (`embedded.bots.generatedProfile`, on),
+  "Bots wear different skins" (`embedded.bots.loadoutVariety`, on), "Bots use different weapons"
+  (`embedded.bots.weaponVariety`, off: a different weapon can make a bot a little stronger or weaker) and "Quicker bot
+  operator unlock" (`embedded.bots.cheapUnlock`, on); each takes effect at the next start. The `bots: CloseRoom` line of
+  each match start ends with `profile: generated (...)` or `profile: copied (reason)`. Not yet tried on a phone.
   The log gets one `bots: emotes match N` line at the end of a match (counts only). Not yet tried on a phone: whether you see
   and hear an enemy's emote is decided by the game's own data and screens; the test setting and the log line tell.
 - **inbox**: the inbox froze after the big unlock codes (`UNLOCKALL`, `UNLOCKPAID`, `UNLOCKCAMOS`, `UNLOCKACCESSORIES`

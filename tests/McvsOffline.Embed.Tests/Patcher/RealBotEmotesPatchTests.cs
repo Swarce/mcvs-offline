@@ -212,9 +212,10 @@ namespace McvsOffline.Embed.Tests.Patcher
 
             Assert.Contains(PatchPlan.For(BuildProfile.Android1_17_32, McvsOffline.Patcher.PatcherOptions.DefaultPatches), p => p is BotEmotesPatch);
             Assert.Contains(PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default), p => p is BotEmotesPatch);
-            Assert.Equal("botemotes", McvsOffline.Patcher.PatcherOptions.DefaultPatches.Last());
-            Assert.Equal("botemotes", PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default).Last().Id);
-            Assert.Equal(27, PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default).Count);
+            // Build 36 part 4: 'botloadout' follows it in both default sets.
+            Assert.Equal(new[] { "botemotes", "botloadout" }, McvsOffline.Patcher.PatcherOptions.DefaultPatches.Skip(McvsOffline.Patcher.PatcherOptions.DefaultPatches.Length - 2));
+            Assert.Equal(new[] { "botemotes", "botloadout" }, PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default).Select(p => p.Id).Reverse().Take(2).Reverse());
+            Assert.Equal(28, PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default).Count);
             // With the other build-36 patches (all change Game.dll): all apply, in the default order.
             Dictionary<string, byte[]> all = RealGamePatchTests.PatchReal(refs, RealAdminPagePatchTests.GameBclServer(refs), null, new BotMercsPatch(), new BotPersonaPatch(), new BotEmotesPatch());
             using (var module = ModuleDefinition.ReadModule(new MemoryStream(all["Game.dll"])))

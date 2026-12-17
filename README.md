@@ -315,7 +315,12 @@ difficulty for your level, only spread a little inside each team), and react to 
 bots use the game's emotes now and then (setting "Bot emotes", normal by default): an enemy bot may wave or sometimes laugh
 after it killed you, ally bots may call out their ultimate, a capture or a thank-you; silence is the usual outcome, never
 while you are fighting, and at most 3 emotes per minute for the whole match on "normal". The log gets one line per match
-with the emote counts. Not tried on a phone or on Windows yet.
+with the emote counts. Its fourth part makes each bot's profile from the game's own starter profile plus only what a bot uses
+of yours (your operators with their levels, upgrades, weapons and gear, your rating and trophies) instead of a copy of your
+whole profile (setting "Lighter bot profiles", on by default; checked at every match start, and build 35's copy when a check
+fails). Bots stay as strong as before and wear skins and camos you own for their operator (setting "Bots wear different
+skins", on); a different weapon is off by default (setting "Bots use different weapons"). This should shorten the pause when
+a match with bots starts, but a pause of a few seconds remains. Not tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

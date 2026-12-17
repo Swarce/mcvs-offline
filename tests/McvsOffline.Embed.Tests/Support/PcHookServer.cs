@@ -230,7 +230,9 @@ namespace McvsOffline
             var persona = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotPersonaHooks.cs"), parse);
             // And the build-36 part 3 bot emote hooks ('botemotes').
             var emotes = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotEmoteHooks.cs"), parse);
-            var compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, ports, data, mercs, persona, emotes }, references,
+            // And the build-36 part 4 bot loadout hooks ('botloadout').
+            var loadout = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotLoadoutHooks.cs"), parse);
+            var compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, ports, data, mercs, persona, emotes, loadout }, references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, deterministic: true));
             using (var stream = new MemoryStream())
             {

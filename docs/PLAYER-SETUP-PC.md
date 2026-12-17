@@ -216,6 +216,18 @@ exception), and on "normal" there are at most 3 per minute for the whole match, 
 kills you, for a bug report); each applies at the next start. The log gets one `[game] bots: emotes match N: ...` line at the
 end of a match (counts only). The patch edits `Game.dll`, which the install already redirects. Not tried on Windows yet.
 
+**Lighter bot profiles (build 36).** The `botloadout` patch (in the default set, the 28th; it needs `botspawn`) makes each
+bot's profile from the game's own starter profile (`DefaultProfile.tx`) plus only what a bot uses of yours (your operators
+with their levels, upgrades, weapons, accessories, gear slots and gear, your rating, trophies, level, division and league)
+instead of a copy of your whole profile. Bots stay as strong as before, and each wears a skin and a weapon camo picked from
+the ones you own for its operator. If a check of the starter profile or of your profile fails at a match start, that match
+uses build 35's copy and the log says why. The pause at the start of a match with bots gets shorter, but a pause of a few
+seconds remains. Settings › Gameplay: **Lighter bot profiles** (`embedded.bots.generatedProfile`, on), **Bots wear different
+skins** (`embedded.bots.loadoutVariety`, on), **Bots use different weapons** (`embedded.bots.weaponVariety`, off) and
+**Quicker bot operator unlock** (`embedded.bots.cheapUnlock`, on); each applies at the next start. The `[game] bots: CloseRoom`
+line ends with `profile: generated (...)` or `profile: copied (reason)`. The patch edits `Game.dll`, which the install already
+redirects. Not tried on Windows yet.
+
 **Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
 thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and
 the current match, and each match ends with one `[game] physics: match N (...)` line (since build 34 when the match ends,
@@ -230,7 +242,7 @@ the `[status]` lines say `device: not measured on this platform`, and the other 
 **More log lines (build 35).** Minimizing the game (or opening the MCVS Encore page) writes one `[status] at a pause (...)`
 line and writes the log files out, so minimize the game before you copy `McvsOffline\logs\` (closing the game writes
 nothing: no code runs at its exit). One `[embedded] patch witnesses: botmove yes, crmtables yes, jsonnorm yes, templates yes,
-gsautosave yes, fastsave yes, botspawn yes` line (since build 36 also `botmercs yes, botpersona yes, botemotes yes`) names the patches the `[boot] patches:`
+gsautosave yes, fastsave yes, botspawn yes` line (since build 36 also `botmercs yes, botpersona yes, botemotes yes, botloadout yes`) names the patches the `[boot] patches:`
 line does not (a patch your install did not apply says `off (not applied)`); the kit's `verify` does not check these yet. Every error report written to
 `McvsOffline\logs\` gets a `[crash] report written: <file>` line, and the `[status]` lines count them (`exception reports
 written: N`).

@@ -75,6 +75,9 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             "System.Void McvsOffline.BotPersonaHooks::BotPersonaTick(System.Object)",
             "System.Void McvsOffline.BotPersonaHooks::BotPersonaCaptured(System.Object)",
             "System.Void McvsOffline.BotEmoteHooks::BotEmoteEvent(System.Object,System.Int32)",
+            "System.Object McvsOffline.BotLoadoutHooks::BotLoadoutTemplate(System.Object,System.Object)",
+            "System.Boolean McvsOffline.BotLoadoutHooks::BotLoadoutFill(System.Object,System.Object,System.Object)",
+            "System.Int32 McvsOffline.BotLoadoutHooks::BotLoadoutUnlock(System.Object,System.Object)",
         };
 
         [Fact]

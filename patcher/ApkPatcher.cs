@@ -72,7 +72,7 @@ namespace McvsOffline.Patcher
             new WaitsPatch(), new GeoPatch(), new FinderPatch(), new LanPatch(), new StorePatch(), new SignaturesPatch(),
             new InboxPatch(), new AdminPagePatch(), new DebloatEnginePatch(), new AdminLinkPatch(), new ForumPatch(), new GraphicsPatch(),
             new BotMovePatch(), new CrmTablesPatch(), new JsonNormPatch(), new TemplatesPatch(), new GsAutoSavePatch(),
-            new FastSavePatch(), new BotSpawnPatch(), new BotMercsPatch(), new BotPersonaPatch(), new BotEmotesPatch(),
+            new FastSavePatch(), new BotSpawnPatch(), new BotMercsPatch(), new BotPersonaPatch(), new BotEmotesPatch(), new BotLoadoutPatch(),
         };
 
         public static PatchReport Run(PatcherOptions options, Action<string> log)

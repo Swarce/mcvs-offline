@@ -375,6 +375,30 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   game's own kill voice line plays at once). Per-match state is keyed by the GS World (weakly) and closed at the match end or
   when a new GS World appears; every subscription is removed then. Logs: `bots: emotes match N` at the match end, the probe
   lines, a status part.
+- `botloadout` (default, build 36 part 4, Android and PC, `patcher/Patches/BotLoadoutPatch.cs`, host
+  `hosts/embedded/BotLoadoutHooks.cs`; needs `botspawn` earlier in the same run, whose shipped-body fingerprint check it relies on;
+  it checks `CreateBotWithProfile` as `botspawn` leaves it and `InitBotPlayer` as shipped, the same on both builds). Three call
+  operands change, each with the same stack shape: `CreateBotWithProfile`'s `GetProfileTemplate` call becomes
+  `McvsBotLoadout.Template` (the host's `Copy()` of the TemplateManager's `DefaultProfile.tx`, or `GetProfileTemplate`'s own
+  two lines: `FromFile` for no profile, else `McvsBotSpawn.ProfileTemplate`, build 35's kept read); its `AllSignatures` call
+  becomes `ldarg.1; McvsBotLoadout.Fill` (the host writes the bot built at L1, else the game's `AllSignatures`); `InitBotPlayer`'s
+  `UnlockAllMercs` call becomes `McvsBotLoadout.UnlockAll` (for a generated profile, with `embedded.bots.cheapUnlock`, the host
+  unlocks the displayed locked entries with `UnlockMerc` as `CheatUnlockAllMercs` does, without its `GetBuiltMerc` per spec; a
+  negative answer is the game's call). One `hooksMissing` latch; 52 typed accessors bound once as delegates (as `botmercs`);
+  three members set by cached reflection once per bot (the profile's protected `Xp` setter; only if DefaultProfile left them
+  null, the profile's `mercs` field and the gears' inventory). Once per room (`GameDataHooks.BotRoomNumber`): the
+  DefaultProfile check (no `DeclaredBase`, at most 20,000 nodes, PlayerProfile, League, Divisions and Gears components) and the
+  player's summary (each merc entry and each gear a slot uses as a tree of the game's own converter,
+  `TemplateActivator.CreateTemplate`, plus MMR, trophies, Xp, division trophies and league id); any failure: build 35's copy for
+  the room, with the reason. Per bot, phase 1 at L1 (before the profile object exists): new entries and gears by
+  `TemplateActivator.CreateInstance` from the summary (nothing shared with the player's objects), each entry locked except "0",
+  autoclaim 0, MasteryToClaim, New* and fragments emptied, weapons without repeats, skin and camo drawn from its own owned lists
+  (`embedded.bots.loadoutVariety`), a weapon only with `embedded.bots.weaponVariety`; phase 2 at L2: the profile object's
+  components checked, then the entries into the existing `Mercs` list (the property never assigned), the gears into the existing
+  inventory, league, trophies, MMR, division trophies, Xp. A fault in phase 1 copies that bot; in phase 2 that bot keeps
+  DefaultProfile's own values; either latches the session to the copy path, with one line. The room's part goes on build 35's
+  `bots: CloseRoom` line (`GameDataHooks.BotRoomProfile`): `profile: generated (...)` or `profile: copied (reason)`; one
+  components line for the first room of a session. `DisableSave` follows in the game's code, as before.
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
   `World.OnLoadedScene` raises no `WorkItemAdded`, and the `NativeTaskAdded` accessors install and remove the native
@@ -575,7 +599,7 @@ from the background has its last minutes counted (nothing runs at a normal PC ex
 snapshots gets a CPU baseline at the watchdog's start and when the hitch probe is armed (the first HITCH snapshot's list was
 always empty). The `[exit]` history prints UTC with a `Z`. `CrashReporter` names each written report in bootstrap.log and the
 status line counts them. `GamePatchProbe.LaterWitnesses` reads the classes of `botmove`, `crmtables`, `jsonnorm`, `templates`,
-`gsautosave`, `fastsave`, `botspawn` and (build 36) `botmercs`, `botpersona` and `botemotes` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
+`gsautosave`, `fastsave`, `botspawn` and (build 36) `botmercs`, `botpersona`, `botemotes` and `botloadout` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
 and verify do not check them). Android: each CPU cluster's `scaling_max_freq` (the cap now) and the CPU the game thread last ran
 on (`/proc/self/task/<tid>/stat` field 39) are read with the frequencies, on the watchdog thread. The status line's large
 normalizes are counted by the section whose `IsModified` handed them to the game's compare.

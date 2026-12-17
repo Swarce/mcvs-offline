@@ -114,6 +114,22 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.NotNull(McvsOffline.BotEmoteHooks.TemperamentOf);
                 Assert.NotNull(McvsOffline.BotPersonaHooks.Extension);
                 Assert.NotNull(McvsOffline.BotPersonaHooks.WorldSeen);
+                // Build 36 part 4 (patch 'botloadout'): the four switches with their defaults, the settings line, the status part, the
+                // room number from botspawn's room and the room's part on its CloseRoom line.
+                Assert.Contains("\"generatedProfile\": true", settings);
+                Assert.Contains("\"loadoutVariety\": true", settings);
+                Assert.Contains("\"weaponVariety\": false", settings);
+                Assert.Contains("\"cheapUnlock\": true", settings);
+                Assert.True(McvsOffline.BotLoadoutHooks.GeneratedProfile);
+                Assert.True(McvsOffline.BotLoadoutHooks.LoadoutVariety);
+                Assert.False(McvsOffline.BotLoadoutHooks.WeaponVariety);
+                Assert.True(McvsOffline.BotLoadoutHooks.CheapUnlockOn);
+                Assert.Contains("settings embedded.bots.generatedProfile true, embedded.bots.loadoutVariety true, embedded.bots.weaponVariety false, " +
+                                "embedded.bots.cheapUnlock true (each bot's profile is DefaultProfile.tx plus the player's merc entries and gears, checked per room; " +
+                                "needs patch 'botloadout')", bootstrap);
+                Assert.Contains("\nbot loadouts: no bot room yet (or no 'botloadout' patch); embedded.bots.generatedProfile true", host.DescribeState());
+                Assert.Equal(0, McvsOffline.BotLoadoutHooks.RoomNumber());
+                Assert.NotNull(McvsOffline.GameDataHooks.BotRoomProfile);
                 Assert.False(McvsOffline.GameHooks.AllowNativeOnlineInit("mcvs"));
                 Assert.Contains("native online SDK init requested", string.Join("\n", host.Boot.Milestones()));
                 Assert.Contains("boot: ", host.DescribeState());
@@ -152,7 +168,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string witnesses = File.ReadAllLines(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"))
                                        .Single(l => l.Contains("[embedded] patch witnesses: "));
                 Assert.Contains("[embedded] patch witnesses: botmove ", witnesses);
-                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn ", ", botmercs ", ", botpersona ", ", botemotes " }) Assert.Contains(id, witnesses);
+                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn ", ", botmercs ", ", botpersona ", ", botemotes ", ", botloadout " }) Assert.Contains(id, witnesses);
             }
             finally
             {

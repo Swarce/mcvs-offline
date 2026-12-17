@@ -1967,6 +1967,18 @@ namespace McvsOffline
         public static bool InBotSpawnRoom { get { return roomActive && roomThread == Thread.CurrentThread.ManagedThreadId; } }
 
         /// <summary>
+        /// Build 36 part 4: the number of the room whose bot spawns run on this thread, 0 outside one (patch 'botloadout' checks
+        /// DefaultProfile.tx and takes the player's summary once per room).
+        /// </summary>
+        public static int BotRoomNumber { get { return roomActive && roomThread == Thread.CurrentThread.ManagedThreadId ? roomNumber : 0; } }
+
+        /// <summary>
+        /// Build 36 part 4 (the host: <c>BotLoadoutHooks.RoomProfilePart</c>): asked once at the end of every room with its number, its
+        /// answer ("profile: generated (...)" or "profile: copied (reason)") goes on the room's line; null: nothing added.
+        /// </summary>
+        public static Func<int, string> BotRoomProfile { get; set; }
+
+        /// <summary>
         /// Called by the patched IL (patch 'botspawn', <c>Game.McvsBotSpawn.Mark</c>) at the points of <c>GameServerComponent.CloseRoom</c>'s
         /// bot spawns (the <c>BotMark*</c> constants): <see cref="BotMarkRoomBegin"/> starts a room on this thread, every later mark
         /// on the same thread charges the time since the previous one to the phase that was running and starts its own phase, and
@@ -2118,6 +2130,15 @@ namespace McvsOffline
         private static void FinishRoom(long end, string unended)
         {
             roomActive = false;
+            string profilePart = null;
+            try
+            {
+                Func<int, string> profile = BotRoomProfile;
+                if (profile != null) profilePart = profile(roomNumber);
+            }
+            catch (Exception)
+            {
+            }
             long total = end - roomStart;
             Interlocked.Add(ref botRoomTicks, total);
             MaxLong(ref botLongestRoomTicks, total);
@@ -2145,6 +2166,7 @@ namespace McvsOffline
                 sb.Append("; a bot ").Append(Ms(botsTotal / roomBots)).Append(" on average, the slowest bot ").Append(roomSlowest.ToString(CultureInfo.InvariantCulture))
                   .Append(" (").Append(Ms(roomSlowestTicks)).Append(')');
             }
+            if (!string.IsNullOrEmpty(profilePart)) sb.Append("; ").Append(profilePart).Append(" (patch 'botloadout')");
             sb.Append(" (patch 'botspawn')");
             Info(sb.ToString());
         }
@@ -2179,7 +2201,7 @@ namespace McvsOffline
             var sb = new System.Text.StringBuilder();
             if (reads == 0 && copies == 0)
             {
-                sb.Append(calls == 0 ? "no GetProfileTemplate call" : calls.ToString(CultureInfo.InvariantCulture) + " GetProfileTemplate calls, no read seen (the hook's latch?)");
+                sb.Append(calls == 0 ? "no GetProfileTemplate call" : calls.ToString(CultureInfo.InvariantCulture) + " GetProfileTemplate calls, no read seen (generated profiles, patch 'botloadout', or the hook's latch)");
                 return sb.ToString();
             }
             sb.Append(reads.ToString(CultureInfo.InvariantCulture)).Append(reads == 1 ? " read" : " reads");

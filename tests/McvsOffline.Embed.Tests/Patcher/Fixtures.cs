@@ -48,6 +48,7 @@ namespace McvsOffline
                 FixtureCompiler.RepoSource("hosts", "embedded", "BotMercHooks.cs"),
                 FixtureCompiler.RepoSource("hosts", "embedded", "BotPersonaHooks.cs"),
                 FixtureCompiler.RepoSource("hosts", "embedded", "BotEmoteHooks.cs"),
+                FixtureCompiler.RepoSource("hosts", "embedded", "BotLoadoutHooks.cs"),
                 FixtureCompiler.RepoSource("server", "Core", "Num.cs"));
         }
 

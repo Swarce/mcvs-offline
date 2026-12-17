@@ -212,6 +212,10 @@ namespace McvsOffline.Patcher
                 "                          botemotes  bots wave, laugh and call out now and then, calmly (needs\n" +
                 "                                   botpersona; settings.json embedded.bots.emotes off|calm|normal|lively,\n" +
                 "                                   emoteProbe; Game.dll)\n" +
+                "                          botloadout  each bot's profile is the game's DefaultProfile.tx plus the\n" +
+                "                                   player's merc entries and gears, checked per room (needs botspawn;\n" +
+                "                                   settings.json embedded.bots.generatedProfile, loadoutVariety,\n" +
+                "                                   weaponVariety, cheapUnlock; Game.dll)\n" +
                 "                        'none' = only the mandatory patches (server hook, headless TS/GS fixes, server physics),\n" +
                 "                        'all' = everything (the default set plus lan, forum and botmove), 'default' = the\n" +
                 "                        default set,\n" +

@@ -226,7 +226,9 @@ namespace McvsOffline.Patcher.Pc
             "                        bot gets a play style and a temperament at the same average strength; settings.json\n" +
             "                        embedded.bots.personalities false gives every bot the game's settings; botemotes:\n" +
             "                        bots wave, laugh and call out now and then, calmly; settings.json\n" +
-            "                        embedded.bots.emotes off stops them)\n" +
+            "                        embedded.bots.emotes off stops them; botloadout: each bot's profile is the game's\n" +
+            "                        DefaultProfile.tx plus the player's merc entries and gears, checked per room;\n" +
+            "                        settings.json embedded.bots.generatedProfile false gives build 35's copy)\n" +
             "  --dry-run             verify every patch site and print the SHA-256 of every file, write nothing\n" +
             "  --force               install on a build that is not the verified 6372049 (sites are still verified)\n" +
             "  --remove-data --yes   uninstall also deletes McvsOffline\\ (saves, settings, logs)\n\n" +

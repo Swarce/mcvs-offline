@@ -271,6 +271,7 @@ namespace McvsOffline.Embedded
                 sb.Append('\n').Append(BotMercHooks.Describe());
                 sb.Append('\n').Append(BotPersonaHooks.Describe());
                 sb.Append('\n').Append(BotEmoteHooks.Describe());
+                sb.Append('\n').Append(BotLoadoutHooks.Describe());
                 sb.Append('\n').Append(GraphicsHooks.Describe());
                 string args = argsWarning;
                 if (args != null) sb.Append('\n').Append(args);
@@ -447,6 +448,10 @@ namespace McvsOffline.Embedded
             BotEmoteHooks.Configure(line => dataLog.Info(line));
             BotEmoteHooks.MatchPeriod = () => MatchClock.Period;
             BotEmoteHooks.TemperamentOf = BotPersonaHooks.TemperamentOf;
+            // Build 36 part 4 (patch 'botloadout'): generated bot profiles per CloseRoom room; their part goes on build 35's room line.
+            BotLoadoutHooks.Configure(line => dataLog.Info(line));
+            BotLoadoutHooks.RoomNumber = () => GameDataHooks.BotRoomNumber;
+            GameDataHooks.BotRoomProfile = BotLoadoutHooks.RoomProfilePart;
             // Build 33 (issue #21): the json normalize line names the thread and the status line counts the saves per match.
             // Build 34: the matches are the GS Worlds' (MatchClock: from a GS World's creation until the player left it; a volatile
             // read), not the GS lobbyconfigs requests (two per automatch); a match's closing lines are written when it ends.
@@ -808,6 +813,18 @@ namespace McvsOffline.Embedded
             Log.Info("settings " + BotEmoteHooks.LevelKey + " " + BotEmoteHooks.LevelName + ", " + BotEmoteHooks.ProbeKey + " " + (BotEmoteHooks.Probe ? "true" : "false") +
                      (BotEmoteHooks.Level == BotEmoteHooks.LevelOff ? " (bots never emote" + (BotEmoteHooks.Probe ? ", except the probe" : "") + ")"
                                                                     : " (bots wave, laugh and call out now and then, sent from patch 'botpersona''s tick; needs patch 'botemotes')"));
+            // Build 36 part 4 (patch 'botloadout'): generated bot profiles (checked per room at run time), skin variety, no weapon
+            // variety, the unlock without the game's build of every merc.
+            bool generatedProfile = Settings.GetBool(BotLoadoutHooks.GeneratedKey, true);
+            bool loadoutVariety = Settings.GetBool(BotLoadoutHooks.VarietyKey, true);
+            bool weaponVariety = Settings.GetBool(BotLoadoutHooks.WeaponVarietyKey, false);
+            bool cheapUnlock = Settings.GetBool(BotLoadoutHooks.CheapUnlockKey, true);
+            BotLoadoutHooks.ConfigureBotLoadout(generatedProfile, loadoutVariety, weaponVariety, cheapUnlock);
+            Log.Info("settings " + BotLoadoutHooks.GeneratedKey + " " + (generatedProfile ? "true" : "false") + ", " + BotLoadoutHooks.VarietyKey + " " +
+                     (loadoutVariety ? "true" : "false") + ", " + BotLoadoutHooks.WeaponVarietyKey + " " + (weaponVariety ? "true" : "false") + ", " +
+                     BotLoadoutHooks.CheapUnlockKey + " " + (cheapUnlock ? "true" : "false") +
+                     (generatedProfile ? " (each bot's profile is DefaultProfile.tx plus the player's merc entries and gears, checked per room; needs patch 'botloadout')"
+                                       : " (build 35's copy of the player's profile for every bot)"));
         }
 
         /// <summary>
@@ -1372,6 +1389,12 @@ namespace McvsOffline.Embedded
             // Build 36 part 3 (patch 'botemotes'): both platforms; calm emotes, no probe.
             changed |= AddDefault(BotEmoteHooks.LevelKey, BotEmoteHooks.DefaultLevel);
             changed |= AddDefault(BotEmoteHooks.ProbeKey, false);
+            // Build 36 part 4 (patch 'botloadout'): both platforms; generated profiles (self-checked per room), skin variety on, weapon
+            // variety off, the cheap unlock on.
+            changed |= AddDefault(BotLoadoutHooks.GeneratedKey, true);
+            changed |= AddDefault(BotLoadoutHooks.VarietyKey, true);
+            changed |= AddDefault(BotLoadoutHooks.WeaponVarietyKey, false);
+            changed |= AddDefault(BotLoadoutHooks.CheapUnlockKey, true);
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS

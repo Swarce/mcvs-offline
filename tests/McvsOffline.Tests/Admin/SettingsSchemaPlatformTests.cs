@@ -270,6 +270,36 @@ namespace McvsOffline.Tests.Admin
         }
 
         /// <summary>
+        /// Build 36 part 4 (patch 'botloadout'): generated bot profiles (on), skin variety (on), weapon variety (off) and the cheap unlock
+        /// (on), right after the emote probe, both platforms.
+        /// </summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheBotLoadoutKeysAreOnBothPlatformsWithTheirDefaults(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            string[] keys = { SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotLoadoutVarietyKey, SettingsSchema.BotWeaponVarietyKey, SettingsSchema.BotCheapUnlockKey };
+            Assert.Equal(new[] { "embedded.bots.generatedProfile", "embedded.bots.loadoutVariety", "embedded.bots.weaponVariety", "embedded.bots.cheapUnlock" }, keys);
+            Assert.Equal(order.IndexOf(SettingsSchema.BotEmoteProbeKey) + 1, order.IndexOf(keys[0]));
+            for (int i = 1; i < keys.Length; i++) Assert.Equal(order.IndexOf(keys[i - 1]) + 1, order.IndexOf(keys[i]));
+            bool[] defaults = { true, true, false, true };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                SettingDefinition d = gameplay.Keys.Single(k => k.Key == keys[i]);
+                Assert.Equal(SettingsSchema.TypeBool, d.Type);
+                Assert.Equal(defaults[i], d.Default);
+                Assert.Equal(SettingsSchema.Restart, d.Apply);
+                Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == keys[i]);
+            }
+            SettingDefinition generated = gameplay.Keys.Single(k => k.Key == keys[0]);
+            Assert.Contains("'botloadout' patch", generated.Help);
+            Assert.Contains("a pause of a few seconds remains", generated.Help);
+            Assert.Contains("can make bots a little stronger or weaker", gameplay.Keys.Single(k => k.Key == keys[2]).Help);
+        }
+
+        /// <summary>
         /// Build 27 (patch 'fpslimit'): the PC page's frame rate limit, right after the graphics profile keys; editable, applied at
         /// once, "game" by default, the choices of PcFrameRate.Options; never shown on another platform.
         /// </summary>
