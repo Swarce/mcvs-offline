@@ -305,6 +305,19 @@ namespace McvsOffline.Tests
     [Collection("SelfLog")]
     public class BootTraceTests
     {
+        /// <summary>
+        /// Build 35: the quiet-period line says a match is quiet too (the build-34 log had four of them during its bot match, where
+        /// "normal once the main menu is up" did not apply).
+        /// </summary>
+        [Fact]
+        public void TheQuietLineSaysAMatchIsQuietToo()
+        {
+            Assert.Equal("quiet: no request for 30 s since #120 POST /x; last milestone 'm' (normal in the main menu and during a match, which " +
+                         "makes few requests; during the loading screen it means the game waits for something: see the watchdog lines)",
+                         BootTrace.QuietText(30500, "#120 POST /x", "m"));
+            Assert.Contains("last milestone '-'", BootTrace.QuietText(10000, "#1 GET /", null));
+        }
+
         [Fact]
         public void RecognisesTheBootChainFromRequests()
         {

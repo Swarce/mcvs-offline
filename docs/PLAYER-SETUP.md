@@ -78,7 +78,7 @@ The patcher prints every change it makes and finishes with a signature check. Us
 
 | Option | Meaning |
 |---|---|
-| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
+| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
 | `--target-sdk 29` | The Android version the app declares it was built for (`targetsdk` patch). The default, 35, avoids Play Protect's "built for an older version of Android" warning up to Android 17; 36 also covers Android 18. For both the patcher also fixes the game's own Java code (`classes.dex`) where a newer target would make Android refuse it. `--target-sdk 29` keeps the game's own value and files, exactly as builds 9 and earlier: the fallback if something misbehaves on 35. By Android's rules a 29 build installs over a 35 build signed with the same key, but this has not been tried on a phone yet. 35 and 36 need `debloat` (so `--patch` without `debloat` also needs `--target-sdk 29`), and 36 also needs `game`. |
 | `--game-log all` | The game's own log at every level in logcat (`mono-stdout`), for bug reports; this is the default while the offline build is being tested. `--game-log fatal` keeps the game's original setting (fatal errors only). |
 | `--keystore <file.p12>` | Your signing key. Without it a key is created once in `~/.config/McvsOffline/` (Windows: `%APPDATA%\McvsOffline\`) and reused. |
@@ -151,7 +151,19 @@ What the patches do:
   treated as a change), and the game's log lines get a short summary of a big request instead of the whole encoded profile.
   A save the game would make is never left out (in a rare corner, the same data in a text of another length, it makes one
   more save of the same data). The setting `embedded.profile.fastSave` (Settings page, Gameplay, "Faster profile saves", on by
-  default) turns both back to the game's own code. How much shorter the saves are on a phone is not measured yet.
+  default) turns both back to the game's own code. How much shorter the saves are on a phone is not measured yet. Since
+  build 35 the log also says, at the end of each match, whether the second save of your profile there had the same text as
+  the first (a `profile: repeated save` line; nothing is skipped: both saves are kept, since the first could fail and the second
+  also saves the play time between the two).
+- **botspawn** (build 35): when a match fills its empty slots with bots, the game reads your whole profile again for every
+  bot (each bot starts as a copy of it) in one long pause while the match loads (5.7 s for 7 bots in the owner's build-34
+  log, 1.3 s of it in those reads). With the patch the bots of one match share one read: the game reads the profile once
+  and every bot gets its own copy of that read, the same profile a read of its own would give. A copy is cheaper than a
+  read but not free (about 57 to 74 % of a read on a development PC), so the gain is estimated at 0.2 to 0.4 s of the pause
+  (an estimate; the check of each read for a declared base is not counted in it); the log will say. A match that spawns a
+  single bot gets a little slower (a read, the check and a copy instead of one read). The patch also times every step of
+  every bot in the log (one `bots: CloseRoom` line per match), to find out where the rest of the pause goes. The setting `embedded.bots.fastSpawn` (Settings page, Gameplay, "Faster bot spawn",
+  on by default) turns the shared read off; the timing stays.
 - **inbox**: the inbox froze after the big unlock codes (`UNLOCKALL`, `UNLOCKPAID`, `UNLOCKCAMOS`, `UNLOCKACCESSORIES`
   and their parts): up to build 16 each code was one message with thousands of rewards, and the game built every one of
   them on opening the inbox and again every 10 seconds while it was open. Since build 17 the codes come through the
@@ -313,7 +325,9 @@ in yet), the game says the code does not exist and nothing changes; the server l
 **MCVS-Offline**. Every game start writes its own copies there, named after the start time:
 `<date>-<time>-bootstrap.log.txt`, `-server.log.txt`, `-game.log.txt`, plus `crash-*.txt` when the game crashed. The
 copies are refreshed every 30 seconds while the game runs, and this start and the previous one are kept (setting
-`logging.keepStarts`, see §8); older copies are deleted at the next start. Send the files of the newest start with your
+`logging.keepStarts`, see §8); older copies are deleted at the next start. Since build 35, **put the game in the background
+(Home) before you copy the logs**: that writes one last `[status] at a pause (the game went to the background)` line, which
+counts the last minutes of the session, and writes the files to storage at once. Send the files of the newest start with your
 bug report; if the game broke and you restarted it, the previous start's files (and usually the `.1` copies) hold the
 broken start. (If the folder is missing, the start-up log says why: look for `[mirror]`.)
 
@@ -348,8 +362,13 @@ In `McvsOffline/logs/`: `bootstrap.log` covers the start-up, the boot milestones
 does not handle yet; `crash-*.txt` one file per crash (always written for the crash itself); `exception-*.txt` the
 first 5 background errors that did not stop the game (unobserved task faults, mostly harmless; the game's chat and alert
 listeners' own faults at a stop get only a `[crash] unobserved task fault: ... not reported` line, since build 34 also the
-`StreamReader.ReadBufferAsync` one); `exit-*` the system's
-record of a previous crash or freeze. If a log
+`StreamReader.ReadBufferAsync` one; since build 35 every file written gets a `[crash] report written: <file>` line in
+`bootstrap.log`, and the `[status]` lines say `exception reports written: N`); `exit-*` the system's
+record of a previous crash or freeze (the `[exit]` lines of `bootstrap.log` list how the last game processes ended, since
+build 35 with UTC times ending in `Z`, like every line's time). Since build 35 `bootstrap.log` also has one `[embedded] patch
+witnesses: ...` line that says which of the patches `botmove`, `crmtables`, `jsonnorm`, `templates`, `gsautosave`, `fastsave`
+and `botspawn` this APK has (`botmove` is not in the default set), and the `device:` parts show each CPU cluster's cap now
+(`cap .../.../...`: under its highest, the phone holds the cluster down) and the core the game thread last ran on. If a log
 file cannot be written, logcat says so (`[logfile] cannot write ... at stage ...`) and the file continues in the game's
 internal storage. Copying the folder over USB with a file manager on the PC can show stale sizes while the game runs;
 the copies in Downloads do not have that problem.

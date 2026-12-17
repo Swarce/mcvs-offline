@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace McvsOffline
@@ -54,7 +55,15 @@ namespace McvsOffline
     /// normalize when the saved and the new text are the same (not modified) or differ in length (modified), and
     /// <see cref="RequestLogParameters"/> gives the game's request log lines a summary of long parameters instead of their URL
     /// encoding (the body keeps its own). Settings <c>embedded.profile.fastSave</c> (<see cref="ConfigureFastSave"/>, default true);
-    /// false is the game's code for both.</item>
+    /// false is the game's code for both. Build 35 part 2: the same hook names a save whose new gameProfile text repeats the
+    /// previous one, or was checked before the previous save's text was saved (<see cref="RepeatedText"/>; a diagnostic only, with
+    /// the switch on or off).</item>
+    /// <item>Patch 'botspawn', build 35 (Game <c>GameServerComponent.CloseRoom</c>, <c>GameMatchmakingComponent.SpawnBot</c>,
+    /// <c>MultiplayerComponent.CreateBotWithProfile</c> and <c>GetProfileTemplate</c>): <see cref="BotSpawnMark"/> times every phase of
+    /// the bots one <c>CloseRoom</c> spawns (one line per room; the owner's build-34 log: a 5.7 s stall, 3.8 s of it not logged), and
+    /// <see cref="BotProfileKey"/> lets the bots of one room share one read of the human's profile text, each with its own copy.
+    /// Settings <c>embedded.bots.fastSpawn</c> (<see cref="ConfigureBotSpawn"/>, default true); false is the game's read for every
+    /// bot (the timing stays).</item>
     /// </list>
     /// </summary>
     public static class GameDataHooks
@@ -164,6 +173,15 @@ namespace McvsOffline
         private static long normClock;
         private static int normHits, normMisses, normHitsSinceLine;
         private static long normMissTicks;
+
+        // Build 35 (the build-34 log's "3 large ones computed" could not be told apart): the section type whose IsModified handed its
+        // two texts to the game's compare on this thread (ProfileModified's answer 2), so the large normalizes of those very strings
+        // count for it. Under gate: per section name, {computed, from the cache}; normOther the large ones of other strings.
+        [ThreadStatic] private static string pendingSection;
+        [ThreadStatic] private static string pendingSaved;
+        [ThreadStatic] private static string pendingCurrent;
+        private static readonly Dictionary<string, int[]> normBySection = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        private static readonly int[] normOther = new int[2];
         [ThreadStatic] private static long normStarted;
         [ThreadStatic] private static int normGen0;      // GC counts when this thread's normalize started (build 33)
         [ThreadStatic] private static int normGenMax;
@@ -383,6 +401,7 @@ namespace McvsOffline
                 long ticks = Stopwatch.GetTimestamp() - started;
                 Interlocked.Increment(ref filesRestored);
                 Interlocked.Add(ref fileRestoreTicks, ticks);
+                BotRoomCrm(ticks, true);
                 if (Interlocked.Increment(ref fileLines) <= FileLineLimit)
                 {
                     Info("crm tables: " + path + " restored from memory (" + count.ToString(CultureInfo.InvariantCulture) + " tables, " +
@@ -413,6 +432,7 @@ namespace McvsOffline
                 long ticks = Stopwatch.GetTimestamp() - started;
                 Interlocked.Increment(ref filesParsed);
                 Interlocked.Add(ref fileParseTicks, ticks);
+                BotRoomCrm(ticks, false);
                 string kept = null;
                 if (fresh)
                 {
@@ -545,6 +565,7 @@ namespace McvsOffline
                         normUsed[i] = ++normClock;
                         normHits++;
                         normHitsSinceLine++;
+                        CountNormalize(json, 1);
                         return normOutput[i];
                     }
                 }
@@ -582,6 +603,7 @@ namespace McvsOffline
                     normUsed[slot] = ++normClock;
                     normMisses++;
                     normMissTicks += ticks;
+                    CountNormalize(json, 0);
                     hits = normHitsSinceLine;
                     normHitsSinceLine = 0;
                 }
@@ -597,6 +619,57 @@ namespace McvsOffline
             {
                 return normalized;
             }
+        }
+
+        /// <summary>
+        /// Build 35, under gate: counts a large normalize (<paramref name="kind"/> 0 computed, 1 from the cache) for the section whose
+        /// <c>IsModified</c> handed <paramref name="json"/> (that very string) to the game's compare on this thread, else as "other".
+        /// </summary>
+        private static void CountNormalize(string json, int kind)
+        {
+            string section = pendingSection;
+            int[] counts = normOther;
+            if (section != null && (ReferenceEquals(json, pendingSaved) || ReferenceEquals(json, pendingCurrent)))
+            {
+                if (ReferenceEquals(json, pendingSaved)) pendingSaved = null;
+                else pendingCurrent = null;
+                if (pendingSaved == null && pendingCurrent == null) pendingSection = null;
+                if (!normBySection.TryGetValue(section, out counts))
+                {
+                    if (normBySection.Count >= 16) counts = normOther;
+                    else normBySection[section] = counts = new int[2];
+                }
+            }
+            counts[kind]++;
+        }
+
+        /// <summary>
+        /// Build 35: the status part's split of the large normalizes: " (texts of 16 K chars or more, only those of 64 K or more get a
+        /// line; by the section whose ProfileSection.IsModified asked: MatchersSection 2 computed, 3 from the cache; other strings 0
+        /// computed, 0 from the cache)", or "" when there was none.
+        /// </summary>
+        private static string DescribeNormalizeSections()
+        {
+            var parts = new List<string>();
+            int otherComputed, otherCached;
+            lock (gate)
+            {
+                var names = new List<string>(normBySection.Keys);
+                names.Sort(StringComparer.Ordinal);
+                foreach (string name in names)
+                {
+                    int[] c = normBySection[name];
+                    parts.Add(name + " " + c[0].ToString(CultureInfo.InvariantCulture) + " computed, " + c[1].ToString(CultureInfo.InvariantCulture) + " from the cache");
+                }
+                otherComputed = normOther[0];
+                otherCached = normOther[1];
+            }
+            if (parts.Count == 0 && otherComputed == 0 && otherCached == 0) return "";
+            return " (texts of " + (NormalizeCacheMinChars / 1024).ToString(CultureInfo.InvariantCulture) + " K chars or more, only those of " +
+                   (NormalizeLogMinChars / 1024).ToString(CultureInfo.InvariantCulture) + " K or more get a line; by the section whose " +
+                   "ProfileSection.IsModified asked: " + (parts.Count == 0 ? "none" : string.Join(", ", parts.ToArray())) + "; other strings " +
+                   otherComputed.ToString(CultureInfo.InvariantCulture) + " computed, " + otherCached.ToString(CultureInfo.InvariantCulture) +
+                   " from the cache (no 'fastsave' patch, or not from IsModified))";
         }
 
         /// <summary>
@@ -752,6 +825,19 @@ namespace McvsOffline
                          (section == null ? "null section" : section.GetType().Name) + ", " + Chars(savedLength) + " saved and " +
                          Chars(currentLength) + " now: " + why + NormalizeContext(0));
                 }
+                if (large) RepeatedText(section, saved, current);
+                // Build 35: the game's compare normalizes these two strings next, on this thread: name their section in the status.
+                if (answer == 2 && section != null)
+                {
+                    pendingSection = section.GetType().Name;
+                    pendingSaved = saved;
+                    pendingCurrent = current;
+                }
+                else
+                {
+                    pendingSection = null;
+                    pendingSaved = pendingCurrent = null;
+                }
                 return answer;
             }
             catch (Exception)
@@ -774,6 +860,171 @@ namespace McvsOffline
         private static string Chars(int length)
         {
             return length < 0 ? "null" : length.ToString(CultureInfo.InvariantCulture) + " chars";
+        }
+
+        // ------------------------------------------------------------------------------------------------ repeated save texts (build 35 part 2)
+
+        /// <summary>Build 35 part 2: at most this many "profile: repeated save" lines per process (then only the status counters).</summary>
+        public const int RepeatSaveLineLimit = 20;
+
+        /// <summary>
+        /// Build 35 part 2: what <see cref="RepeatedText"/> remembers of a gameProfile section: its last new text (a strong reference:
+        /// the next text is compared with it; the section itself usually still holds it as its saved text), the saved text that text
+        /// was first compared with (weak: only its identity matters), whether the two differed, when, and whether that check was made
+        /// before the previous save's text had become the saved one.
+        /// </summary>
+        private sealed class SaveTrack
+        {
+            public string Text;
+            // Review fix: the text before Text (weak: only its identity matters). A save's own check (SaveImplementation) can come
+            // after the next save's first check (A1, B1, A2): A's text then is a recheck, not a new text.
+            public WeakReference Before;
+            public WeakReference Saved;
+            public bool SavedNull;
+            public bool Changed;
+            public long Stamp;
+            public bool StaleOpen;
+        }
+
+        private static readonly object repeatGate = new object();
+        private static ConditionalWeakTable<object, SaveTrack> saveTracks = new ConditionalWeakTable<object, SaveTrack>();
+        // GetValue with a callback (GetOrCreateValue is not in the Android profile's mscorlib).
+        private static readonly ConditionalWeakTable<object, SaveTrack>.CreateValueCallback NewTrack = key => new SaveTrack();
+        private static int repeatNew, repeatSame, repeatStale, repeatStaleSaved, repeatStaleOld, repeatLines;
+        private static long repeatSameTicks;
+        // The last profile save's FromObject and ToString("j") on this thread, and its World (ProfileSave, TemplateToJson).
+        [ThreadStatic] private static long threadSaveFromObject;
+        [ThreadStatic] private static long threadSaveToJson;
+        [ThreadStatic] private static string threadSaveWorld;
+
+        /// <summary>
+        /// Build 35 part 2, a diagnostic only: nothing is skipped and no answer changes. Called by <see cref="ProfileModified"/> for every
+        /// check of a large gameProfile text (<see cref="FastSaveMinChars"/> or more), with or without the switch. A save's first check
+        /// (<c>PlayerProfileComponent.DoSaveProfile</c>, right after <c>FromGameObject</c>) brings a new text object; its second
+        /// (<c>ProfileSection.SaveImplementation</c>) the same object again (also after the next save's first check: a recheck of
+        /// the text before the last one is neither new nor counted). For a new text this compares it with the section's
+        /// previous new text (ordinal) and says whether the saved text it is compared with is still the one the previous text was
+        /// compared with although that one was a change (the previous save's text not yet the saved one: its POST not answered yet,
+        /// or it failed). The owner's build-34 log: at the match end the GS World's CloseConnection save made the same 622,242
+        /// characters as the match-over save 1.2 s before (FromObject 1000.3 ms, ToString 115.5 ms) and compared them with the text
+        /// saved before the match, as the match-over save's POST had not been answered on the game thread yet. One line per new text
+        /// that is the same as the previous one or was checked that way (at most <see cref="RepeatSaveLineLimit"/>), so the next
+        /// device log says whether a skip of that FromObject would have kept the same text; at the save's own second check, whether
+        /// the previous save's text had become the saved one by then (no gameProfile POST) or not (the save is sent again). Never throws.
+        /// </summary>
+        private static void RepeatedText(object section, string saved, string current)
+        {
+            try
+            {
+                if (section == null || current == null) return;
+                long now = Stopwatch.GetTimestamp();
+                long fromObject = threadSaveFromObject, toJson = threadSaveToJson;
+                string world = threadSaveWorld;
+                string previous;
+                long previousStamp;
+                bool stale;
+                lock (repeatGate)
+                {
+                    SaveTrack track = saveTracks.GetValue(section, NewTrack);
+                    if (ReferenceEquals(current, track.Text))
+                    {
+                        // The same text checked again: the save's own check (SaveImplementation), after the earlier save finished.
+                        if (track.StaleOpen)
+                        {
+                            track.StaleOpen = false;
+                            if (SameText(saved, current)) repeatStaleSaved++;
+                            else repeatStaleOld++;
+                        }
+                        return;
+                    }
+                    if (track.Before != null && ReferenceEquals(current, track.Before.Target))
+                    {
+                        // The text before the last one checked again: an earlier save's own check, after a later save's first
+                        // check. Neither new nor counted (its stale state, if any, belonged to the text it was checked as).
+                        return;
+                    }
+                    previous = track.Text;
+                    previousStamp = track.Stamp;
+                    track.Before = previous == null ? null : new WeakReference(previous);
+                    // The saved text is still the very object the previous text was compared with, and that one was a change.
+                    stale = previous != null && track.Changed &&
+                            (saved == null ? track.SavedNull : !track.SavedNull && track.Saved != null && ReferenceEquals(saved, track.Saved.Target));
+                    track.Text = current;
+                    track.SavedNull = saved == null;
+                    track.Saved = saved == null ? null : new WeakReference(saved);
+                    track.Changed = !SameText(saved, current);
+                    track.Stamp = now;
+                    track.StaleOpen = stale;
+                }
+                threadSaveFromObject = threadSaveToJson = 0;
+                threadSaveWorld = null;
+                if (previous == null) return;
+                bool same = SameText(previous, current);
+                lock (repeatGate)
+                {
+                    repeatNew++;
+                    if (same)
+                    {
+                        repeatSame++;
+                        repeatSameTicks += fromObject + toJson;
+                    }
+                    if (stale) repeatStale++;
+                }
+                if (!same && !stale) return;
+                if (Interlocked.Increment(ref repeatLines) > RepeatSaveLineLimit) return;
+                string cost = fromObject == 0 ? "" : "; FromObject " + Ms(fromObject) + (toJson == 0 ? "" : ", ToString " + Ms(toJson));
+                string text = same
+                    ? "its new gameProfile text is the same as the previous save's (" + Chars(current.Length) + cost + "; " + Ms(now - previousStamp) +
+                      " after the previous one): a skip of this FromObject would have kept the same text"
+                    : "its new gameProfile text is not the same as the previous save's (" + Chars(current.Length) + ", the previous " + Chars(previous.Length) +
+                      ", first difference at char " + FirstDifference(previous, current).ToString(CultureInfo.InvariantCulture) + cost + "; " +
+                      Ms(now - previousStamp) + " after the previous one): a skip of this FromObject would have lost a change";
+                string baseline = stale
+                    ? "; the previous save's text was not the saved one yet (its POST not answered yet, or it failed), so this save compared with the older saved text (" +
+                      Chars(saved == null ? -1 : saved.Length) + "); its own save checks again once the previous one is done"
+                    : "; the previous save's text was already the saved one";
+                Info("profile: repeated save" + (world == null ? "" : " in the " + world + " World") + ": " + text + baseline +
+                     " (diagnostic only: nothing is skipped)");
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>The same object, or the same characters (ordinal); both null is the same.</summary>
+        private static bool SameText(string a, string b)
+        {
+            return ReferenceEquals(a, b) || (a != null && b != null && a.Length == b.Length && string.Equals(a, b, StringComparison.Ordinal));
+        }
+
+        /// <summary>The index of the first character that differs (the shorter one's length when one is the start of the other).</summary>
+        private static int FirstDifference(string a, string b)
+        {
+            int n = Math.Min(a.Length, b.Length);
+            for (int i = 0; i < n; i++)
+            {
+                if (a[i] != b[i]) return i;
+            }
+            return n;
+        }
+
+        /// <summary>
+        /// "; repeated saves: 2 new gameProfile texts after an earlier one of the same section: 1 the same as the previous (1115.8 ms
+        /// of FromObject and ToString), 1 other; 1 checked before the previous save's text was the saved one (then 1 found it saved, 0
+        /// sent again)" ("none yet").
+        /// </summary>
+        private static string DescribeRepeats()
+        {
+            lock (repeatGate)
+            {
+                if (repeatNew == 0) return "; repeated saves: none yet (no second large gameProfile text of a section, or no 'fastsave' patch)";
+                return "; repeated saves: " + repeatNew.ToString(CultureInfo.InvariantCulture) + " new gameProfile text" + (repeatNew == 1 ? "" : "s") +
+                       " after an earlier one of the same section: " + repeatSame.ToString(CultureInfo.InvariantCulture) + " the same as the previous (" +
+                       Ms(repeatSameTicks) + " of FromObject and ToString), " + (repeatNew - repeatSame).ToString(CultureInfo.InvariantCulture) + " other; " +
+                       repeatStale.ToString(CultureInfo.InvariantCulture) + " checked before the previous save's text was the saved one (then " +
+                       repeatStaleSaved.ToString(CultureInfo.InvariantCulture) + " found it saved, " + repeatStaleOld.ToString(CultureInfo.InvariantCulture) +
+                       " sent again)";
+            }
         }
 
         /// <summary>
@@ -1014,11 +1265,16 @@ namespace McvsOffline
                 if (Interlocked.Increment(ref profileLines) <= ProfileLineLimit)
                 {
                     string callers = Callers();
-                    Info("profile: TObject.FromObject(GameObject) in the " + world + " World, for " + (callers.Length > 0 ? callers : "?") + "; FromObject " +
-                         Ms(ticks) + "; not a profile save (GameObject's default template, built once per process), not counted as one");
+                    // Build 35: the "templates:" prefix (it was "profile:", the prefix of the per-match closing lines).
+                    Info("templates: GameObject's default template, not a profile save: TObject.FromObject(GameObject) in the " + world + " World, for " +
+                         (callers.Length > 0 ? callers : "?") + "; FromObject " + Ms(ticks) + "; built once per process, not counted as a save");
                 }
                 return;
             }
+            // Build 35 part 2: the save's FromObject time and World for RepeatedText (its IsModified follows on this thread).
+            threadSaveFromObject = ticks;
+            threadSaveToJson = 0;
+            threadSaveWorld = world;
             int match = CurrentPeriod();
             bool line = Interlocked.Increment(ref profileLines) <= ProfileLineLimit;
             string chain = line ? Callers() : null;
@@ -1406,6 +1662,7 @@ namespace McvsOffline
                 long ticks = Stopwatch.GetTimestamp() - started;
                 Interlocked.Increment(ref jsonTexts);
                 MaxLong(ref jsonMaxTicks, ticks);
+                if (threadSaveFromObject != 0) threadSaveToJson = ticks;   // build 35 part 2: the save's text (FromGameObject)
                 if (ticks * 1000.0 / Stopwatch.Frequency < TemplateLogMinMs) return;
                 Interlocked.Increment(ref jsonTextsLarge);
                 Interlocked.Add(ref jsonLargeTicks, ticks);
@@ -1481,7 +1738,7 @@ namespace McvsOffline
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
                    "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
-                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave();
+                   DescribeNormalizeSections() + DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns();
         }
 
         /// <summary>"; templates: none read (no 'templates' patch)" or "; templates: 412 read (...)".</summary>
@@ -1516,6 +1773,10 @@ namespace McvsOffline
                 normClock = 0;
                 normHits = normMisses = normHitsSinceLine = 0;
                 normMissTicks = 0;
+                normBySection.Clear();
+                normOther[0] = normOther[1] = 0;
+                pendingSection = null;
+                pendingSaved = pendingCurrent = null;
             }
             crmSkipped = crmChanged = crmLines = 0;
             crmCompareTicks = 0;
@@ -1558,6 +1819,505 @@ namespace McvsOffline
             fastSame = fastLengths = fastCompared = fastOff = fastLines = 0;
             paramsSummarized = paramsLines = 0;
             paramsCharsNotEncoded = 0;
+            lock (repeatGate)
+            {
+                saveTracks = new ConditionalWeakTable<object, SaveTrack>();
+                repeatNew = repeatSame = repeatStale = repeatStaleSaved = repeatStaleOld = 0;
+                repeatSameTicks = 0;
+            }
+            repeatLines = 0;
+            threadSaveFromObject = threadSaveToJson = 0;
+            threadSaveWorld = null;
+            fastSpawn = true;
+            roomActive = false;
+            roomThread = roomNumber = roomBots = roomBotDepth = roomSavedPhase = roomPhase = roomSlowLines = 0;
+            roomStart = roomLast = roomBotStart = roomSlowestTicks = 0;
+            roomLayersText = roomRefusedText = null;
+            roomLayers = false;
+            botRooms = botsTimed = botRoomLines = slowBotLines = botReads = botCopies = botRefused = botLayers = botOff = 0;
+            botRoomTicks = botLongestRoomTicks = 0;
+            SlowBotThresholdMs = SlowBotMs;
+        }
+
+        // ------------------------------------------------------------------------------------------------ botspawn
+
+        /// <summary>settings.json key of <see cref="ConfigureBotSpawn"/> (patch 'botspawn', build 35).</summary>
+        public const string FastSpawnKey = "embedded.bots.fastSpawn";
+
+        /// <summary>Build 35: at most this many "bots: CloseRoom" lines per process (then only the status counters).</summary>
+        public const int BotRoomLineLimit = 50;
+
+        /// <summary>Build 35: a bot whose spawn took at least this long gets its own line (its phases).</summary>
+        public const double SlowBotMs = 1500;
+
+        /// <summary>Tests: the threshold <see cref="BotDone"/> uses (<see cref="SlowBotMs"/>; Reset puts it back).</summary>
+        internal static double SlowBotThresholdMs = SlowBotMs;
+
+        /// <summary>Build 35: at most this many slow-bot lines per CloseRoom.</summary>
+        public const int SlowBotLinesPerRoom = 3;
+
+        /// <summary>Build 35: at most this many slow-bot lines per process.</summary>
+        public const int SlowBotLineLimit = 20;
+
+        // The points the patched IL marks (patch 'botspawn'; BotSpawnPatch's constants are the same numbers, a test checks).
+        /// <summary>CloseRoom: before <c>RemoveExtraHumans()</c> (a room's bot spawns begin; the cache of the patched IL is emptied).</summary>
+        public const int BotMarkRoomBegin = 0;
+        /// <summary>CloseRoom: before the <c>while (Bots.Count() &lt; n) SpawnBot()</c> loop.</summary>
+        public const int BotMarkLoop = 1;
+        /// <summary>CloseRoom: after the loop, before <c>BalanceTeams()</c>.</summary>
+        public const int BotMarkBalance = 2;
+        /// <summary>CloseRoom: after <c>BalanceTeams()</c> (the room's line; the cache of the patched IL is emptied).</summary>
+        public const int BotMarkRoomEnd = 3;
+        /// <summary><c>GameMatchmakingComponent.SpawnBot</c>: its first instruction (a bot begins).</summary>
+        public const int BotMarkBotBegin = 4;
+        /// <summary><c>GameMatchmakingComponent.SpawnBot</c>: after its <c>CreateBotWithProfile</c> call (the bot is done).</summary>
+        public const int BotMarkBotEnd = 5;
+        /// <summary><c>MultiplayerComponent.CreateBotWithProfile</c>: its first instruction (the bot's name and credential).</summary>
+        public const int BotMarkCreate = 6;
+        /// <summary>CreateBotWithProfile: before <c>AddGameObjectFromFile(PlayerTemplate, ...)</c>.</summary>
+        public const int BotMarkPlayerObject = 7;
+        /// <summary>CreateBotWithProfile: after one of the timed calls (the rest of the method).</summary>
+        public const int BotMarkCreateRest = 8;
+        /// <summary>CreateBotWithProfile: before <c>GetProfileTemplate(...)</c>.</summary>
+        public const int BotMarkTemplate = 9;
+        /// <summary>The patched GetProfileTemplate: before the game's <c>GameProfileSection.GetTemplate()</c> (a read of the profile text).</summary>
+        public const int BotMarkTemplateRead = 10;
+        /// <summary>The patched GetProfileTemplate: before the walk that looks for a declared base in a read it may keep.</summary>
+        public const int BotMarkTemplateCheck = 11;
+        /// <summary>The patched GetProfileTemplate: before <c>TNode.Copy()</c> of the kept read (the bot's own tree).</summary>
+        public const int BotMarkTemplateCopy = 12;
+        /// <summary>The patched GetProfileTemplate: the read has a declared base (not kept; every bot of the room reads again).</summary>
+        public const int BotMarkTemplateRefused = 13;
+        /// <summary>CreateBotWithProfile: before <c>BotProfilesRoot.AddGameObject(template, ...)</c> (the profile object).</summary>
+        public const int BotMarkProfileObject = 14;
+        /// <summary>CreateBotWithProfile: before <c>PlayerComponent.InitPlayer</c>.</summary>
+        public const int BotMarkInitPlayer = 15;
+        /// <summary>CreateBotWithProfile: before <c>CheatsComponent.AllSignatures</c>.</summary>
+        public const int BotMarkSignatures = 16;
+        /// <summary>CreateBotWithProfile: before the Player object's <c>FinishCreate</c>.</summary>
+        public const int BotMarkPlayerFinish = 17;
+        /// <summary>CreateBotWithProfile: before the profile object's <c>FinishCreate</c>.</summary>
+        public const int BotMarkProfileFinish = 18;
+        /// <summary>CreateBotWithProfile: before <c>InitBotPlayer</c>.</summary>
+        public const int BotMarkInitBot = 19;
+        /// <summary>CreateBotWithProfile: before <c>OnPlayerListChanged</c>.</summary>
+        public const int BotMarkListChanged = 20;
+        /// <summary>
+        /// CloseRoom: the start of its own <c>catch (Exception) {}</c> (review fix): an exception the game catches ended the room
+        /// before its end mark (the room's line says so; the cache of the patched IL is emptied). Without a room on this thread (an
+        /// exception before the bot spawns, or after the room ended) it is ignored.
+        /// </summary>
+        public const int BotMarkRoomFailed = 21;
+        /// <summary>One more than the highest mark.</summary>
+        public const int BotMarkCount = 22;
+
+        // The phases the marks start (index into the tick arrays); a bot's phases are PhasePick and up.
+        private const int PhaseIdle = 0, PhaseSetup = 1, PhaseLoop = 2, PhaseBalance = 3, PhasePick = 4, PhaseName = 5, PhasePlayerObject = 6,
+                          PhaseCreateRest = 7, PhaseTemplateCall = 8, PhaseTemplateRead = 9, PhaseTemplateCheck = 10, PhaseTemplateCopy = 11,
+                          PhaseProfileObject = 12, PhaseInitPlayer = 13, PhaseSignatures = 14, PhasePlayerFinish = 15, PhaseProfileFinish = 16,
+                          PhaseInitBot = 17, PhaseListChanged = 18, PhaseCount = 19;
+
+        private static readonly string[] PhaseNames =
+        {
+            "idle", "before the loop (RemoveExtraHumans, UpdateBotsWithRoomInfo)", "the loop itself (Bots.Count)", "BalanceTeams",
+            "SpawnBot's player pick and mods power", "the bot's name and credential", "the Player object (AddGameObjectFromFile)",
+            "the rest of CreateBotWithProfile", "GetProfileTemplate's own work", "the game's reads of the profile text",
+            "the checks of a read for a declared base", "copies of the kept read (TNode.Copy)",
+            "the profile object (AddGameObject from the template)", "InitPlayer", "AllSignatures", "the Player object's FinishCreate",
+            "the profile object's FinishCreate", "InitBotPlayer", "OnPlayerListChanged",
+        };
+
+        // fastSpawn (volatile). Until the host configures it: on (the patch is only there when the player chose it).
+        private static volatile bool fastSpawn = true;
+        // The room: touched only by the thread that marked its RoomBegin (the game thread), except the status counters (Interlocked).
+        private static volatile bool roomActive;
+        private static int roomThread, roomNumber, roomBots, roomBotDepth, roomSavedPhase, roomPhase, roomSlowLines;
+        private static long roomStart, roomLast, roomBotStart, roomSlowestTicks;
+        private static int roomSlowest, roomGc0, roomGcMax, roomCrmRestores, roomCrmParses, roomTextChars;
+        private static long roomCrmRestoreTicks, roomCrmParseTicks;
+        private static readonly long[] roomTicks = new long[PhaseCount];
+        private static readonly int[] roomEntries = new int[PhaseCount];
+        private static readonly long[] botTicks = new long[PhaseCount];
+        private static string roomLayersText, roomRefusedText;
+        private static bool roomLayers;
+        // Status counters (Interlocked).
+        private static int botRooms, botsTimed, botRoomLines, slowBotLines, botReads, botCopies, botRefused, botLayers, botOff;
+        private static long botRoomTicks, botLongestRoomTicks;
+        // ProfileString of the game's sections, by type (ProfileSection's protected property).
+        private static readonly Dictionary<Type, PropertyInfo> profileStrings = new Dictionary<Type, PropertyInfo>();
+
+        /// <summary>
+        /// settings.json <c>embedded.bots.fastSpawn</c> (patch 'botspawn', build 35): true (the default the host writes) lets the
+        /// bots that one <c>CloseRoom</c> spawns share one read of the human's profile text, each bot getting its own copy of it
+        /// (<see cref="BotProfileKey"/>); false is the game's read for every bot. The timing lines (<see cref="BotSpawnMark"/>) do not
+        /// depend on it. Read at start.
+        /// </summary>
+        public static void ConfigureBotSpawn(bool on)
+        {
+            fastSpawn = on;
+        }
+
+        /// <summary>The value <see cref="ConfigureBotSpawn"/> set (true until then).</summary>
+        public static bool FastSpawn { get { return fastSpawn; } }
+
+        /// <summary>
+        /// Called by the patched IL (patch 'botspawn', <c>Game.McvsBotSpawn.Mark</c>) at the points of <c>GameServerComponent.CloseRoom</c>'s
+        /// bot spawns (the <c>BotMark*</c> constants): <see cref="BotMarkRoomBegin"/> starts a room on this thread, every later mark
+        /// on the same thread charges the time since the previous one to the phase that was running and starts its own phase, and
+        /// <see cref="BotMarkRoomEnd"/> writes the room's line (the bot count, the total, the time per phase for all bots together,
+        /// the CRM table restores and the GCs inside it, the slowest bot); <see cref="BotMarkRoomFailed"/> (CloseRoom's catch) writes
+        /// it too, saying an exception ended the room. A bot of <see cref="SlowBotMs"/> or more gets a line of its
+        /// own. Marks on another thread, or without a room (a bot spawned outside CloseRoom), are ignored. Two
+        /// <see cref="Stopwatch.GetTimestamp"/> reads and a few array writes per mark, no allocation; never throws.
+        /// </summary>
+        public static void BotSpawnMark(int point)
+        {
+            try
+            {
+                long now = Stopwatch.GetTimestamp();
+                int thread = Thread.CurrentThread.ManagedThreadId;
+                if (point == BotMarkRoomBegin)
+                {
+                    if (roomActive && roomThread == thread) FinishRoom(roomLast, RoomNotEnded);
+                    StartRoom(now, thread);
+                    return;
+                }
+                if (!roomActive || roomThread != thread || point < 0 || point >= BotMarkCount) return;
+                long ticks = now - roomLast;
+                roomTicks[roomPhase] += ticks;
+                if (roomBotDepth > 0) botTicks[roomPhase] += ticks;
+                roomLast = now;
+                switch (point)
+                {
+                    case BotMarkRoomEnd:
+                        FinishRoom(now, null);
+                        return;
+                    case BotMarkRoomFailed:
+                        FinishRoom(now, RoomFailed);
+                        return;
+                    case BotMarkBotBegin:
+                        if (roomBotDepth++ == 0)
+                        {
+                            roomSavedPhase = roomPhase;
+                            roomBotStart = now;
+                            Array.Clear(botTicks, 0, PhaseCount);
+                            roomBots++;
+                        }
+                        Enter(PhasePick);
+                        return;
+                    case BotMarkBotEnd:
+                        if (roomBotDepth > 0 && --roomBotDepth == 0)
+                        {
+                            BotDone(now - roomBotStart);
+                            roomPhase = roomSavedPhase;
+                        }
+                        return;
+                    case BotMarkTemplateRefused:
+                        Interlocked.Increment(ref botRefused);
+                        roomRefusedText = roomLayersText;
+                        return;
+                    case BotMarkTemplateRead:
+                        Interlocked.Increment(ref botReads);
+                        Enter(PhaseTemplateRead);
+                        return;
+                    case BotMarkTemplateCopy:
+                        Interlocked.Increment(ref botCopies);
+                        Enter(PhaseTemplateCopy);
+                        return;
+                    default:
+                        Enter(PhaseOf(point));
+                        return;
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static int PhaseOf(int point)
+        {
+            switch (point)
+            {
+                case BotMarkLoop: return PhaseLoop;
+                case BotMarkBalance: return PhaseBalance;
+                case BotMarkCreate: return PhaseName;
+                case BotMarkPlayerObject: return PhasePlayerObject;
+                case BotMarkCreateRest: return PhaseCreateRest;
+                case BotMarkTemplate: return PhaseTemplateCall;
+                case BotMarkTemplateRead: return PhaseTemplateRead;
+                case BotMarkTemplateCheck: return PhaseTemplateCheck;
+                case BotMarkTemplateCopy: return PhaseTemplateCopy;
+                case BotMarkProfileObject: return PhaseProfileObject;
+                case BotMarkInitPlayer: return PhaseInitPlayer;
+                case BotMarkSignatures: return PhaseSignatures;
+                case BotMarkPlayerFinish: return PhasePlayerFinish;
+                case BotMarkProfileFinish: return PhaseProfileFinish;
+                case BotMarkInitBot: return PhaseInitBot;
+                case BotMarkListChanged: return PhaseListChanged;
+                default: return PhaseCreateRest;
+            }
+        }
+
+        private static void Enter(int phase)
+        {
+            roomPhase = phase;
+            roomEntries[phase]++;
+        }
+
+        private static void StartRoom(long now, int thread)
+        {
+            Array.Clear(roomTicks, 0, PhaseCount);
+            Array.Clear(roomEntries, 0, PhaseCount);
+            Array.Clear(botTicks, 0, PhaseCount);
+            roomThread = thread;
+            roomNumber = Interlocked.Increment(ref botRooms);
+            roomBots = roomBotDepth = roomSlowLines = roomSlowest = 0;
+            roomSlowestTicks = 0;
+            roomCrmRestores = roomCrmParses = 0;
+            roomCrmRestoreTicks = roomCrmParseTicks = 0;
+            roomTextChars = 0;
+            roomLayersText = roomRefusedText = null;
+            roomLayers = false;
+            roomGc0 = GC.CollectionCount(0);
+            roomGcMax = GC.MaxGeneration > 0 ? GC.CollectionCount(GC.MaxGeneration) : 0;
+            roomPhase = PhaseSetup;
+            roomEntries[PhaseSetup] = 1;
+            roomStart = roomLast = now;
+            roomActive = true;
+        }
+
+        private static void BotDone(long ticks)
+        {
+            Interlocked.Increment(ref botsTimed);
+            if (ticks > roomSlowestTicks)
+            {
+                roomSlowestTicks = ticks;
+                roomSlowest = roomBots;
+            }
+            if (ticks * 1000.0 / Stopwatch.Frequency < SlowBotThresholdMs) return;
+            if (roomSlowLines >= SlowBotLinesPerRoom || Interlocked.Increment(ref slowBotLines) > SlowBotLineLimit) return;
+            roomSlowLines++;
+            Info("bots: CloseRoom " + roomNumber.ToString(CultureInfo.InvariantCulture) + ", bot " + roomBots.ToString(CultureInfo.InvariantCulture) +
+                 " took " + Ms(ticks) + " (" + SlowBotThresholdMs.ToString("0", CultureInfo.InvariantCulture) + " ms or more): " + Phases(botTicks, null, PhasePick, 1.0));
+        }
+
+        private const string RoomNotEnded = " up to its last mark (no end seen: the next CloseRoom began first; an exception in the loop?)";
+        private const string RoomFailed = " up to an exception the game caught in CloseRoom (its catch ran before the room's end: the loop or BalanceTeams threw)";
+
+        /// <summary>
+        /// The room's line (once per room: at its RoomEnd; at CloseRoom's catch when an exception ended it; at the next RoomBegin
+        /// when it never ended, then up to its last mark). <paramref name="unended"/> is null for a room that ended normally, else
+        /// the words that say how it ended.
+        /// </summary>
+        private static void FinishRoom(long end, string unended)
+        {
+            roomActive = false;
+            long total = end - roomStart;
+            Interlocked.Add(ref botRoomTicks, total);
+            MaxLong(ref botLongestRoomTicks, total);
+            if (Interlocked.Increment(ref botRoomLines) > BotRoomLineLimit) return;
+            int gc0 = GC.CollectionCount(0) - roomGc0, max = GC.MaxGeneration;
+            int gcMax = max > 0 ? GC.CollectionCount(max) - roomGcMax : 0;
+            long botsTotal = 0;
+            for (int p = PhasePick; p < PhaseCount; p++) botsTotal += roomTicks[p];
+            var sb = new System.Text.StringBuilder(1024);
+            sb.Append("bots: CloseRoom ").Append(roomNumber.ToString(CultureInfo.InvariantCulture)).Append(" spawned ")
+              .Append(roomBots.ToString(CultureInfo.InvariantCulture)).Append(roomBots == 1 ? " bot in " : " bots in ").Append(Ms(total));
+            if (unended != null) sb.Append(unended);
+            sb.Append(" on thread ").Append(RoomThreadLabel()).Append("; profile template: ").Append(TemplateSummary())
+              .Append("; per phase, all bots together (").Append(Ms(botsTotal)).Append("): ").Append(Phases(roomTicks, roomEntries, PhasePick, 0.05))
+              .Append("; outside the bots: ").Append(PhaseNames[PhaseSetup]).Append(' ').Append(Ms(roomTicks[PhaseSetup]))
+              .Append(", ").Append(PhaseNames[PhaseLoop]).Append(' ').Append(Ms(roomTicks[PhaseLoop]))
+              .Append(", ").Append(PhaseNames[PhaseBalance]).Append(' ').Append(Ms(roomTicks[PhaseBalance]));
+            sb.Append("; inside these: CRM table restores ").Append(roomCrmRestores.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(Ms(roomCrmRestoreTicks))
+              .Append("), CRM file parses ").Append(roomCrmParses.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(Ms(roomCrmParseTicks))
+              .Append("); GC gen0 +").Append(gc0.ToString(CultureInfo.InvariantCulture));
+            if (max > 0) sb.Append(", gen").Append(max.ToString(CultureInfo.InvariantCulture)).Append(" +").Append(gcMax.ToString(CultureInfo.InvariantCulture));
+            sb.Append(" during it");
+            if (roomBots > 0)
+            {
+                sb.Append("; a bot ").Append(Ms(botsTotal / roomBots)).Append(" on average, the slowest bot ").Append(roomSlowest.ToString(CultureInfo.InvariantCulture))
+                  .Append(" (").Append(Ms(roomSlowestTicks)).Append(')');
+            }
+            sb.Append(" (patch 'botspawn')");
+            Info(sb.ToString());
+        }
+
+        private static string RoomThreadLabel()
+        {
+            string name = Thread.CurrentThread.Name;
+            int id = Thread.CurrentThread.ManagedThreadId;
+            int gameId = 0;
+            try
+            {
+                Func<int> game = GameThreadId;
+                if (game != null) gameId = game();
+                if (string.IsNullOrEmpty(name) && gameId != 0 && id == gameId)
+                {
+                    Func<string> gameName = GameThreadName;
+                    if (gameName != null) name = gameName();
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return ThreadLabel(name) + " #" + id.ToString(CultureInfo.InvariantCulture) +
+                   (gameId == 0 ? "" : id == gameId ? " (the game thread)" : " (not the game thread)");
+        }
+
+        /// <summary>"1 read of a 621276-char text (175.2 ms), 1 check (3.1 ms), 7 copies (210.4 ms; fastSpawn)" and the like.</summary>
+        private static string TemplateSummary()
+        {
+            int reads = roomEntries[PhaseTemplateRead], checks = roomEntries[PhaseTemplateCheck], copies = roomEntries[PhaseTemplateCopy];
+            int calls = roomEntries[PhaseTemplateCall];
+            var sb = new System.Text.StringBuilder();
+            if (reads == 0 && copies == 0)
+            {
+                sb.Append(calls == 0 ? "no GetProfileTemplate call" : calls.ToString(CultureInfo.InvariantCulture) + " GetProfileTemplate calls, no read seen (the hook's latch?)");
+                return sb.ToString();
+            }
+            sb.Append(reads.ToString(CultureInfo.InvariantCulture)).Append(reads == 1 ? " read" : " reads");
+            if (roomTextChars > 0) sb.Append(" of a ").Append(roomTextChars.ToString(CultureInfo.InvariantCulture)).Append("-char text");
+            sb.Append(" (").Append(Ms(roomTicks[PhaseTemplateRead])).Append(')');
+            if (checks > 0) sb.Append(", ").Append(checks.ToString(CultureInfo.InvariantCulture)).Append(checks == 1 ? " check (" : " checks (").Append(Ms(roomTicks[PhaseTemplateCheck])).Append(')');
+            sb.Append(", ").Append(copies.ToString(CultureInfo.InvariantCulture)).Append(copies == 1 ? " copy (" : " copies (").Append(Ms(roomTicks[PhaseTemplateCopy])).Append(')');
+            if (!fastSpawn) sb.Append("; " + FastSpawnKey + " false: the game's read for every bot");
+            else if (roomLayers) sb.Append("; not kept: the text declares @layers, the game's read for every bot");
+            else if (roomRefusedText != null) sb.Append("; not kept: the read has a declared base (@base), the game's read for every bot");
+            else if (copies > 0) sb.Append("; " + FastSpawnKey + ": the bots share one read, each gets its own copy");
+            return sb.ToString();
+        }
+
+        /// <summary>"the profile object 2100.4 ms (7), ..." for the bot phases, longest first; phases under <paramref name="minMs"/> left out.</summary>
+        private static string Phases(long[] ticks, int[] entries, int from, double minMs)
+        {
+            var order = new List<int>();
+            for (int p = from; p < PhaseCount; p++) order.Add(p);
+            order.Sort((a, b) => ticks[b].CompareTo(ticks[a]));
+            var parts = new List<string>();
+            foreach (int p in order)
+            {
+                if (ticks[p] * 1000.0 / Stopwatch.Frequency < minMs) continue;
+                parts.Add(PhaseNames[p] + " " + Ms(ticks[p]) + (entries == null ? "" : " (" + entries[p].ToString(CultureInfo.InvariantCulture) + ")"));
+            }
+            return parts.Count == 0 ? "none measured" : string.Join(", ", parts.ToArray());
+        }
+
+        /// <summary>Called by the crmtables hooks: a CRM table restore (true) or a file parse (false) on the room's thread counts for the room.</summary>
+        internal static void BotRoomCrm(long ticks, bool restore)
+        {
+            if (!roomActive || roomThread != Thread.CurrentThread.ManagedThreadId) return;
+            if (restore)
+            {
+                roomCrmRestores++;
+                roomCrmRestoreTicks += ticks;
+            }
+            else
+            {
+                roomCrmParses++;
+                roomCrmParseTicks += ticks;
+            }
+        }
+
+        /// <summary>
+        /// Called by the patched <c>MultiplayerComponent.GetProfileTemplate</c> (patch 'botspawn', <c>Game.McvsBotSpawn.ProfileTemplate</c>)
+        /// with the human's <c>GameProfileSection</c> before the game's <c>GetTemplate()</c> would read its text. Returns that text (the
+        /// section's <c>ProfileString</c>, the same string object <c>GetTemplate</c> reads) when the patched IL may keep the read for
+        /// the next bots of the same room and hand each bot a copy; null for the game's read: the switch off, no room on this thread
+        /// (a bot spawned outside <c>CloseRoom</c>'s loop), no text, a text that declares <c>@layers</c> (the reader would merge
+        /// layer files into the template and release them from the TemplateManager), or a text whose read had a declared base in
+        /// this room. Never throws (null).
+        /// </summary>
+        public static object BotProfileKey(object section)
+        {
+            try
+            {
+                if (!roomActive || roomThread != Thread.CurrentThread.ManagedThreadId || section == null) return null;
+                string text = ProfileStringOf(section);
+                if (string.IsNullOrEmpty(text)) return null;
+                roomTextChars = text.Length;
+                if (!fastSpawn)
+                {
+                    Interlocked.Increment(ref botOff);
+                    return null;
+                }
+                if (!ReferenceEquals(text, roomLayersText))
+                {
+                    roomLayersText = text;
+                    roomLayers = DeclaresLayers(text);
+                    if (roomLayers) Interlocked.Increment(ref botLayers);
+                }
+                if (roomLayers || ReferenceEquals(text, roomRefusedText)) return null;
+                return text;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        // The quotes a JSON name may have for Newtonsoft's JsonTextReader (DeclaresLayers).
+        private static readonly char[] Quotes = { '"', '\'' };
+
+        /// <summary>The section's <c>ProfileString</c> (protected, virtual: the getter of its own type), or null.</summary>
+        private static string ProfileStringOf(object section)
+        {
+            Type type = section.GetType();
+            PropertyInfo p;
+            lock (profileStrings)
+            {
+                if (!profileStrings.TryGetValue(type, out p))
+                {
+                    for (Type t = type; t != null && p == null; t = t.BaseType)
+                        p = t.GetProperty("ProfileString", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                    profileStrings[type] = p;
+                }
+            }
+            if (p == null || p.PropertyType != typeof(string)) return null;
+            return p.GetValue(section, null) as string;
+        }
+
+        /// <summary>
+        /// True when the JSON text may have a property named <c>@layers</c> (the reader's directive: its layer files are merged into
+        /// the templates that follow it and released from the TemplateManager again, so each read has its own effects): a literal
+        /// <c>@</c> followed by <c>layers</c> and a quote (<c>"</c>, or <c>'</c>: Newtonsoft's <c>JsonTextReader</c>, the reader of
+        /// a <c>.tx</c> text, also takes single-quoted names; an unquoted name cannot start with <c>@</c>), a backslash between an
+        /// <c>@</c> and the next quote of either kind (an escape: not decided here), or a <c>\u0040</c> anywhere (an escaped
+        /// <c>@</c>). Conservative: a value that contains such text answers true too (the game's read for every bot). The game's
+        /// writer (<c>TObject.ToString("j")</c>) writes no <c>@layers</c>.
+        /// </summary>
+        internal static bool DeclaresLayers(string text)
+        {
+            if (text == null) return false;
+            for (int at = text.IndexOf('@'); at >= 0; at = text.IndexOf('@', at + 1))
+            {
+                int quote = text.IndexOfAny(Quotes, at + 1);
+                if (quote < 0) break;
+                if (quote - at - 1 == 6 && string.CompareOrdinal(text, at + 1, "layers", 0, 6) == 0) return true;
+                if (text.IndexOf('\\', at + 1, quote - at - 1) >= 0) return true;
+            }
+            return text.IndexOf("\\u0040", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>
+        /// "; bot spawns: 2 CloseRooms, 14 bots, 11.2 s (the longest room 5.7 s); profile template reads 2, copies 14 (fastSpawn true)"
+        /// or "; bot spawns: none timed yet (no CloseRoom, or no 'botspawn' patch)".
+        /// </summary>
+        private static string DescribeBotSpawns()
+        {
+            int rooms = Interlocked.CompareExchange(ref botRooms, 0, 0);
+            if (rooms == 0) return "; bot spawns: none timed yet (no CloseRoom yet, or no 'botspawn' patch); " + FastSpawnKey + " " + (fastSpawn ? "true" : "false");
+            int refused = Interlocked.CompareExchange(ref botRefused, 0, 0), layers = Interlocked.CompareExchange(ref botLayers, 0, 0),
+                off = Interlocked.CompareExchange(ref botOff, 0, 0);
+            return "; bot spawns: " + rooms.ToString(CultureInfo.InvariantCulture) + (rooms == 1 ? " CloseRoom, " : " CloseRooms, ") +
+                   Interlocked.CompareExchange(ref botsTimed, 0, 0).ToString(CultureInfo.InvariantCulture) + " bots, " + Ms(Interlocked.Read(ref botRoomTicks)) +
+                   " (the longest room " + Ms(Interlocked.Read(ref botLongestRoomTicks)) + "); profile template reads " +
+                   Interlocked.CompareExchange(ref botReads, 0, 0).ToString(CultureInfo.InvariantCulture) + ", copies " +
+                   Interlocked.CompareExchange(ref botCopies, 0, 0).ToString(CultureInfo.InvariantCulture) +
+                   (refused > 0 ? ", reads not kept (a declared base) " + refused.ToString(CultureInfo.InvariantCulture) : "") +
+                   (layers > 0 ? ", texts not kept (@layers) " + layers.ToString(CultureInfo.InvariantCulture) : "") +
+                   (off > 0 ? ", bots read with the switch off " + off.ToString(CultureInfo.InvariantCulture) : "") +
+                   "; " + FastSpawnKey + " " + (fastSpawn ? "true" : "false");
         }
 
         // ------------------------------------------------------------------------------------------------ helpers

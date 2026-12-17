@@ -228,7 +228,57 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   then `ProfileSection.SaveImplementation`'s), `[game] fastsave: a game log line got
   a summary of its request parameters instead of their URL encoding (...)` (the first 10); status `fastsave: IsModified of
   large gameProfile texts: a the same text, b other lengths (no normalize), c the game's compare; request log lines: n summarized (m chars
-  not URL-encoded)`.
+  not URL-encoded)`. Build 35 part 2 adds a diagnostic to the same hook, nothing else (no IL change, no answer changes): for each
+  gameProfile section (a `ConditionalWeakTable`) `GameDataHooks.RepeatedText` keeps its last new text and compares the next one with
+  it (ordinal), and notes when a save was checked against a saved text the previous save had not replaced yet (its POST not
+  answered or failed: at the match end the GS World's CloseConnection save is checked before the match-over save's answer is
+  handled). Log `[game] profile: repeated save in the GS World: its new gameProfile text is the same as the previous save's (...):
+  a skip of this FromObject would have kept the same text; the previous save's text was not the saved one yet (...)` (at most 20);
+  status `repeated saves: n new gameProfile texts after an earlier one of the same section: a the same as the previous (... of
+  FromObject and ToString), b other; c checked before the previous save's text was the saved one (then d found it saved, e sent
+  again)`. Neither that save's check nor its `FromObject` is changed: that save is an independent save that acts as the retry of a failed one and its
+  merge carries the play time since the first save; no dirty signal proves the profile unchanged between the two (STATUS.md,
+  "Build 35", part 2).
+- `botspawn` (default, build 35, Android and PC, `patcher/Patches/BotSpawnPatch.cs`; the owner's build-34 log: the GS World
+  spawned its 7 bots in one 5.7 s stall of the game thread, 1.9 s of it logged). `GameServerComponent.CloseRoom` (an async
+  method whose continuation runs on the game thread) ends with `while (Bots.Count() < n) SpawnBot()`; `SpawnBot` picks a
+  connected human and calls `MultiplayerComponent.CreateBotWithProfile`, which builds the bot's Player object from its
+  template file and its profile object from `GetProfileTemplate(human.Profile)` = `GameProfileSection.GetTemplate()`, a fresh
+  `JsonTemplateReader` read of the human's whole `ProfileString` (about 620,000 characters unlock-all) for every bot; the new
+  tree becomes the bot's profile object's template (kept as its `Template`). (1) The patched `GetProfileTemplate` calls
+  `Game.McvsBotSpawn.ProfileTemplate(section)` instead: `GameDataHooks.BotProfileKey` returns the section's `ProfileString`
+  (the very string `GetTemplate` reads, by reflection) only inside a room's spawns on the room's thread, with
+  `embedded.bots.fastSpawn` true and a text without an `@layers` directive (the reader would merge and release layer files);
+  the helper then reads once with the game's `GetTemplate()`, keeps that read when no node of it has a `DeclaredBase` (an
+  IL walk; a base would be a shared TemplateManager template or the read's own local template, with hot-reload events),
+  and hands every bot, the first included, `TNode.Copy()` of it (the game's own deep copy; 'templates' makes it linear for
+  objects, arrays keep the game's conflict scan). The kept read is never handed out, is loaded once per bot into a local
+  (a `Mark` on another thread may clear the field meanwhile), and is dropped at the start and the end of every room and
+  when `CloseRoom`'s own `catch (Exception) {}` runs (an exception in the loop: the room ends there, its line says so), so a
+  new match or a changed profile (a new string) reads again. One bot costs a read, the check and a copy (more than the
+  game's one read); 7 bots cost one read and 7 copies. A copy equals a new read of the same text
+  node for node (names, types, values, order, parents, annotations); measured on net8 with the real assemblies a copy of a
+  611,274-character unlock-all-shaped profile costs 57-74 % of a read (the arrays of more than 1,000 elements are about
+  half of it). Without the server DLL, the switch off, outside a room or on another thread every bot gets the game's read.
+  The Meta restores (4 per bot) are not touched: they are the three Worlds' `PerUserDatabase.DatabaseLoaded` handlers
+  (`CRMComponent`, `GameplayCRMComponent`) setting their changer on the bot's new per-user database, each a load that raises
+  `TablesLoaded`; which changer object the database keeps and the listeners' runs depend on them, so they are not provably
+  no-ops. (2) Timing: `ldc.i4.s point; call McvsBotSpawn.Mark(int32)` (stack-neutral) in `CloseRoom`'s state machine (before
+  `RemoveExtraHumans`, before the spawn loop, before and after `BalanceTeams`, and after the `pop` of its own `catch`), at `SpawnBot`'s start and after its
+  `CreateBotWithProfile` call, and in `CreateBotWithProfile` at its start and around its calls (the Player object, the
+  profile template, the profile object, `InitPlayer`, `AllSignatures`, the two `FinishCreate`, `InitBotPlayer`,
+  `OnPlayerListChanged`); `GameDataHooks.BotSpawnMark` charges the time between two marks of the room's thread to the
+  phase the first started (two `Stopwatch` reads, no allocation) and writes one line per room: `[game] bots: CloseRoom 1
+  spawned 7 bots in 5694.3 ms on thread 'Thread-30' #23 (the game thread); profile template: 1 read of a 621276-char text
+  (...), 1 check (...), 7 copies (...); embedded.bots.fastSpawn: ...; per phase, all bots together (...): <phase> <ms> (<entries>),
+  ... (longest first); outside the bots: before the loop ..., the loop itself ..., BalanceTeams ...; inside these: CRM table
+  restores 28 (...), CRM file parses 1 (...); GC gen0 +n, gen1 +m during it; a bot ... on average, the slowest bot 3 (...)
+  (patch 'botspawn')` (at most 50 per process; a room an exception ended gets it at `CloseRoom`'s catch, `... up to an
+  exception the game caught in CloseRoom ...`; a room that never ended at all gets it at the next room, up to its last mark);
+  a bot of 1.5 s or more gets its own line with its phases (at most 3 per room, 20 per process); status `bot spawns: 1
+  CloseRoom, 7 bots, 5694.3 ms (the longest room 5694.3 ms); profile template reads 1, copies 7; embedded.bots.fastSpawn true`. Fingerprints:
+  the four changed methods and `GameProfileSection.GetTemplate` are the same IL on Android 1.17.32 and Steam 1.17.30; the
+  Gameloft.Templates methods the equivalence reads are checked by the tests on both builds (`TemplatesReliedOnFingerprint`).
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
   `World.OnLoadedScene` raises no `WorkItemAdded`, and the `NativeTaskAdded` accessors install and remove the native
@@ -422,6 +472,17 @@ The `[status]` line shows the cached reading (`device: ...`), each HITCH snapsho
 after the game thread's state, the busiest threads and the Java stacks, build 34 review), each `frames:` line the
 period's thermal status at its start and end, the highest, and the mean and lowest MHz; a source that is not available or
 fails is said once and not tried again. On PC the status line says `device: not measured on this platform`.
+Build 35 part 3 (both platforms unless said, no IL change): the watchdog calls the host's `Paused` once at the start of each
+pause of the game loop (`Interrupted` or `suspendUpdateInBackground` turning true: the app to the background, a minimized PC
+window; or a page lease), and the host writes a `[status] at a pause (...)` line and flushes the log files, so a session closed
+from the background has its last minutes counted (nothing runs at a normal PC exit). The busiest-threads part of the watchdog's
+snapshots gets a CPU baseline at the watchdog's start and when the hitch probe is armed (the first HITCH snapshot's list was
+always empty). The `[exit]` history prints UTC with a `Z`. `CrashReporter` names each written report in bootstrap.log and the
+status line counts them. `GamePatchProbe.LaterWitnesses` reads the classes of `botmove`, `crmtables`, `jsonnorm`, `templates`,
+`gsautosave`, `fastsave` and `botspawn` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
+and verify do not check them). Android: each CPU cluster's `scaling_max_freq` (the cap now) and the CPU the game thread last ran
+on (`/proc/self/task/<tid>/stat` field 39) are read with the frequencies, on the watchdog thread. The status line's large
+normalizes are counted by the section whose `IsModified` handed them to the game's compare.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

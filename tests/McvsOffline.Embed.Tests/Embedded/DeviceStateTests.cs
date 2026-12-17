@@ -210,7 +210,8 @@ namespace McvsOffline.Embed.Tests.Embedded
             var monitor = new DeviceMonitor(new FakeThermal { Statuses = { 0 } }, new CpuFreqReader(fs, Root)) { Note = notes.Add };
             monitor.BindReaderThread();
             Assert.True(monitor.Sample(1000, false));
-            Assert.Contains("CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most 1785/2496/- MHz) from cpufreq/policy*/scaling_cur_freq; not answering now, " +
+            Assert.Contains("CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most 1785/2496/- MHz) from cpufreq/policy*/scaling_cur_freq; caps not " +
+                            "readable (" + Root + "/cpufreq/policy0/scaling_max_freq: not found); not answering now, " +
                             "read again each time (its CPUs offline?): cpu 7 (IOException); read every 5 s", notes[0]);
             Assert.StartsWith("device: thermal none; cpu MHz 1785/2400/- of 1785/2496/- (read ", monitor.Describe());
             fs.Busy.Clear();
@@ -259,12 +260,15 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Single(notes);
             Assert.Equal("[watchdog] device: thermal status from FakePowerManager (API 34), headroom (1.0: severe throttling) from getThermalHeadroom(0); " +
                          "CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most 1785/2496/3000 MHz) from cpufreq/policy*/scaling_cur_freq; " +
+                         "caps not readable (" + Root + "/cpufreq/policy0/scaling_max_freq: not found); " +
                          "read every 5 s and at each hitch, by the watchdog thread only", notes[0]);
             Assert.Equal("device: thermal light, headroom 0.62; cpu MHz 1785/2400/2995 of 1785/2496/3000 (read 0.3 s ago)", monitor.Line(1300));
             Assert.False(monitor.Sample(5999, false));   // cached
             Assert.False(monitor.Sample(1999, true));    // fresh, but read 1 s ago at most
             Assert.True(monitor.Sample(2000, true));     // a hitch: read again
             Assert.Equal(1, thermal.HeadroomCalls);       // the headroom at most every 5 s (Android gives NaN when asked faster)
+            // Build 35: so the headroom is older than the rest, and the line says how old.
+            Assert.Equal("device: thermal light, headroom 0.62 (read 1.2 s ago); cpu MHz 1785/2400/2995 of 1785/2496/3000 (read 0.2 s ago)", monitor.Line(2200));
             Assert.True(monitor.Sample(7000, false));
             Assert.Equal(2, thermal.HeadroomCalls);
             Assert.Equal(3, thermal.StatusCalls);
@@ -426,6 +430,117 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal("device: thermal light at the start, light at the end, highest light, headroom 0.50 at the end; " +
                          "cpu MHz mean 1785/2400/2400, lowest 1785/2400/2400 of 1785/2496/3000 (1 read)", monitor.EndPeriod(19500, false));
             Assert.EndsWith("; highest thermal status this start: moderate", monitor.Describe());
+        }
+
+        // ------------------------------------------------------------------ build 35: caps and the game thread's CPU
+
+        /// <summary>
+        /// Build 35: field 39 of a thread's /proc stat (<c>processor</c>, the CPU it last ran on), counted after the last ')' since a
+        /// thread name can hold spaces and parentheses. The stat lines are synthetic.
+        /// </summary>
+        [Fact]
+        public void TheGameThreadsCpuIsField39OfItsStat()
+        {
+            Assert.Equal(5, CpuFreqReader.ParseProcessor(Stat(4321, "Thread-31", 5)));
+            Assert.Equal(7, CpuFreqReader.ParseProcessor(Stat(4321, "a (b) c", 7)));
+            Assert.Equal(-1, CpuFreqReader.ParseProcessor("4321 (Thread-31) R 1 2 3"));
+            Assert.Equal(-1, CpuFreqReader.ParseProcessor("no parenthesis"));
+            Assert.Equal(-1, CpuFreqReader.ParseProcessor(""));
+            Assert.Equal(-1, CpuFreqReader.ParseProcessor(null));
+            Assert.Equal(-1, CpuFreqReader.ParseProcessor(Stat(4321, "x", 5).Replace(" 5 0 0 0", " -5 0 0 0")));
+        }
+
+        /// <summary>
+        /// Build 35 (the build-34 log could not tell throttling from low demand: in combat the big cores read 1324/1401 MHz at
+        /// "moderate", after the match up to 2112/2284 at the same status): each cluster's scaling_max_freq (the cap now) is read with
+        /// its frequency, and the CPU the game thread last ran on with each reading, on the reader thread only; the first line says
+        /// where from, the HITCH and status lines show them, and each period's part the lowest cap and the game thread's clusters.
+        /// </summary>
+        [Fact]
+        public void TheCapsAndTheGameThreadsCpuAreReadWithTheFrequencies()
+        {
+            var thermal = new FakeThermal { Statuses = { 2 } };
+            FakeSysfs fs = PhoneWithCaps();
+            var notes = new List<string>();
+            int tid = 0;
+            var monitor = new DeviceMonitor(thermal, new CpuFreqReader(fs, Root)) { Note = notes.Add, GameThreadTid = () => Volatile.Read(ref tid) };
+            monitor.BindReaderThread();
+            Assert.True(monitor.Sample(1000, false));
+            Assert.Equal("[watchdog] device: thermal status from FakePowerManager (API 34), headroom (1.0: severe throttling) from getThermalHeadroom(0); " +
+                         "CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most 1785/2496/3000 MHz) from cpufreq/policy*/scaling_cur_freq, their caps now " +
+                         "from scaling_max_freq; the game thread's CPU from /proc/self/task/<tid>/stat (field 39); read every 5 s and at each hitch, by the " +
+                         "watchdog thread only", notes.Single());
+            // No game thread yet: "?".
+            Assert.Equal("device: thermal moderate; cpu MHz 1785/2400/2995 of 1785/2496/3000, cap 1785/2496/3000; game thread on cpu ? (read 0.0 s ago)",
+                         monitor.Line(1000));
+            Assert.Null(monitor.EndPeriod(1000, true));
+
+            // Throttled: the big cores' caps fall; the game thread runs on cpu 5, then 7.
+            Volatile.Write(ref tid, 4321);
+            fs.Files["/proc/self/task/4321/stat"] = Stat(4321, "Thread-31", 5);
+            fs.Files[Root + "/cpufreq/policy4/scaling_max_freq"] = "1324800\n";
+            fs.Files[Root + "/cpufreq/policy4/scaling_cur_freq"] = "1324800\n";
+            fs.Files[Root + "/cpufreq/policy7/scaling_max_freq"] = "1401600\n";
+            Assert.True(monitor.Sample(7000, false));
+            Assert.Equal("device: thermal moderate; cpu MHz 1785/1324/2995 of 1785/2496/3000, cap 1785/1324/1401; game thread on cpu 5 (cluster 4-6) " +
+                         "(read 0.5 s ago)", monitor.Line(7500));
+            Assert.StartsWith("device: thermal moderate; cpu MHz 1785/1324/2995 of 1785/2496/3000, cap 1785/1324/1401; game thread on cpu 5 (cluster 4-6) (read ",
+                              monitor.Describe());
+            fs.Files["/proc/self/task/4321/stat"] = Stat(4321, "Thread-31", 7);
+            fs.Denied.Add(Root + "/cpufreq/policy0/scaling_max_freq");   // a cap not readable this time: "-"
+            Assert.True(monitor.Sample(13000, false));
+            Assert.Contains(", cap -/1324/1401; game thread on cpu 7 (cluster 7) (read ", monitor.Line(13000));
+            Assert.Equal("device: thermal moderate at the start, moderate at the end, highest moderate; cpu MHz mean 1785/1324/2995, lowest 1785/1324/2995 " +
+                         "of 1785/2496/3000, lowest cap 1785/1324/1401; the game thread's CPU per read: cluster 4-6 1, cluster 7 1 (2 reads)", monitor.EndPeriod(13500, false));
+
+            // The stat not readable: "?" and counted apart in the period.
+            fs.Files.TryRemove("/proc/self/task/4321/stat", out _);
+            Assert.True(monitor.Sample(19000, false));
+            Assert.Contains("; game thread on cpu ? (read ", monitor.Line(19000));
+            Assert.EndsWith("; the game thread's CPU per read: not known 1 (1 read)", monitor.EndPeriod(19500, false));
+            Assert.Equal(0, monitor.RefusedCalls);
+        }
+
+        /// <summary>Build 35: some clusters' caps readable: the first line says how many and why not the others; no cap at all, no part.</summary>
+        [Fact]
+        public void APhoneWithoutReadableCapsShowsNoCap()
+        {
+            FakeSysfs fs = PhoneWithCaps();
+            fs.Denied.Add(Root + "/cpufreq/policy7/scaling_max_freq");
+            var notes = new List<string>();
+            var monitor = new DeviceMonitor(new FakeThermal { Statuses = { 0 } }, new CpuFreqReader(fs, Root)) { Note = notes.Add };
+            monitor.BindReaderThread();
+            monitor.Sample(1000, false);
+            Assert.Contains("from cpufreq/policy*/scaling_cur_freq, the caps now of 2 from scaling_max_freq (" + Root +
+                            "/cpufreq/policy7/scaling_max_freq: permission denied); read every 5 s", notes.Single());
+            Assert.Equal("device: thermal none; cpu MHz 1785/2400/2995 of 1785/2496/3000, cap 1785/2496/- (read 0.0 s ago)", monitor.Line(1000));
+
+            notes.Clear();
+            fs = Phone();
+            monitor = new DeviceMonitor(new FakeThermal { Statuses = { 0 } }, new CpuFreqReader(fs, Root)) { Note = notes.Add };
+            monitor.BindReaderThread();
+            monitor.Sample(1000, false);
+            Assert.Contains("; caps not readable (" + Root + "/cpufreq/policy0/scaling_max_freq: not found); read every 5 s", notes.Single());
+            Assert.Equal("device: thermal none; cpu MHz 1785/2400/2995 of 1785/2496/3000 (read 0.0 s ago)", monitor.Line(1000));
+            Assert.Null(new CpuFreqReader(fs, Root).ReadCapMhz());
+        }
+
+        /// <summary>Build 35: a synthetic /proc/&lt;pid&gt;/task/&lt;tid&gt;/stat line with <paramref name="cpu"/> in field 39.</summary>
+        internal static string Stat(int tid, string comm, int cpu)
+        {
+            var fields = new List<string> { "R" };   // field 3
+            for (int field = 4; field <= 52; field++) fields.Add(field == 39 ? cpu.ToString() : "0");
+            return tid + " (" + comm + ") " + string.Join(" ", fields) + "\n";
+        }
+
+        /// <summary><see cref="Phone"/> with each policy's scaling_max_freq at its highest (no cap).</summary>
+        internal static FakeSysfs PhoneWithCaps()
+        {
+            FakeSysfs fs = Phone();
+            fs.Files[Root + "/cpufreq/policy0/scaling_max_freq"] = "1785600\n";
+            fs.Files[Root + "/cpufreq/policy4/scaling_max_freq"] = "2496000\n";
+            fs.Files[Root + "/cpufreq/policy7/scaling_max_freq"] = "3000000\n";
+            return fs;
         }
 
         // ------------------------------------------------------------------ fakes

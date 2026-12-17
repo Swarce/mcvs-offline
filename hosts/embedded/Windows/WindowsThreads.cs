@@ -94,6 +94,7 @@ namespace McvsOffline.Embedded.Windows
                 if (delta > 0) lines.Add(new KeyValuePair<long, string>(delta, Line(sample, delta)));
             }
             lastCpu = cpu;
+            if (max <= 0) return new List<string>();   // build 35: the baseline only (the game thread's line too)
             lines.Sort((a, b) => b.Key.CompareTo(a.Key));
             var result = new List<string>();
             if (gameLine != null) result.Add(gameLine);

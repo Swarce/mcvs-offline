@@ -48,6 +48,26 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Single(threads.Busiest(100, 1));
         }
 
+        /// <summary>
+        /// Build 35 review fix: 0 lines only takes the CPU baseline (the watchdog's start and the hitch probe's arming), as the
+        /// interface says: no line at all, not even the game thread's; the next call's deltas start from it.
+        /// </summary>
+        [Fact]
+        public void ZeroLinesOnlyTakesTheBaseline()
+        {
+            List<ThreadSample> current = Samples(1000, 500, 20);
+            var threads = new WindowsThreads(() => current);
+            Assert.Empty(threads.Busiest(100, 0));
+            current = Samples(1010, 900, 20);
+            Assert.Empty(threads.Busiest(100, 0));
+            current = Samples(1030, 950, 20);
+            Assert.Equal(new[]
+            {
+                "100 Wait (Executive), cpu 1030 ms +20 ms (game thread)",
+                "200 Running, cpu 950 ms +50 ms",
+            }, threads.Busiest(100, 12));
+        }
+
         [Fact]
         public void AnUnreadableListIsReportedNotThrownByDescribe()
         {

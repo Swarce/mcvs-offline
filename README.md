@@ -285,13 +285,25 @@ server.log at `info` instead of `debug`), adds a **Diagnostics mode (for bug rep
 starts, logs a frame-time summary per match, more about the mid-match JSON normalizes and the physics steps' timing
 by thread, and leaves out the match
 server's periodic save of the profile during a match (the match end still saves it; setting "Save the profile during a
-match", off by default). Whether the dips change is not confirmed on a device yet. Build 34 (in progress) fixes the
+match", off by default). Whether the dips change is not confirmed on a device yet. Build 34 fixes the
 per-match log lines of build 33 (one match per match server World instead of two, the last match's lines written when it
 ends, the game thread's name), stops reporting a second harmless fault of the game's chat and alert listeners, and on
 Android logs the phone's thermal status and CPU speed in the status lines, at each hitch and per match (to see whether heat
 slows the saves down), and makes every profile save cheaper on both platforms: no sorted comparison of the whole profile
 when the old and new texts are the same or differ in length, and no web encoding of the whole profile just for the game's
-own log lines (setting "Faster profile saves", on by default; how much it saves on a phone is not measured yet).
+own log lines (setting "Faster profile saves", on by default; how much it saves on a phone is not measured yet). Build 35
+(in progress) makes the bot spawn of a match cheaper: the bots that fill a match share one read of your profile, each with
+its own copy, instead of reading it again for every bot (setting "Faster bot spawn", on by default; estimated at a few
+tenths of a second of the 5.7 s pause in the owner's log, not measured on a phone yet), and times every step of the bot
+spawn in the log to find where the rest of that pause goes. Its second part looked for a cheaper save at the end of a
+match (the match server saves the whole profile twice there) and found no change that is safe for every match: the second
+save is an independent save that acts as the retry when the first one fails, and it also saves the play time since the
+first; so both saves stay,
+and a new log line says at each match end whether the second save's profile was the same as the first's. Its third part
+fixes the logs the owner's build-34 log found wanting: a status line when the game goes to the background (so the end of a
+session is counted), thread lists in the first hitch report, UTC times with their zone in the exit history, a log line for
+every error report written, one line naming every patch of the build that no other line named, and on Android each CPU
+cluster's speed cap and the core the game ran on (to tell a phone holding its CPUs down from a game that does not need more).
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

@@ -123,6 +123,8 @@ namespace McvsOffline.Embedded.Diagnostics
         private int frameMatch = -1;                     // MatchPeriod of the current histogram (-1: not read yet)
         private int frameHitchBase;                      // hitches when the current histogram started
         private int frameLines;
+        private int pauses;
+        private bool inBackground;             // watchdog thread only: the last poll saw the game in the background
 
         /// <summary>
         /// The loop's period while <see cref="HitchMs"/> is on (at most the beat interval): a block of <see cref="HitchMs"/> plus
@@ -202,6 +204,19 @@ namespace McvsOffline.Embedded.Diagnostics
 
         /// <summary>At most this many "frames:" lines per process (one per match).</summary>
         public int FrameLineLimit { get; set; } = 200;
+
+        /// <summary>
+        /// Build 35: called on this watchdog's thread at the start of each pause of the game loop, with why: "the game went to the
+        /// background" (<c>Interrupted</c> or <c>suspendUpdateInBackground</c> became true: Android's onPause, a minimized PC window) or
+        /// "paused: &lt;the lease's reason&gt;" (<see cref="PauseFor"/>: the MCVS Encore page). Once per pause: again only after the game
+        /// came back. The host writes a status line there, so the last minutes of a session are counted even when the app is closed
+        /// from the background. Must not block for long (it delays this thread's next poll). Null: nothing. Set before
+        /// <see cref="Start"/>.
+        /// </summary>
+        public Action<string> Paused { get; set; }
+
+        /// <summary>Build 35: pauses seen so far (<see cref="Paused"/> calls, made or not).</summary>
+        public int Pauses { get { return Interlocked.CompareExchange(ref pauses, 0, 0); } }
 
         /// <summary>
         /// Build 33: the managed thread id of the thread that ran the first heartbeat (the game thread), 0 until one ran. For the step
@@ -353,7 +368,11 @@ namespace McvsOffline.Embedded.Diagnostics
                 // Build 34: this thread is the device's only reader (never the game thread).
                 device.BindReaderThread();
                 if (device.Note == null) device.Note = Note;
+                // Build 35: the CPU the game thread last ran on (its /proc stat), read with the device.
+                if (device.GameThreadTid == null) device.GameThreadTid = () => gameTid;
             }
+            // Build 35: a CPU baseline for the busiest threads, so the first snapshot of a start has a list (it was always empty).
+            Baseline();
             try
             {
                 if (instanceProperty == null)
@@ -419,11 +438,13 @@ namespace McvsOffline.Embedded.Diagnostics
                         {
                             pauseReported = true;
                             Note("[watchdog] paused: " + pauseText);
+                            OnPaused("paused: " + pauseText);
                         }
                         lastBeat = Environment.TickCount;
                         hitchFrom = lastBeat;   // the frame clock stands while paused: not a hitch, then or after
                         stallReports = 0;
                         hitchOpen = false;
+                        inBackground = true;    // build 35: the page pauses the activity too; one call for both
                         continue;
                     }
                     if (pauseReported)
@@ -443,10 +464,16 @@ namespace McvsOffline.Embedded.Diagnostics
                         hitchFrom = now;
                     }
                     bool suspended = suspendField != null && (bool)suspendField.GetValue(app);
+                    // Android: in the background the native loop stops calling UpdateWorlds and only Interrupted says so.
+                    bool background = suspended || (interruptedProperty != null && (bool)interruptedProperty.GetValue(app, null));
+                    if (background != inBackground)
+                    {
+                        // Build 35: one call per pause (the host's status line), at the poll that first sees it.
+                        inBackground = background;
+                        if (background) OnPaused("the game went to the background");
+                    }
                     if (hitchProbe)
                     {
-                        // Android: in the background the native loop stops calling UpdateWorlds and only Interrupted says so.
-                        bool background = suspended || (interruptedProperty != null && (bool)interruptedProperty.GetValue(app, null));
                         if (background) hitchFrom = now;
                         CheckHitch(now, moved, background, hitchFrom);
                         SampleFrame(app, moved && !background);
@@ -541,6 +568,8 @@ namespace McvsOffline.Embedded.Diagnostics
                 }
             }
             armed = true;
+            // Build 35: the first HITCH snapshot after arming lists the threads busy since now, not an empty list.
+            Baseline();
             if (gate == null) return;
             int early = hitches;
             Note("[watchdog] hitch probe armed: " + early.ToString(CultureInfo.InvariantCulture) + (early == 1 ? " hitch" : " hitches") + " of " +
@@ -574,6 +603,35 @@ namespace McvsOffline.Embedded.Diagnostics
             Action<string> notice = Notice;
             if (notice != null) notice(line);
             else report(line);
+        }
+
+        /// <summary>Build 35: a pause began (<see cref="Paused"/>). Never throws.</summary>
+        private void OnPaused(string why)
+        {
+            Interlocked.Increment(ref pauses);
+            try
+            {
+                Action<string> paused = Paused;
+                if (paused != null) paused(why);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Build 35: reads every thread's CPU time once without a line (<see cref="IThreadSnapshot.Busiest"/> with 0 lines), so the next
+        /// snapshot's busiest threads are the ones busy since now. At the watchdog's start and when the hitch probe is armed. Never throws.
+        /// </summary>
+        private void Baseline()
+        {
+            try
+            {
+                Snapshotter().Busiest(gameTid, 0);
+            }
+            catch (Exception)
+            {
+            }
         }
 
         /// <summary>The thread dump runs on its own thread: it may block (a runtime lock held by the stalled thread).</summary>

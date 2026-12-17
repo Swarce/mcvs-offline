@@ -184,7 +184,10 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(5, GameDataHooks.NormalizeMisses);
                 Assert.Equal(5, GameDataHooks.NormalizeHits);
                 Assert.Contains("json normalize 5 large ones computed (", GameDataHooks.Describe());
-                Assert.Contains(", 5 from the cache; templates: ", GameDataHooks.Describe());
+                // Build 35: none came from a section's IsModified here (no 'fastsave' hook call): all "other strings".
+                Assert.Contains(", 5 from the cache (texts of 16 K chars or more, only those of 64 K or more get a line; by the section whose " +
+                                "ProfileSection.IsModified asked: none; other strings 5 computed, 5 from the cache (no 'fastsave' patch, or not from " +
+                                "IsModified)); templates: ", GameDataHooks.Describe());
             }
             finally
             {

@@ -121,6 +121,16 @@ namespace McvsOffline.Embedded.Diagnostics
         public int MaxMhz = -1;
 
         /// <summary>
+        /// Build 35: the cluster's scaling_max_freq (the cap the kernel's governor, the thermal and power drivers put on it now), next to
+        /// <see cref="CurPath"/>; null when it was not readable at <see cref="CpuFreqReader.Open"/>. A cap under <see cref="MaxMhz"/>
+        /// means throttling or a power limit; a low frequency under a cap at the highest means low demand.
+        /// </summary>
+        public string CapPath;
+
+        /// <summary>Build 35: the scaling_max_freq of a <see cref="NotReadAtOpen"/> cluster, read once another cluster's cap is readable.</summary>
+        internal string WaitingCapPath;
+
+        /// <summary>
         /// Build 34 review: true for a cluster whose files exist but could not be read at <see cref="CpuFreqReader.Open"/> (an
         /// offline cluster's cpufreq policy answers "busy" until one of its CPUs is back): read again each time ("-" until it
         /// answers), its highest frequency at its first answer.
@@ -166,6 +176,29 @@ namespace McvsOffline.Embedded.Diagnostics
         /// <summary>"cpufreq/policy*" or "cpu*/cpufreq" once open.</summary>
         public string Source { get; private set; }
 
+        /// <summary>The files it reads (build 35: the device monitor reads the game thread's /proc stat with them too).</summary>
+        public ISysfs Files
+        {
+            get { return files; }
+        }
+
+        /// <summary>Build 35: why no cluster's scaling_max_freq was readable at <see cref="Open"/> ("...: permission denied"), or null.</summary>
+        public string CapProblem { get; private set; }
+
+        /// <summary>Build 35: the clusters whose scaling_max_freq is read (<see cref="CpuCluster.CapPath"/>).</summary>
+        public int CapClusters
+        {
+            get
+            {
+                int n = 0;
+                foreach (CpuCluster c in clusters)
+                {
+                    if (c.CapPath != null) n++;
+                }
+                return n;
+            }
+        }
+
         /// <summary>Clusters found whose current frequency was not readable ("4-6 (permission denied)"), for the one-time line.</summary>
         public List<string> Unreadable { get; } = new List<string>();
 
@@ -194,6 +227,7 @@ namespace McvsOffline.Embedded.Diagnostics
             clusters.Clear();
             Unreadable.Clear();
             Waiting.Clear();
+            CapProblem = null;
             string firstError = null;
             try
             {
@@ -259,6 +293,14 @@ namespace McvsOffline.Embedded.Diagnostics
                     Waiting.Clear();
                 }
                 clusters.Sort((a, b) => a.Cpus[0].CompareTo(b.Cpus[0]));
+                if (CapClusters > 0)
+                {
+                    foreach (CpuCluster c in clusters)
+                    {
+                        if (c.NotReadAtOpen && c.CapPath == null) c.CapPath = c.WaitingCapPath;
+                    }
+                }
+                if (clusters.Count > 0 && CapClusters == 0 && CapProblem == null) CapProblem = "no scaling_max_freq found";
                 return clusters.Count > 0 ? null : firstError ?? "no cpufreq files found";
             }
             catch (Exception ex)
@@ -313,7 +355,10 @@ namespace McvsOffline.Embedded.Diagnostics
                     // Build 34 review: the file is there but did not answer (an offline cluster's policy is "busy"): read it again each
                     // time instead of leaving the cluster out for the whole start.
                     Waiting.Add(Label(cpus) + " (" + busyError + ")");
-                    clusters.Add(new CpuCluster { Cpus = cpus, CurPath = busyPath, NotReadAtOpen = true, Dirs = dirs });
+                    // Build 35: its cap is read with its frequency, from the same folder ("-" until it answers), when another cluster's
+                    // cap was readable (Open sets it at the end).
+                    clusters.Add(new CpuCluster { Cpus = cpus, CurPath = busyPath, NotReadAtOpen = true, Dirs = dirs,
+                                                  WaitingCapPath = busyPath.Substring(0, busyPath.Length - "scaling_cur_freq".Length) + "scaling_max_freq" });
                     return;
                 }
                 Unreadable.Add(Label(cpus) + " (" + (error ?? "?") + ")");
@@ -326,7 +371,15 @@ namespace McvsOffline.Embedded.Diagnostics
                 max = ParseMhz(Text(dir + "/cpuinfo_max_freq", ref e));
                 if (max > 0) break;
             }
-            clusters.Add(new CpuCluster { Cpus = cpus, CurPath = curPath, MaxMhz = max > 0 ? max : -1 });
+            // Build 35: the cap (scaling_max_freq) next to the readable current frequency.
+            string capPath = curPath.Substring(0, curPath.Length - "scaling_cur_freq".Length) + "scaling_max_freq";
+            string capError = null;
+            if (ParseMhz(Text(capPath, ref capError)) <= 0)
+            {
+                if (CapProblem == null) CapProblem = capPath + ": " + (capError ?? "no number");
+                capPath = null;
+            }
+            clusters.Add(new CpuCluster { Cpus = cpus, CurPath = curPath, MaxMhz = max > 0 ? max : -1, CapPath = capPath });
         }
 
         private string Text(string path, ref string error)
@@ -369,6 +422,56 @@ namespace McvsOffline.Embedded.Diagnostics
                 }
             }
             return mhz;
+        }
+
+        /// <summary>
+        /// Build 35: the cap of each cluster in MHz (scaling_max_freq; -1: not readable this time or not read), or null when no
+        /// cluster's cap is read. Never throws.
+        /// </summary>
+        public int[] ReadCapMhz()
+        {
+            if (CapClusters == 0) return null;
+            var cap = new int[clusters.Count];
+            for (int i = 0; i < cap.Length; i++)
+            {
+                try
+                {
+                    string e;
+                    string path = clusters[i].CapPath;
+                    cap[i] = path == null ? -1 : ParseMhz(files.Read(path, out e));
+                }
+                catch (Exception)
+                {
+                    cap[i] = -1;
+                }
+            }
+            return cap;
+        }
+
+        /// <summary>Build 35: the index of the cluster of <paramref name="cpu"/>, or -1.</summary>
+        public int ClusterOf(int cpu)
+        {
+            for (int i = 0; i < clusters.Count; i++)
+            {
+                if (Array.IndexOf(clusters[i].Cpus, cpu) >= 0) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// Build 35: field 39 of a /proc/&lt;pid&gt;/task/&lt;tid&gt;/stat text (<c>processor</c>: the CPU the thread last ran on), or -1.
+        /// The fields are counted after the last ')' (a thread name may hold spaces and parentheses).
+        /// </summary>
+        public static int ParseProcessor(string stat)
+        {
+            if (stat == null) return -1;
+            int close = stat.LastIndexOf(')');
+            if (close < 0 || close + 2 >= stat.Length) return -1;
+            string[] f = stat.Substring(close + 2).Split(' ');
+            // f[0] is field 3 (state), so field 39 is f[36].
+            int cpu;
+            if (f.Length < 37 || !int.TryParse(f[36], NumberStyles.None, CultureInfo.InvariantCulture, out cpu)) return -1;
+            return cpu;
         }
 
         /// <summary>The highest frequency of each cluster in MHz (-1: not known).</summary>
@@ -463,12 +566,30 @@ namespace McvsOffline.Embedded.Diagnostics
         public const float NoValue = 0f / 0f;
 
         public DeviceSample(int tick, int thermal, float headroom, int[] mhz)
+            : this(tick, thermal, headroom, mhz, null, -1, tick)
+        {
+        }
+
+        /// <summary>Build 35: with the caps per cluster (null: none), the game thread's CPU (-1: not read) and the headroom's own time.</summary>
+        public DeviceSample(int tick, int thermal, float headroom, int[] mhz, int[] capMhz, int gameCpu, int headroomTick)
         {
             Tick = tick;
             Thermal = thermal;
             Headroom = headroom;
             Mhz = mhz;
+            CapMhz = capMhz;
+            GameCpu = gameCpu;
+            HeadroomTick = headroomTick;
         }
+
+        /// <summary>Build 35: scaling_max_freq of each cluster in MHz (-1: not read this time), or null.</summary>
+        public int[] CapMhz { get; private set; }
+
+        /// <summary>Build 35: the CPU the game thread last ran on (/proc stat field 39), or -1 (not known or not readable).</summary>
+        public int GameCpu { get; private set; }
+
+        /// <summary>Build 35: when the headroom was read (it is read at most every 5 s, so it can be older than the sample).</summary>
+        public int HeadroomTick { get; private set; }
 
         public int Tick { get; private set; }
 
@@ -536,6 +657,9 @@ namespace McvsOffline.Embedded.Diagnostics
         private int[] periodMhzMin;
         private int[] periodMhzCount;
         private int periodReads;
+        private int[] periodCapMin;                // build 35: the lowest cap per cluster (-1: none read)
+        private int[] periodGameCpu;               // build 35: readings with the game thread on each cluster; the last slot: another CPU or not read
+        private bool gameCpuOn;                    // reader thread only: GameThreadTid and the files are there
 
         public DeviceMonitor(IThermalSource thermal, CpuFreqReader cpu)
         {
@@ -545,6 +669,13 @@ namespace McvsOffline.Embedded.Diagnostics
 
         /// <summary>The one-time line and the "not read any more" lines ("[watchdog] device: ..."); the watchdog sets its own when null.</summary>
         public Action<string> Note { get; set; }
+
+        /// <summary>
+        /// Build 35: the game thread's kernel id (0: not known yet); the watchdog sets it at its start. With it each reading also takes
+        /// the CPU the game thread last ran on (field 39 of /proc/self/task/&lt;tid&gt;/stat, through the CPU reader's files): one small
+        /// read more per reading, on the reader thread. Null: not read.
+        /// </summary>
+        public Func<int> GameThreadTid { get; set; }
 
         /// <summary>Calls of <see cref="Sample"/> or <see cref="EndPeriod"/> from a thread other than the reader's (nothing was read).</summary>
         public int RefusedCalls
@@ -649,10 +780,20 @@ namespace McvsOffline.Embedded.Diagnostics
                     maxMhz = max;
                     var labels = new List<string>();
                     foreach (CpuCluster c in cpu.Clusters) labels.Add(c.Label);
+                    int caps = cpu.CapClusters;
                     cpuText = "CPU frequencies of " + cpu.Clusters.Count.ToString(CultureInfo.InvariantCulture) + (cpu.Clusters.Count == 1 ? " cluster" : " clusters") +
                               " (cpu " + string.Join(", ", labels.ToArray()) + "; at most " + CpuFreqReader.Join(max) + " MHz) from " + cpu.Source + "/scaling_cur_freq" +
+                              // Build 35: the cap now (scaling_max_freq), to tell throttling from low demand.
+                              (caps == cpu.Clusters.Count ? ", their caps now from scaling_max_freq"
+                               : caps > 0 ? ", the caps now of " + caps.ToString(CultureInfo.InvariantCulture) + " from scaling_max_freq (" + cpu.CapProblem + ")"
+                               : "; caps not readable (" + (cpu.CapProblem ?? "?") + ")") +
                               (cpu.Unreadable.Count > 0 ? "; not readable: cpu " + string.Join(", ", cpu.Unreadable.ToArray()) : "") +
                               (cpu.Waiting.Count > 0 ? "; not answering now, read again each time (its CPUs offline?): cpu " + string.Join(", ", cpu.Waiting.ToArray()) : "");
+                    if (GameThreadTid != null)
+                    {
+                        gameCpuOn = true;
+                        cpuText += "; the game thread's CPU from /proc/self/task/<tid>/stat (field 39)";
+                    }
                 }
                 else
                 {
@@ -718,23 +859,63 @@ namespace McvsOffline.Embedded.Diagnostics
                 }
                 headroom = lastHeadroom;
             }
-            int[] mhz = null;
+            int[] mhz = null, caps = null;
+            int gameCpu = -1;
             if (cpuOn)
             {
                 mhz = cpu.ReadMhz();
                 if (cpu.TakeMaxChanged()) maxMhz = cpu.MaxMhz();
+                caps = cpu.ReadCapMhz();
+                if (gameCpuOn) gameCpu = ReadGameCpu();
             }
-            var sample = new DeviceSample(now, status, headroom, mhz);
+            var sample = new DeviceSample(now, status, headroom, mhz, caps, gameCpu, headroomEverRead ? lastHeadroomTick : now);
             current = sample;
             Interlocked.Increment(ref samples);
             if (status > highestThermal) highestThermal = status;
             AddToPeriod(sample);
         }
 
+        /// <summary>Build 35, reader thread: the CPU the game thread last ran on, or -1 (no tid yet, the file not readable). Never throws.</summary>
+        private int ReadGameCpu()
+        {
+            try
+            {
+                Func<int> tid = GameThreadTid;
+                int id = tid == null ? 0 : tid();
+                if (id <= 0) return -1;
+                string error;
+                return CpuFreqReader.ParseProcessor(cpu.Files.Read("/proc/self/task/" + id.ToString(CultureInfo.InvariantCulture) + "/stat", out error));
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
         private void AddToPeriod(DeviceSample s)
         {
             periodReads++;
             if (s.Thermal > periodHighestThermal) periodHighestThermal = s.Thermal;
+            if (s.CapMhz != null)
+            {
+                if (periodCapMin == null || periodCapMin.Length != s.CapMhz.Length)
+                {
+                    periodCapMin = new int[s.CapMhz.Length];
+                    for (int i = 0; i < periodCapMin.Length; i++) periodCapMin[i] = -1;
+                }
+                for (int i = 0; i < s.CapMhz.Length; i++)
+                {
+                    int v = s.CapMhz[i];
+                    if (v > 0 && (periodCapMin[i] < 0 || v < periodCapMin[i])) periodCapMin[i] = v;
+                }
+            }
+            if (gameCpuOn && cpu != null)
+            {
+                int n = cpu.Clusters.Count;
+                if (periodGameCpu == null || periodGameCpu.Length != n + 1) periodGameCpu = new int[n + 1];
+                int cluster = s.GameCpu < 0 ? -1 : cpu.ClusterOf(s.GameCpu);
+                periodGameCpu[cluster < 0 ? n : cluster]++;
+            }
             if (s.Mhz == null) return;
             if (periodMhzSum == null || periodMhzSum.Length != s.Mhz.Length)
             {
@@ -761,6 +942,8 @@ namespace McvsOffline.Embedded.Diagnostics
             periodMhzMin = null;
             periodMhzCount = null;
             periodReads = 0;
+            periodCapMin = null;
+            periodGameCpu = null;
         }
 
         /// <summary>
@@ -819,11 +1002,14 @@ namespace McvsOffline.Embedded.Diagnostics
                 }
                 sb.Append("cpu MHz mean ").Append(CpuFreqReader.Join(mean)).Append(", lowest ").Append(CpuFreqReader.Join(low))
                   .Append(" of ").Append(CpuFreqReader.Join(maxMhz));
+                if (periodCapMin != null) sb.Append(", lowest cap ").Append(CpuFreqReader.Join(periodCapMin));
             }
             else
             {
                 sb.Append("cpu MHz not read");
             }
+            string onClusters = GameCpuCounts(periodGameCpu);
+            if (onClusters != null) sb.Append("; the game thread's CPU per read: ").Append(onClusters);
             sb.Append(" (").Append(periodReads.ToString(CultureInfo.InvariantCulture)).Append(periodReads == 1 ? " read)" : " reads)");
             return sb.ToString();
         }
@@ -840,16 +1026,34 @@ namespace McvsOffline.Embedded.Diagnostics
             if (s.Thermal >= 0)
             {
                 sb.Append("thermal ").Append(ThermalJni.StatusName(s.Thermal));
-                if (!float.IsNaN(s.Headroom)) sb.Append(", headroom ").Append(Headroom(s.Headroom));
+                if (!float.IsNaN(s.Headroom))
+                {
+                    sb.Append(", headroom ").Append(Headroom(s.Headroom));
+                    // Build 35: the headroom is read at most every 5 s; when it is a second or more older than the rest, its own age.
+                    if (unchecked(s.Tick - s.HeadroomTick) >= FreshMs) sb.Append(" (read ").Append(Ago(now, s.HeadroomTick)).Append(" s ago)");
+                }
             }
             else
             {
                 sb.Append("thermal ").Append(thermalProblem != null ? "not available (" + thermalProblem + ")" : "not read");
             }
             sb.Append("; ");
-            if (s.Mhz != null) sb.Append("cpu MHz ").Append(CpuFreqReader.Join(s.Mhz)).Append(" of ").Append(CpuFreqReader.Join(maxMhz));
-            else sb.Append("cpu MHz ").Append(cpuProblem != null ? "not readable (" + cpuProblem + ")" : "not read");
-            sb.Append(" (read ").Append((Math.Max(0, unchecked(now - s.Tick)) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture)).Append(" s ago)");
+            if (s.Mhz != null)
+            {
+                sb.Append("cpu MHz ").Append(CpuFreqReader.Join(s.Mhz)).Append(" of ").Append(CpuFreqReader.Join(maxMhz));
+                if (s.CapMhz != null) sb.Append(", cap ").Append(CpuFreqReader.Join(s.CapMhz));
+            }
+            else
+            {
+                sb.Append("cpu MHz ").Append(cpuProblem != null ? "not readable (" + cpuProblem + ")" : "not read");
+            }
+            if (gameCpuOn && s.Mhz != null)
+            {
+                int cluster = s.GameCpu < 0 ? -1 : cpu.ClusterOf(s.GameCpu);
+                sb.Append("; game thread on cpu ").Append(s.GameCpu < 0 ? "?" : s.GameCpu.ToString(CultureInfo.InvariantCulture));
+                if (cluster >= 0) sb.Append(" (cluster ").Append(cpu.Clusters[cluster].Label).Append(')');
+            }
+            sb.Append(" (read ").Append(Ago(now, s.Tick)).Append(" s ago)");
             return sb.ToString();
         }
 
@@ -861,6 +1065,30 @@ namespace McvsOffline.Embedded.Diagnostics
             string line = Line(Environment.TickCount);
             int highest = highestThermal;
             return highest >= 0 ? line + "; highest thermal status this start: " + ThermalJni.StatusName(highest) : line;
+        }
+
+        /// <summary>"0.3": seconds from <paramref name="tick"/> to <paramref name="now"/>, one decimal (0 when negative).</summary>
+        private static string Ago(int now, int tick)
+        {
+            return (Math.Max(0, unchecked(now - tick)) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Build 35: "cluster 0-3 2, cluster 4-6 30, cluster 7 21, not known 1" (the readings with the game thread on each cluster,
+        /// clusters with none left out; "not known": no tid yet, the stat not readable, or a CPU of no cluster), or null when the game
+        /// thread's CPU is not read.
+        /// </summary>
+        private string GameCpuCounts(int[] counts)
+        {
+            if (counts == null || cpu == null) return null;
+            var parts = new List<string>();
+            for (int i = 0; i < counts.Length; i++)
+            {
+                if (counts[i] == 0) continue;
+                string label = i < cpu.Clusters.Count ? "cluster " + cpu.Clusters[i].Label : "not known";
+                parts.Add(label + " " + counts[i].ToString(CultureInfo.InvariantCulture));
+            }
+            return parts.Count == 0 ? null : string.Join(", ", parts.ToArray());
         }
 
         private static string Headroom(float h)

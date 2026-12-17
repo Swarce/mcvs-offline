@@ -1,0 +1,350 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using McvsOffline.Patcher.Patches;
+using Xunit;
+
+namespace McvsOffline.Embed.Tests.Embedded
+{
+    /// <summary>
+    /// <see cref="GameDataHooks.BotSpawnMark"/> and <see cref="GameDataHooks.BotProfileKey"/> (patch 'botspawn', build 35) on their
+    /// own: the marks the patched <c>CloseRoom</c>, <c>SpawnBot</c>, <c>CreateBotWithProfile</c> and <c>GetProfileTemplate</c> make
+    /// (in the order the patched IL makes them), the room's line, the slow-bot lines and their limits, marks of another thread or
+    /// without a room, a room that never ended, the CRM restores counted inside a room, the key (a look-alike section with the
+    /// game's protected <c>ProfileString</c>), the switch and the <c>@layers</c> scan. RealBotSpawnPatchTests runs the same code
+    /// from the real patched Game.dll.
+    /// </summary>
+    [Collection("GameHooks")]
+    public class BotSpawnHookTests : IDisposable
+    {
+        private readonly List<string> lines = new List<string>();
+
+        public BotSpawnHookTests()
+        {
+            GameDataHooks.Reset();
+            GameDataHooks.Configure(l => { lock (lines) lines.Add(l); });
+        }
+
+        public void Dispose()
+        {
+            GameDataHooks.Configure(null);
+            GameDataHooks.Reset();
+        }
+
+        /// <summary>The game's section shape: ProfileSection's protected abstract text, the gameProfile's override over a field.</summary>
+        public abstract class ProfileSection
+        {
+            protected abstract string ProfileString { get; set; }
+        }
+
+        public sealed class GameProfileSection : ProfileSection
+        {
+            private string profileString;
+
+            public GameProfileSection(string text)
+            {
+                profileString = text;
+            }
+
+            protected override string ProfileString
+            {
+                get { return profileString; }
+                set { profileString = value; }
+            }
+
+            public void Set(string text)
+            {
+                profileString = text;
+            }
+        }
+
+        private static void Mark(int point)
+        {
+            GameDataHooks.BotSpawnMark(point);
+        }
+
+        /// <summary>The marks of one bot as the patched IL makes them, with the template's marks of a read and its copy (first bot) or a copy.</summary>
+        private static void Bot(bool first, Action insideProfileObject = null)
+        {
+            Mark(BotSpawnPatch.MarkBotBegin);
+            Mark(BotSpawnPatch.MarkCreate);
+            Mark(BotSpawnPatch.MarkPlayerObject);
+            Mark(BotSpawnPatch.MarkCreateRest);
+            Mark(BotSpawnPatch.MarkTemplate);
+            if (first)
+            {
+                Mark(BotSpawnPatch.MarkTemplateRead);
+                Mark(BotSpawnPatch.MarkTemplateCheck);
+            }
+            Mark(BotSpawnPatch.MarkTemplateCopy);
+            Mark(BotSpawnPatch.MarkCreateRest);
+            Mark(BotSpawnPatch.MarkProfileObject);
+            insideProfileObject?.Invoke();
+            Mark(BotSpawnPatch.MarkCreateRest);
+            Mark(BotSpawnPatch.MarkInitPlayer);
+            Mark(BotSpawnPatch.MarkCreateRest);
+            Mark(BotSpawnPatch.MarkSignatures);
+            Mark(BotSpawnPatch.MarkCreateRest);
+            Mark(BotSpawnPatch.MarkPlayerFinish);
+            Mark(BotSpawnPatch.MarkProfileFinish);
+            Mark(BotSpawnPatch.MarkInitBot);
+            Mark(BotSpawnPatch.MarkListChanged);
+            Mark(BotSpawnPatch.MarkCreateRest);
+            Mark(BotSpawnPatch.MarkBotEnd);
+        }
+
+        private string RoomLine()
+        {
+            lock (lines) return Assert.Single(lines, l => l.StartsWith("bots: CloseRoom ", StringComparison.Ordinal) && l.Contains(" spawned "));
+        }
+
+        [Fact]
+        public void ThePatchesPointsAreTheHooksPoints()
+        {
+            var patch = typeof(BotSpawnPatch).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral && f.FieldType == typeof(int) && f.Name.StartsWith("Mark", StringComparison.Ordinal))
+                                              .ToDictionary(f => f.Name.Substring(4), f => (int)f.GetRawConstantValue());
+            var hooks = typeof(GameDataHooks).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral && f.Name.StartsWith("BotMark", StringComparison.Ordinal) && f.Name != "BotMarkCount")
+                                             .ToDictionary(f => f.Name.Substring(7), f => (int)f.GetRawConstantValue());
+            Assert.Equal(22, patch.Count);
+            Assert.Equal(patch.Count, hooks.Count);
+            Assert.Equal(22, GameDataHooks.BotMarkCount);
+            // The same numbers under the same names (the hooks say InitBot where the patch says InitBot, and so on).
+            foreach (var kv in patch) Assert.True(hooks.ContainsKey(kv.Key) && hooks[kv.Key] == kv.Value, "Mark" + kv.Key + " = " + kv.Value);
+            Assert.Equal(Enumerable.Range(0, 22), patch.Values.OrderBy(v => v));
+        }
+
+        [Fact]
+        public void ARoomOfSevenBotsGetsOneLineWithEveryPhase()
+        {
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkLoop);
+            for (int i = 0; i < 7; i++) Bot(i == 0, () => Thread.Sleep(i == 2 ? 30 : 2));
+            Mark(BotSpawnPatch.MarkBalance);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            string line = RoomLine();
+            Assert.StartsWith("bots: CloseRoom 1 spawned 7 bots in ", line);
+            Assert.Contains(" on thread ", line);
+            Assert.Contains("; profile template: 1 read (", line);
+            Assert.Contains(", 1 check (", line);
+            Assert.Contains(", 7 copies (", line);
+            Assert.Contains("embedded.bots.fastSpawn: the bots share one read, each gets its own copy", line);
+            // The profile object (the slept phase) is the longest, first, with its 7 entries.
+            int perPhase = line.IndexOf("; per phase, all bots together (", StringComparison.Ordinal);
+            Assert.True(perPhase > 0);
+            Assert.StartsWith("the profile object (AddGameObject from the template) ", line.Substring(line.IndexOf("): ", perPhase, StringComparison.Ordinal) + 3));
+            Assert.Contains("the profile object (AddGameObject from the template) ", line);
+            Assert.Contains(" ms (7)", line);
+            Assert.Contains("; outside the bots: before the loop (RemoveExtraHumans, UpdateBotsWithRoomInfo) ", line);
+            Assert.Contains(", the loop itself (Bots.Count) ", line);
+            Assert.Contains(", BalanceTeams ", line);
+            Assert.Contains("; inside these: CRM table restores 0 (0.0 ms), CRM file parses 0 (0.0 ms); GC gen0 +", line);
+            Assert.Contains(" during it; a bot ", line);
+            Assert.Contains(" on average, the slowest bot 3 (", line);
+            Assert.EndsWith("(patch 'botspawn')", line);
+            Assert.DoesNotContain("no end seen", line);
+            string status = GameDataHooks.Describe();
+            Assert.Contains("; bot spawns: 1 CloseRoom, 7 bots, ", status);
+            Assert.Contains("profile template reads 1, copies 7; embedded.bots.fastSpawn true", status);
+        }
+
+        [Fact]
+        public void BeforeAnyRoomTheStatusSaysSoAndMarksWithoutARoomOrOnAnotherThreadAreIgnored()
+        {
+            Assert.Contains("; bot spawns: none timed yet (no CloseRoom yet, or no 'botspawn' patch); embedded.bots.fastSpawn true", GameDataHooks.Describe());
+            Bot(true);                                         // a bot spawned outside CloseRoom (FillWithBots, a training room)
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            Assert.Empty(lines);
+            Assert.Contains("; bot spawns: none timed yet", GameDataHooks.Describe());
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            var other = new Thread(() => { Bot(true); Mark(BotSpawnPatch.MarkRoomEnd); });
+            other.Start();
+            other.Join();
+            Assert.Empty(lines);                               // the other thread's marks: no bot, no end
+            Bot(true);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            Assert.StartsWith("bots: CloseRoom 1 spawned 1 bot in ", RoomLine());
+            Mark(-1);
+            Mark(GameDataHooks.BotMarkCount);                  // out of range: ignored, never throws
+        }
+
+        [Fact]
+        public void ARoomThatNeverEndedGetsItsLineAtTheNextRoomUpToItsLastMark()
+        {
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkLoop);
+            Bot(true);
+            Mark(BotSpawnPatch.MarkBotBegin);                  // the second bot threw (no BotEnd, no RoomEnd)
+            Thread.Sleep(40);
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            string first;
+            lock (lines) first = Assert.Single(lines);
+            Assert.StartsWith("bots: CloseRoom 1 spawned 2 bots in ", first);
+            Assert.Contains(" up to its last mark (no end seen: the next CloseRoom began first; an exception in the loop?)", first);
+            Bot(false);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            string second;
+            lock (lines) second = lines[1];
+            Assert.StartsWith("bots: CloseRoom 2 spawned 1 bot in ", second);
+            Assert.DoesNotContain("no end seen", second);
+            Assert.Contains("; bot spawns: 2 CloseRooms, 2 bots, ", GameDataHooks.Describe());   // a bot that never ended is not timed
+        }
+
+        /// <summary>
+        /// Review fix: CloseRoom's catch (RoomFailed) ends the room at once with a line that says so; later marks and keys of that
+        /// thread are outside a room (a FillWithBots bot is neither timed into it nor given a key), and a catch without a room
+        /// (an exception before the bot spawns, or after the room ended) does nothing.
+        /// </summary>
+        [Fact]
+        public void CloseRoomsCatchEndsTheRoomThatThrew()
+        {
+            var section = new GameProfileSection("{\"$default\":{}}");
+            Mark(BotSpawnPatch.MarkRoomFailed);                // no room: ignored
+            Assert.Empty(lines);
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkLoop);
+            Bot(true);
+            Mark(BotSpawnPatch.MarkBotBegin);                  // the second bot threw: CloseRoom's catch runs
+            Assert.NotNull(GameDataHooks.BotProfileKey(section));
+            Mark(BotSpawnPatch.MarkRoomFailed);
+            string line = RoomLine();
+            Assert.StartsWith("bots: CloseRoom 1 spawned 2 bots in ", line);
+            Assert.Contains(" up to an exception the game caught in CloseRoom (its catch ran before the room's end: the loop or BalanceTeams threw)", line);
+            Assert.DoesNotContain("no end seen", line);
+            Assert.Null(GameDataHooks.BotProfileKey(section));  // no room any more
+            Bot(true);                                         // FillWithBots later: not timed
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            Mark(BotSpawnPatch.MarkRoomFailed);
+            RoomLine();                                        // still one line
+            Assert.Contains("; bot spawns: 1 CloseRoom, 1 bots, ", GameDataHooks.Describe());   // the bot that threw is not timed
+        }
+
+        [Fact]
+        public void ASlowBotGetsALineOfItsOwnAtMostThreePerRoom()
+        {
+            GameDataHooks.SlowBotThresholdMs = 15;
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            for (int i = 0; i < 5; i++) Bot(i == 0, () => Thread.Sleep(20));
+            Bot(false);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            List<string> slow;
+            lock (lines) slow = lines.Where(l => l.Contains(", bot ") && l.Contains(" took ")).ToList();
+            Assert.Equal(3, slow.Count);
+            Assert.StartsWith("bots: CloseRoom 1, bot 1 took ", slow[0]);
+            Assert.Contains(" (15 ms or more): the profile object (AddGameObject from the template) ", slow[0]);
+            Assert.StartsWith("bots: CloseRoom 1, bot 3 took ", slow[2]);
+            Assert.StartsWith("bots: CloseRoom 1 spawned 6 bots", RoomLine());
+        }
+
+        [Fact]
+        public void TheLinesAreBoundedPerProcess()
+        {
+            for (int r = 0; r < GameDataHooks.BotRoomLineLimit + 5; r++)
+            {
+                Mark(BotSpawnPatch.MarkRoomBegin);
+                Bot(true);
+                Mark(BotSpawnPatch.MarkRoomEnd);
+            }
+            lock (lines) Assert.Equal(GameDataHooks.BotRoomLineLimit, lines.Count);
+            Assert.Contains("; bot spawns: " + (GameDataHooks.BotRoomLineLimit + 5) + " CloseRooms, ", GameDataHooks.Describe());
+        }
+
+        [Fact]
+        public void CrmRestoresAndParsesOnTheRoomsThreadCountForTheRoom()
+        {
+            GameDataHooks.BotRoomCrm(System.Diagnostics.Stopwatch.Frequency / 100, true);   // no room: not counted
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkBotBegin);
+            for (int i = 0; i < 4; i++) GameDataHooks.BotRoomCrm(System.Diagnostics.Stopwatch.Frequency / 100, true);
+            GameDataHooks.BotRoomCrm(System.Diagnostics.Stopwatch.Frequency / 50, false);
+            var other = new Thread(() => GameDataHooks.BotRoomCrm(System.Diagnostics.Stopwatch.Frequency, true));
+            other.Start();
+            other.Join();
+            Mark(BotSpawnPatch.MarkBotEnd);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            Assert.Contains("; inside these: CRM table restores 4 (40.0 ms), CRM file parses 1 (20.0 ms); ", RoomLine());
+        }
+
+        [Fact]
+        public void TheKeyIsTheSectionsOwnTextOnlyInsideARoomOnItsThreadWithTheSwitchOn()
+        {
+            string text = "{\"@version\":\"0.1\",\"$default\":{\"@type\":\"GameObject\",\"a\":1}}";
+            var section = new GameProfileSection(text);
+            Assert.Null(GameDataHooks.BotProfileKey(section));                // no room
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Assert.Same(text, GameDataHooks.BotProfileKey(section));          // the very string GetTemplate reads
+            object fromOtherThread = "unset";
+            var other = new Thread(() => fromOtherThread = GameDataHooks.BotProfileKey(section));
+            other.Start();
+            other.Join();
+            Assert.Null(fromOtherThread);
+            Assert.Null(GameDataHooks.BotProfileKey(null));
+            Assert.Null(GameDataHooks.BotProfileKey(new object()));           // no ProfileString: the game's read
+            Assert.Null(GameDataHooks.BotProfileKey(new GameProfileSection(null)));
+            Assert.Null(GameDataHooks.BotProfileKey(new GameProfileSection("")));
+            string changed = text.Replace("1", "2");
+            section.Set(changed);
+            Assert.Same(changed, GameDataHooks.BotProfileKey(section));
+            // A read with a declared base (the patched IL marks it refused): that text is read by every bot of the room.
+            Mark(BotSpawnPatch.MarkTemplateRefused);
+            Assert.Null(GameDataHooks.BotProfileKey(section));
+            section.Set(text);
+            Assert.Same(text, GameDataHooks.BotProfileKey(section));
+            // @layers: the game's read.
+            section.Set("{\"@version\":\"0.1\",\"@layers\":[\"x\"],\"$default\":{}}");
+            Assert.Null(GameDataHooks.BotProfileKey(section));
+            // The switch off: the game's read, counted.
+            GameDataHooks.ConfigureBotSpawn(false);
+            Assert.False(GameDataHooks.FastSpawn);
+            section.Set(text);
+            Assert.Null(GameDataHooks.BotProfileKey(section));
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            Assert.Null(GameDataHooks.BotProfileKey(section));
+            string status = GameDataHooks.Describe();
+            Assert.Contains(", reads not kept (a declared base) 1, texts not kept (@layers) 1, bots read with the switch off 1; embedded.bots.fastSpawn false", status);
+            GameDataHooks.ConfigureBotSpawn(true);
+            Assert.True(GameDataHooks.FastSpawn);
+        }
+
+        [Theory]
+        [InlineData("{\"@version\":\"0.1\",\"$default\":{\"@type\":\"GameObject\",\"/Profile\":{\"@type\":\"Game.PlayerProfileComponent\",\"Mail\":\"a@b.c\"}}}", false)]
+        [InlineData("{\"@version\":\"0.1\",\"$default\":{\"@layer\":\"x\",\"@base\":\"$b\"}}", false)]
+        [InlineData("{\"@version\":\"0.1\",\"@layers\":[],\"$default\":{}}", true)]
+        [InlineData("{\"$default\":{},\"@layers\":[\"a\"]}", true)]
+        [InlineData("{\"@lay\\u0065rs\":[],\"$default\":{}}", true)]
+        [InlineData("{\"\\u0040layers\":[],\"$default\":{}}", true)]
+        [InlineData("{\"\\U0040layers\":[],\"$default\":{}}", true)]
+        [InlineData("{\"$default\":{\"Name\":\"@layers\"}}", true)]
+        [InlineData("{\"$default\":{\"Name\":\"me@home \\\"x\\\"\"}}", true)]
+        [InlineData("{\"$default\":{\"@layersX\":1,\"@Layers\":2}}", false)]
+        [InlineData("{'@version':'0.1','@layers':['x'],'$default':{}}", true)]      // review fix: single-quoted names (JsonTextReader takes them)
+        [InlineData("{'@lay\\u0065rs':[],'$default':{}}", true)]
+        [InlineData("{\"$default\":{\"Name\":\"it's @home\",\"@Mail\":'a'}}", false)]
+        [InlineData("@", false)]
+        [InlineData("", false)]
+        public void LayersAreFoundInEverySpellingTheJsonReaderAccepts(string text, bool layers)
+        {
+            Assert.Equal(layers, GameDataHooks.DeclaresLayers(text));
+        }
+
+        [Fact]
+        public void MarksAreCheap()
+        {
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
+            {
+                Mark(BotSpawnPatch.MarkBotBegin);
+                Mark(BotSpawnPatch.MarkCreate);
+                Mark(BotSpawnPatch.MarkProfileObject);
+                Mark(BotSpawnPatch.MarkCreateRest);
+                Mark(BotSpawnPatch.MarkBotEnd);
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(allocated < 1024, allocated + " bytes allocated by 5000 marks");
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            Assert.StartsWith("bots: CloseRoom 1 spawned 1000 bots", RoomLine());
+        }
+    }
+}

@@ -534,6 +534,17 @@ namespace McvsOffline.Embedded.Diagnostics
             return cutoff == null || exitUtc >= cutoff.Value;
         }
 
+        /// <summary>
+        /// Build 35: an exit's time in the "[exit]" history, "2026-12-16T22:10:05Z": UTC with its 'Z', like every time stamp of
+        /// bootstrap.log. Build 34 printed <c>ToLocalTime()</c> without a zone, and the game's Mono on the owner's phone gave UTC
+        /// there, so the times read as local ones were hours off.
+        /// </summary>
+        internal static string ExitTime(DateTime exitUtc)
+        {
+            DateTime utc = exitUtc.Kind == DateTimeKind.Local ? exitUtc.ToUniversalTime() : exitUtc;
+            return utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        }
+
         /// <summary>What one cleanup did.</summary>
         internal sealed class CleanResult
         {

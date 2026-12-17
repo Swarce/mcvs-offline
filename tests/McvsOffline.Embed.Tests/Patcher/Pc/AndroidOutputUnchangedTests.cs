@@ -111,6 +111,17 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             ["Gameloft.OnlinePlatform.dll"] = new[] { "cacfc2cfd48f40a33ba83639389884883a3574929d37397a295169ad7f9922bb", "207193d4bbfecca261306700af54bae69ceaa1d519efbf46723547425bf5c18a", "92c99ed0e8e8b714d3b5599aab227cfc11fdcb6f77e3001bd1c3b490ccfbfbc5" },
         };
 
+        /// <summary>
+        /// Build 35: Game.dll also patched by 'botspawn' (the bot spawn's timing marks, GetProfileTemplate's read through the
+        /// McvsBotSpawn helper, references to GameDataHooks.BotSpawnMark and BotProfileKey); every other file is build 34's. The review
+        /// fixes changed it (CloseRoom's catch marks RoomFailed, Mark clears on it, ProfileTemplate loads the kept read once): the
+        /// file and the method fingerprints moved, the reference tables did not.
+        /// </summary>
+        private static readonly Dictionary<string, string[]> Build35 = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["Game.dll"] = new[] { "1f896640121e4da683413b1a3fcd45768ddb9cd2b2d2a1bb584c0a20bac5d029", "9e15926484e111971e74519dab9314fa7ef30834af16461daafdce1bb919df86", "2e8ce39343ed6a0f4e2094c2759b73ed3e2f2861756c20062e4b35decb09edcd" },
+        };
+
         private readonly ITestOutputHelper output;
 
         public AndroidOutputUnchangedTests(ITestOutputHelper output)
@@ -124,7 +135,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         {
             string refs = Refs();
             if (refs == null) return;
-            AssertOutput(PatchDefault(refs, true, true, "inbox", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave"), Expected);
+            AssertOutput(PatchDefault(refs, true, true, "inbox", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn"), Expected);
         }
 
         /// <summary>
@@ -186,7 +197,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         }
 
         /// <summary>The build-30 and later default patches (hitch fixes): the earlier tests leave them out and keep their pinned values.</summary>
-        private static readonly string[] Build30Patches = { "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave" };
+        private static readonly string[] Build30Patches = { "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn" };
 
         /// <summary>
         /// Build 30's default set: build 26's output except Gameloft.Engine.dll ('crmtables': Database.set_Changer and the
@@ -201,7 +212,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             if (refs == null) return;
             Assert.Contains("crmtables", new PatcherOptions().Patches);
             Assert.Contains("jsonnorm", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "templates", "gsautosave", "fastsave");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "templates", "gsautosave", "fastsave", "botspawn");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -234,7 +245,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("templates", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "gsautosave", "fastsave");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "gsautosave", "fastsave", "botspawn");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -258,7 +269,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("gsautosave", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "fastsave");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "fastsave", "botspawn");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -285,7 +296,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("fastsave", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false);
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "botspawn");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -298,6 +309,37 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             {
                 Assert.NotNull(online.GetType(FastSavePatch.HelperNamespace + "." + FastSavePatch.HelperType));
                 Assert.Contains(online.AssemblyReferences, r => r.Name == "McvsOffline.Server");
+            }
+        }
+
+        /// <summary>
+        /// Build 35's default set: build 34's output except Game.dll ('botspawn': GameServerComponent.CloseRoom's state machine,
+        /// GameMatchmakingComponent.SpawnBot and MultiplayerComponent.CreateBotWithProfile get the timing marks, GetProfileTemplate
+        /// reads through Game.McvsBotSpawn.ProfileTemplate, references to GameDataHooks.BotSpawnMark and BotProfileKey), pinned in
+        /// <see cref="Build35"/>; every other file is build 34's.
+        /// </summary>
+        [Fact]
+        public void TheBuild35DefaultOutputIsTheBuild34OutputPlusTheBotSpawnPatch()
+        {
+            string refs = Refs();
+            if (refs == null) return;
+            Assert.Contains("botspawn", new PatcherOptions().Patches);
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false);
+            var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
+            foreach (var pair in Build21) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build30) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build31) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build32) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build33) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build34) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build35) expected[pair.Key] = pair.Value;
+            AssertOutput(patched, expected);
+            Assert.NotEqual(Build33["Game.dll"][1], Build35["Game.dll"][1]);
+            Assert.NotEqual(Build33["Game.dll"][2], Build35["Game.dll"][2]);
+            using (ModuleDefinition game = ModuleDefinition.ReadModule(new MemoryStream(patched["Game.dll"]), new ReaderParameters { InMemory = true }))
+            {
+                Assert.NotNull(game.GetType(BotSpawnPatch.HelperNamespace + "." + BotSpawnPatch.HelperType));
+                Assert.NotNull(game.GetType(GsAutoSavePatch.HelperNamespace + "." + GsAutoSavePatch.HelperType));
             }
         }
 

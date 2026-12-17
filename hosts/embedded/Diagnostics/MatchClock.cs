@@ -48,6 +48,7 @@ namespace McvsOffline.Embedded.Diagnostics
         private static int attachTries;
         private static volatile string attachProblem;
         private static int headlessWorlds;          // under gate
+        private static int allWorlds;               // under gate: every World added (build 35: the client's too, as the physics lines count)
         private static readonly List<GsWorld> gsWorlds = new List<GsWorld>();   // under gate: the live GS Worlds, newest last
         private static readonly string[] endReasons = new string[EndReasonSlots];   // under gate, by match number
         private static int matchStartedAt;          // under gate: Environment.TickCount when the current match began
@@ -99,8 +100,9 @@ namespace McvsOffline.Embedded.Diagnostics
         }
 
         /// <summary>
-        /// For a closing line: "match 3 (its GS World, from its creation until the player left it)", "after match 3 (until the
-        /// next match's GS World)", "before the first match". The end is the one recorded for that match (or "no end yet").
+        /// For a closing line: "match 3 (from the creation of its GS World until the player left it)", "after match 3 (until the
+        /// next match's GS World)", "before the first match". The end is the one recorded for that match ("now: no end yet" while
+        /// it has none).
         /// </summary>
         public static string Span(int periodValue)
         {
@@ -219,7 +221,10 @@ namespace McvsOffline.Embedded.Diagnostics
         {
             try
             {
-                if (world == null || !(Get(world, "Headless") is bool) || !(bool)Get(world, "Headless")) return;   // the client World
+                if (world == null) return;
+                int all;
+                lock (gate) all = ++allWorlds;
+                if (!(Get(world, "Headless") is bool) || !(bool)Get(world, "Headless")) return;   // the client World
                 object server = Get(world, "Server");
                 string type = (Get(server, "ServerType") as string ?? "").Trim().ToLowerInvariant();
                 int before, now, number, headless;
@@ -243,9 +248,11 @@ namespace McvsOffline.Embedded.Diagnostics
                 Subscribe(entry);
                 if (IsMatch(before))
                     Line("match " + MatchOf(before).ToString(CultureInfo.InvariantCulture) + " ended: the next match's GS World was created (no end seen before)");
-                Line("match " + number.ToString(CultureInfo.InvariantCulture) + " began: a GS World was created (headless World " +
-                     headless.ToString(CultureInfo.InvariantCulture) + " of this start, server type " + (type.Length > 0 ? type : "not readable") +
-                     "); the per-match lines and counters start again");
+                // Build 35: numbered like the "physics: server (headless) World #3" line just before it (every World of the start,
+                // the client's included); build 34 gave only the headless count ("headless World 2" for that same World).
+                Line("match " + number.ToString(CultureInfo.InvariantCulture) + " began: a GS World was created (World #" +
+                     all.ToString(CultureInfo.InvariantCulture) + " of this start, its headless World " + headless.ToString(CultureInfo.InvariantCulture) +
+                     ", server type " + (type.Length > 0 ? type : "not readable") + "); the per-match lines and counters start again");
                 Changed(before, now);
             }
             catch (Exception)
@@ -379,7 +386,10 @@ namespace McvsOffline.Embedded.Diagnostics
             return f == null ? null : f.GetValue(target);
         }
 
-        /// <summary>The status line's part: "matches: match 2 on (its GS World up 35.2 s)", "after match 2", "none yet", "not counted (...)".</summary>
+        /// <summary>
+        /// The status line's part: "matches: 2, now match 2 (its GS World created 35.2 s ago)", "matches: 2, now after match 2 (until the
+        /// next match's GS World)", "matches: none yet", "matches: not counted (...)".
+        /// </summary>
         public static string Describe()
         {
             int p = period;
@@ -446,6 +456,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 attachTries = 0;
                 attachProblem = null;
                 headlessWorlds = 0;
+                allWorlds = 0;
                 gsWorlds.Clear();
                 for (int i = 0; i < endReasons.Length; i++) endReasons[i] = null;
                 lines = 0;

@@ -306,9 +306,12 @@ namespace Game
                     first.GetType().GetProperty("World").SetValue(first, Activator.CreateInstance(g.GetType("Gameloft.Engine.World", true)));
                     first.GetType().GetProperty("DefaultTemplate").SetValue(first, null);
                     first.GetType().GetMethod("InitTemplate").Invoke(first, null);
-                    string line = lines.Single(l => l.StartsWith("profile: ", StringComparison.Ordinal));
-                    Assert.StartsWith("profile: TObject.FromObject(GameObject) in the ? World, for GameObject.InitTemplate; FromObject ", line);
-                    Assert.EndsWith(" ms; not a profile save (GameObject's default template, built once per process), not counted as one", line);
+                    // Build 35: the "templates:" prefix, not the closing lines' "profile:".
+                    Assert.DoesNotContain(lines, l => l.StartsWith("profile: ", StringComparison.Ordinal));
+                    string line = lines.Single(l => l.StartsWith("templates: GameObject's default template", StringComparison.Ordinal));
+                    Assert.StartsWith("templates: GameObject's default template, not a profile save: TObject.FromObject(GameObject) in the ? World, " +
+                                      "for GameObject.InitTemplate; FromObject ", line);
+                    Assert.EndsWith(" ms; built once per process, not counted as a save", line);
                     string status = (string)hooks.GetMethod("Describe").Invoke(null, null);
                     Assert.Contains("; profile saves by World: none yet; 1 FromObject(GameObject) not a save (GameObject's default template)", status);
 

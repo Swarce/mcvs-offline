@@ -443,6 +443,13 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.True(LogRetention.KeepsExit(S1, S1));
             Assert.True(LogRetention.KeepsExit(S1.AddSeconds(1), S1));
             Assert.True(LogRetention.KeepsExit(S2, null));
+
+            // Build 35: the [exit] history's times are UTC with their 'Z', as bootstrap.log's (build 34 printed ToLocalTime() with no
+            // zone, and the phone's Mono gave UTC there).
+            var exit = new DateTime(2026, 12, 16, 22, 10, 5, 400, DateTimeKind.Utc);
+            Assert.Equal("2026-12-16T22:10:05Z", LogRetention.ExitTime(exit));
+            Assert.Equal("2026-12-16T22:10:05Z", LogRetention.ExitTime(exit.ToLocalTime()));
+            Assert.Equal("2026-12-16T22:10:05Z", LogRetention.ExitTime(DateTime.SpecifyKind(exit, DateTimeKind.Unspecified)));
         }
     }
 }

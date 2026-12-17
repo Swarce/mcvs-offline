@@ -48,8 +48,8 @@ namespace McvsOffline.Embed.Tests.Patcher
         [Fact]
         public void AStaleBotTileOnTheAndroidCommandLineIsIgnored()
         {
-            // Build 20's list cannot name build 30's, 32's, 33's and 34's defaults ('crmtables', 'jsonnorm', 'templates', 'gsautosave', 'fastsave').
-            var defaults = new SortedSet<string>(PatcherOptions.ParsePatchList("default").Where(id => id != "crmtables" && id != "jsonnorm" && id != "templates" && id != "gsautosave" && id != "fastsave"), StringComparer.Ordinal);
+            // Build 20's list cannot name build 30's, 32's, 33's, 34's and 35's defaults ('crmtables', 'jsonnorm', 'templates', 'gsautosave', 'fastsave', 'botspawn').
+            var defaults = new SortedSet<string>(PatcherOptions.ParsePatchList("default").Where(id => id != "crmtables" && id != "jsonnorm" && id != "templates" && id != "gsautosave" && id != "fastsave" && id != "botspawn"), StringComparer.Ordinal);
             Assert.Equal(defaults, PatcherOptions.ParsePatchList(Build20Defaults));
             Assert.Equal(new[] { "finder", "geo" }, PatcherOptions.ParsePatchList("geo,BOTTILE,finder"));
             Assert.Empty(PatcherOptions.ParsePatchList("bottile"));

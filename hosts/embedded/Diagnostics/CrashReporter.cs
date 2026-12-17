@@ -175,6 +175,27 @@ namespace McvsOffline.Embedded.Diagnostics
             return n == 0 ? "" : ", listener reads filtered: " + n.ToString(CultureInfo.InvariantCulture) + " (unobserved task faults of listener reads, probably the game's chat/alert listeners, not reported)";
         }
 
+        private static int reportsWritten;
+        private static int reportsFailed;
+
+        /// <summary>Build 35: report files (crash-, exception-) written by this process.</summary>
+        public static int ReportsWritten { get { return Interlocked.CompareExchange(ref reportsWritten, 0, 0); } }
+
+        /// <summary>
+        /// Build 35: ", exception reports written: 0" for the status line, always there (a log without a report line now shows that
+        /// none was written; the build-33 log had a report file and no line for it), with the files' count, the last one's name and
+        /// the failed writes.
+        /// </summary>
+        public static string DescribeReports()
+        {
+            int written = ReportsWritten;
+            int failed = Interlocked.CompareExchange(ref reportsFailed, 0, 0);
+            string last = LastCrashFile;
+            return ", exception reports written: " + written.ToString(CultureInfo.InvariantCulture) +
+                   (written > 0 && last != null ? " (the last " + Path.GetFileName(last) + ")" : "") +
+                   (failed > 0 ? ", " + failed.ToString(CultureInfo.InvariantCulture) + " could not be written" : "");
+        }
+
         /// <summary>At most this many INFO lines for aborted listener reads per process (then only the counter).</summary>
         public const int ListenerAbortLines = 10;
 
@@ -356,6 +377,8 @@ namespace McvsOffline.Embedded.Diagnostics
             Interlocked.Exchange(ref probablyFatalReports, 0);
             lastReported = null;
             listenerAborts = 0;
+            reportsWritten = 0;
+            reportsFailed = 0;
             lastReportedKind = NonFatalKind;
             lastGameFatal = null;
         }
@@ -486,6 +509,19 @@ namespace McvsOffline.Embedded.Diagnostics
             }
         }
 
+        /// <summary>A line for bootstrap.log through <see cref="InfoLine"/> ("[crash] ..."), when the host has set it. Never throws.</summary>
+        private static void Line(string line)
+        {
+            try
+            {
+                Action<string> info = InfoLine;
+                if (info != null) info(line);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         private static string WriteCrashFile(string text, bool fatal, int number)
         {
             string dir = crashDirectory;
@@ -503,12 +539,18 @@ namespace McvsOffline.Embedded.Diagnostics
                     FileSystem.FlushToDisk(fs);
                 }
                 LastCrashFile = path;
+                int n = Interlocked.Increment(ref reportsWritten);
                 SelfLog.Write(SelfLog.Info, "[crash] report written to " + path);
+                // Build 35: bootstrap.log names the file too (it went to logcat only); the flush after the write puts it in the file.
+                Line("report written: " + name + " in the logs folder (" + (fatal ? "fatal" : "not fatal") + "; " +
+                     n.ToString(CultureInfo.InvariantCulture) + " this start)");
                 return path;
             }
             catch (Exception ex)
             {
+                Interlocked.Increment(ref reportsFailed);
                 SelfLog.Write(SelfLog.Error, "[crash] cannot write the crash file in " + dir + ": " + ex.GetType().FullName + ": " + ex.Message);
+                Line("cannot write a report file in the logs folder: " + ex.GetType().Name);
                 return null;
             }
         }

@@ -168,11 +168,21 @@ game's own saves. Not tried on Windows yet.
 the game turned the whole profile into a web-safe text three times per save, twice only for its own log. Since build 34 the
 `fastsave` patch (in the default set) skips the comparison when the old and the new text are the same or of different
 lengths (treated as a change), and gives the game's log lines a short summary of a big request instead; a save the game
-would make is never left out.
+would make is never left out. Since build 35 `McvsOffline\logs\bootstrap.log` also says, at the end of each match, whether the
+second save of the profile there had the same text as the first (a `profile: repeated save` line; nothing is skipped).
 **Faster profile saves** (Settings › Gameplay, `embedded.profile.fastSave`, on by default) turns both back to the game's own
 code (restart). The patch edits `Gameloft.OnlinePlatform.dll`, so from build 34 the install redirects six game DLLs instead
 of five: an install of an older kit shows `DAMAGED: McvsOffline/bin/Gameloft.OnlinePlatform.dll is not in install.json: run
 install again` until you run `install` with the new kit. Not tried on Windows yet.
+
+**Faster bot spawn (build 35).** When a match fills its empty slots with bots, the game read your whole profile again for
+every bot, in one pause while the match loads. Since build 35 the `botspawn` patch (in the default set) reads it once for
+the bots of a match and gives every bot its own copy of that read (the same profile a read of its own would give; a copy
+costs about 57 to 74 % of a read on a development PC, so the pause gets only somewhat shorter; a match that spawns a single
+bot gets a little slower). It also writes one `[game] bots: CloseRoom N spawned 7 bots in … ms` line per match into
+`McvsOffline\logs\bootstrap.log`, with the time of every step of the bot spawn. **Faster bot spawn** (Settings ›
+Gameplay, `embedded.bots.fastSpawn`, on by default) turns the shared read off (restart); the timing line stays. The patch
+edits `Game.dll`, which the install already redirects, so the install still writes six game DLLs. Not tried on Windows yet.
 
 **Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
 thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and
@@ -182,8 +192,16 @@ new `embedded.physics.stepGateMode` (`always` by default, unchanged) is for test
 single-threaded, so `auto` never turns the gate on there.
 
 **Device readings (build 34).** On Android the `[status]`, HITCH and `frames:` lines also show the phone's thermal status
-and CPU frequencies. The PC reads neither: the `[status]` lines say `device: not measured on this platform`, and the other
-lines are unchanged.
+and CPU frequencies (since build 35 also each cluster's cap and the core the game thread ran on). The PC reads none of them:
+the `[status]` lines say `device: not measured on this platform`, and the other lines are unchanged.
+
+**More log lines (build 35).** Minimizing the game (or opening the MCVS Encore page) writes one `[status] at a pause (...)`
+line and writes the log files out, so minimize the game before you copy `McvsOffline\logs\` (closing the game writes
+nothing: no code runs at its exit). One `[embedded] patch witnesses: botmove yes, crmtables yes, jsonnorm yes, templates yes,
+gsautosave yes, fastsave yes, botspawn yes` line names the patches the `[boot] patches:` line does not (a patch your install
+did not apply says `off (not applied)`); the kit's `verify` does not check these seven yet. Every error report written to
+`McvsOffline\logs\` gets a `[crash] report written: <file>` line, and the `[status]` lines count them (`exception reports
+written: N`).
 
 **Firewall.** Windows may ask about network access for the game: the game's own physics debug listeners
 (`0.0.0.0:25001` and up) and the match's UDP socket. Allow or decline, both work for single-player.

@@ -263,7 +263,7 @@ namespace McvsOffline.Embedded
                 sb.Append("native online SDK init calls: ").Append(GameHooks.NativeOnlineCalls)
                   .Append(", headless-World exceptions: ").Append(GameHooks.HeadlessReports)
                   .Append(", store items skipped: ").Append(GameHooks.StoreReports)
-                  .Append(CrashReporter.DescribeListenerAborts()).Append('\n');
+                  .Append(CrashReporter.DescribeListenerAborts()).Append(CrashReporter.DescribeReports()).Append('\n');
                 sb.Append(MatchClock.Describe()).Append('\n');
                 sb.Append(GameHooks.DescribePhysics());
                 sb.Append('\n').Append(GameHooks.DescribeBots());
@@ -749,6 +749,9 @@ namespace McvsOffline.Embedded
         /// settings.json "embedded.bots" (patch 'botmove', build 27): <c>moveFromRest</c> (default true) lets a resting bot take its
         /// first step on frames shorter than 1/60 s (the PC's 60 FPS limit); false is the game's own code, for an A/B run (the
         /// "bots:" lines still count the blocked starts). Without the patch the key changes nothing.
+        /// <c>fastSpawn</c> (patch 'botspawn', build 35; default true) lets the bots of one room share one read of the human's profile
+        /// text, each bot getting its own copy; false is the game's read for every bot (an A/B run). The "bots: CloseRoom" timing
+        /// lines do not depend on it. Without the patch the key changes nothing.
         /// </summary>
         private void ConfigureBots()
         {
@@ -756,6 +759,12 @@ namespace McvsOffline.Embedded
             GameHooks.ConfigureBots(moveFromRest);
             if (!moveFromRest)
                 Log.Warn("settings embedded.bots differs from the defaults: moveFromRest False (A/B run: a resting bot starts only on frames of at least 1/60 s)");
+            bool fastSpawn = Settings.GetBool(GameDataHooks.FastSpawnKey, true);
+            GameDataHooks.ConfigureBotSpawn(fastSpawn);
+            Log.Info("settings " + GameDataHooks.FastSpawnKey + " " + (fastSpawn ? "true (the bots of one room share one read of the human's profile text, each " +
+                                                                                   "with its own copy; needs patch 'botspawn')"
+                                                                                 : "false (the game's read of the human's profile text for every bot; the " +
+                                                                                   "bot spawns are still timed)"));
         }
 
         /// <summary>
@@ -1105,6 +1114,10 @@ namespace McvsOffline.Embedded
                         NativeThreadName = !isWindows,
                         // Build 34: the thermal status and CPU frequencies, read by the watchdog thread only (Android; null on PC).
                         Device = CreateDeviceMonitor(),
+                        // Build 35: a status line (and the logs flushed) at each pause: the app went to the background or the MCVS
+                        // Encore page opened. The build-34 log ended 26 s after its last status line, with 2 hitches, a save and a
+                        // listener fault in no counter.
+                        Paused = StatusAtPause,
                     };
                     if (extensions != null)
                     {
@@ -1148,6 +1161,81 @@ namespace McvsOffline.Embedded
             }
         }
 
+        /// <summary>Build 35: at most this many pause status lines per process (<see cref="StatusAtPause"/>).</summary>
+        public const int PauseStatusLimit = 100;
+
+        private int pauseStatusLines;
+        private int pauseStatusWritten;
+
+        /// <summary>Build 35: pause status lines written so far (tests).</summary>
+        public int PauseStatusLines { get { return Interlocked.CompareExchange(ref pauseStatusWritten, 0, 0); } }
+
+        /// <summary>
+        /// Build 35 (the watchdog's <see cref="GameThreadWatchdog.Paused"/>, on its thread): one status line at the start of a pause
+        /// ("the game went to the background", "paused: MCVS Encore page open"), then the log files flushed (at most 1 s), so a
+        /// session closed from the background still has its last hitches, saves and faults counted. At most
+        /// <see cref="PauseStatusLimit"/> per process. Never throws.
+        /// </summary>
+        internal void StatusAtPause(string why)
+        {
+            try
+            {
+                if (Interlocked.Increment(ref pauseStatusLines) > PauseStatusLimit) return;
+                ProbeLaterPatches();
+                Logger.For("status").Info(PauseStatusLine(why, DescribeState()));
+                Interlocked.Increment(ref pauseStatusWritten);
+                FlushLogs(1000);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>"at a pause (the game went to the background): boot: ...; watchdog: ..." (the state on one line).</summary>
+        internal static string PauseStatusLine(string why, string state)
+        {
+            return "at a pause (" + (string.IsNullOrEmpty(why) ? "?" : why) + "): " + (state ?? "").TrimEnd('\n').Replace("\n", "; ");
+        }
+
+        /// <summary>Build 35: at most this many tries of the patch witnesses line (<see cref="ProbeLaterPatches"/>, one per status line).</summary>
+        public const int WitnessTries = 10;
+
+        private readonly object witnessLock = new object();
+        private int witnessTries;
+        private bool witnessesDone;
+
+        /// <summary>
+        /// Build 35 (the status thread before each status line, and each pause): one "patch witnesses: ..." line (the patches no boot
+        /// line names: botmove, crmtables, jsonnorm, templates, gsautosave, fastsave, botspawn), written once every assembly they live
+        /// in is loaded (Gameloft.OnlinePlatform loads with the first profile), or with what is known at the
+        /// <see cref="WitnessTries"/>th try. INFO; on PC a WARN when a patch install.json lists has no class (the 'patches:' line's
+        /// NOT ACTIVE check is unchanged). Returns the line once written, else null. Never throws.
+        /// </summary>
+        internal string ProbeLaterPatches()
+        {
+            try
+            {
+                lock (witnessLock)
+                {
+                    if (witnessesDone) return null;
+                    int n = ++witnessTries;
+                    ICollection<string> applied = isWindows && Paths != null ? GamePatchProbe.AppliedPatches(Paths.GameRoot) : null;
+                    bool complete, problem;
+                    string line = GamePatchProbe.DescribeWitnesses(AppDomain.CurrentDomain.GetAssemblies(), applied, out complete, out problem);
+                    if (!complete && n < WitnessTries) return null;
+                    witnessesDone = true;
+                    if (!complete) line += " (written at try " + n.ToString(CultureInfo.InvariantCulture) + ", with what is loaded)";
+                    if (problem) Log.Warn(line + ": a patch install.json lists is missing from its DLL");
+                    else Log.Info(line);
+                    return line;
+                }
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         /// <summary>The status line: during the first 10 minutes, then every 10 minutes.</summary>
         private void StatusLoop(int intervalMs)
         {
@@ -1159,6 +1247,7 @@ namespace McvsOffline.Embedded
                 {
                     bool early = Environment.TickCount - started < 10 * 60 * 1000;
                     Thread.Sleep(early ? intervalMs : 10 * 60 * 1000);
+                    ProbeLaterPatches();
                     status.Info(DescribeState().Replace("\n", "; "));
                 }
                 catch (Exception)
@@ -1226,6 +1315,8 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(GameDataHooks.GsMatchAutoSaveKey, false);
             // Build 34 (patch 'fastsave', issue #21): both platforms; true lets a save skip the needless normalize and log encodes.
             changed |= AddDefault(GameDataHooks.FastSaveKey, true);
+            // Build 35 (patch 'botspawn'): both platforms; true lets the bots of one room share one read of the human's profile text.
+            changed |= AddDefault(GameDataHooks.FastSpawnKey, true);
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS

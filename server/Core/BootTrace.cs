@@ -220,9 +220,7 @@ namespace McvsOffline.Server.Core
                         if (quietReports < QuietReportMs.Length && quiet >= QuietReportMs[quietReports])
                         {
                             quietReports++;
-                            report = "quiet: no request for " + (quiet / 1000).ToString(CultureInfo.InvariantCulture) + " s since " + lastRequest +
-                                     "; last milestone '" + (lastMilestone ?? "-") + "' (normal once the main menu is up; during the loading " +
-                                     "screen it means the game waits for something: see the watchdog lines)";
+                            report = QuietText(quiet, lastRequest, lastMilestone);
                         }
                     }
                     if (report != null) log.Info(BootClock.Stamp() + " " + report);
@@ -231,6 +229,18 @@ namespace McvsOffline.Server.Core
                 {
                 }
             }
+        }
+
+        /// <summary>
+        /// The quiet-period line: "quiet: no request for 10 s since #120 POST ...; last milestone '...' (normal ...)". Build 35: it
+        /// also says a match is quiet (the build-34 log had four of them during its bot match, where "normal once the main menu is
+        /// up" did not apply).
+        /// </summary>
+        internal static string QuietText(int quietMs, string lastRequest, string lastMilestone)
+        {
+            return "quiet: no request for " + (quietMs / 1000).ToString(CultureInfo.InvariantCulture) + " s since " + lastRequest +
+                   "; last milestone '" + (lastMilestone ?? "-") + "' (normal in the main menu and during a match, which makes few " +
+                   "requests; during the loading screen it means the game waits for something: see the watchdog lines)";
         }
 
         private int Count(string key)
