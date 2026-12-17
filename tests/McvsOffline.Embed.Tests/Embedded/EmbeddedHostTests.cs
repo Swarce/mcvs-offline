@@ -76,6 +76,20 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("settings embedded.bots.fastSpawn true (the bots of one room share one read of the human's profile text, each with its own copy; " +
                                 "needs patch 'botspawn')", bootstrap);
                 Assert.Contains("; bot spawns: none timed yet (no CloseRoom yet, or no 'botspawn' patch); embedded.bots.fastSpawn true", host.DescribeState());
+                // Build 36 part 1 (patch 'botmercs'): the four switches are written with their defaults, the host says so at every start,
+                // the status line has its part, the match clock and the spawn room are wired.
+                Assert.Contains("\"distinctOperators\": true", settings);
+                Assert.Contains("\"avoidPlayerOperator\": true", settings);
+                Assert.Contains("\"duplicateOperatorChance\": 0.02", settings);
+                Assert.Contains("\"dataDiagnostics\": true", settings);
+                Assert.True(McvsOffline.BotMercHooks.DistinctOperators);
+                Assert.Equal(0.02, McvsOffline.BotMercHooks.DuplicateChance);
+                Assert.Contains("settings embedded.bots.distinctOperators true, embedded.bots.avoidPlayerOperator true, embedded.bots.duplicateOperatorChance 0.02, " +
+                                "embedded.bots.dataDiagnostics true (each bot prefers an operator no other player uses; needs patch 'botmercs')", bootstrap);
+                Assert.Contains("\nbot operators: no bot match yet (or no 'botmercs' patch); embedded.bots.distinctOperators true", host.DescribeState());
+                Assert.NotNull(McvsOffline.BotMercHooks.InSpawnRoom);
+                Assert.False(McvsOffline.BotMercHooks.InSpawnRoom());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.BotMercHooks.MatchPeriod());
                 Assert.False(McvsOffline.GameHooks.AllowNativeOnlineInit("mcvs"));
                 Assert.Contains("native online SDK init requested", string.Join("\n", host.Boot.Milestones()));
                 Assert.Contains("boot: ", host.DescribeState());
@@ -114,7 +128,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string witnesses = File.ReadAllLines(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"))
                                        .Single(l => l.Contains("[embedded] patch witnesses: "));
                 Assert.Contains("[embedded] patch witnesses: botmove ", witnesses);
-                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn " }) Assert.Contains(id, witnesses);
+                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn ", ", botmercs " }) Assert.Contains(id, witnesses);
             }
             finally
             {

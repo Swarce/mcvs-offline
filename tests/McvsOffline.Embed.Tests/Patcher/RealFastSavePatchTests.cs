@@ -249,9 +249,9 @@ namespace McvsOffline.Embed.Tests.Patcher
 
             Assert.Contains(PatchPlan.For(BuildProfile.Android1_17_32, McvsOffline.Patcher.PatcherOptions.DefaultPatches), p => p is FastSavePatch);
             Assert.Contains(PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default), p => p is FastSavePatch);
-            // Build 35: 'botspawn' (Game.dll) follows it at the end of the PC plan.
+            // Build 35: 'botspawn' (Game.dll) follows it, then build 36's 'botmercs' (Game.dll), at the end of the PC plan.
             List<string> pcPlan = PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default).Select(p => p.Id).ToList();
-            Assert.Equal(new[] { "fastsave", "botspawn" }, pcPlan.Skip(pcPlan.Count - 2));
+            Assert.Equal(new[] { "fastsave", "botspawn", "botmercs" }, pcPlan.Skip(pcPlan.Count - 3));
         }
 
         // ------------------------------------------------------------------------------------------------ execution: IsModified

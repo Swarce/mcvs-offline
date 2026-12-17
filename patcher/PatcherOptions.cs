@@ -54,12 +54,14 @@ namespace McvsOffline.Patcher
         /// request log lines a summary of long parameters instead of their URL encoding (Patches.FastSavePatch: every profile save;
         /// settings embedded.profile.fastSave). Build 35: "botspawn" lets the bots of one room share one read of the human's profile
         /// text, each with its own copy, and times the room's bot spawns per phase (Patches.BotSpawnPatch: the 5.7 s CloseRoom stall;
-        /// settings embedded.bots.fastSpawn).
+        /// settings embedded.bots.fastSpawn). Build 36: "botmercs" lets every bot prefer an operator no other player of the match uses,
+        /// with a rare budgeted same-team duplicate (Patches.BotMercsPatch; settings embedded.bots.distinctOperators,
+        /// avoidPlayerOperator, duplicateOperatorChance, dataDiagnostics).
         /// </summary>
         public static readonly string[] DefaultPatches =
         {
             "nativeonline", "waits", "geo", "finder", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "graphics", "targetsdk", "game",
-            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn",
+            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs",
         };
 
         /// <summary>
@@ -71,7 +73,7 @@ namespace McvsOffline.Patcher
         public static readonly string[] OptionalPatches =
         {
             "nativeonline", "waits", "geo", "finder", "lan", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "targetsdk", "forum",
-            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn",
+            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs",
         };
 
         /// <summary>

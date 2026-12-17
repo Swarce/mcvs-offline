@@ -1961,6 +1961,12 @@ namespace McvsOffline
         public static bool FastSpawn { get { return fastSpawn; } }
 
         /// <summary>
+        /// Build 36: true while a room's bot spawns run on this thread (between <see cref="BotMarkRoomBegin"/> and its end); the
+        /// once-per-start data line of patch 'botmercs' waits for a call outside it. False without the 'botspawn' patch.
+        /// </summary>
+        public static bool InBotSpawnRoom { get { return roomActive && roomThread == Thread.CurrentThread.ManagedThreadId; } }
+
+        /// <summary>
         /// Called by the patched IL (patch 'botspawn', <c>Game.McvsBotSpawn.Mark</c>) at the points of <c>GameServerComponent.CloseRoom</c>'s
         /// bot spawns (the <c>BotMark*</c> constants): <see cref="BotMarkRoomBegin"/> starts a room on this thread, every later mark
         /// on the same thread charges the time since the previous one to the phase that was running and starts its own phase, and

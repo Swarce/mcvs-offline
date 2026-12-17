@@ -304,6 +304,12 @@ fixes the logs the owner's build-34 log found wanting: a status line when the ga
 session is counted), thread lists in the first hitch report, UTC times with their zone in the exit history, a log line for
 every error report written, one line naming every patch of the build that no other line named, and on Android each CPU
 cluster's speed cap and the core the game ran on (to tell a phone holding its CPUs down from a game that does not need more).
+Build 36 (in progress) works on the bots. Its first part gives every bot an operator no other player of the match plays,
+yours included, within the game's own rules (settings "Bots play different operators" and "Bots avoid your operator", on
+by default): a bot changes its operator only while it is dead, and rarely one bot of a match repeats an operator of its own
+team (setting "Chance of a repeated operator in a team", 0.02 per bot). The log gets one line per match with the bots'
+operators, and once per start a line about the game's bot data, which the next parts (personalities, emotes, cheaper bot
+profiles) depend on. Not tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

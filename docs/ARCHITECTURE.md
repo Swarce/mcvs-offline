@@ -279,6 +279,49 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   CloseRoom, 7 bots, 5694.3 ms (the longest room 5694.3 ms); profile template reads 1, copies 7; embedded.bots.fastSpawn true`. Fingerprints:
   the four changed methods and `GameProfileSection.GetTemplate` are the same IL on Android 1.17.32 and Steam 1.17.30; the
   Gameloft.Templates methods the equivalence reads are checked by the tests on both builds (`TemplatesReliedOnFingerprint`).
+- `botmercs` (default, build 36 part 1, Android and PC, `patcher/Patches/BotMercsPatch.cs`, host `hosts/embedded/BotMercHooks.cs`;
+  the owner asked for bots that each play a different operator). The game builds a bot's choices with
+  `AiUtils.GetAllowedBotMercs` (the AI database's allowed bots the bot's profile has unlocked and displayed, arena
+  restrictions, shuffled); `BT_Root.RefreshMercIdChoice` takes the first merc of that array whose class is not full in the team
+  at the bot's first refresh in PreBattle and again only when `SelectedMercIsUnbalanced` says its class is held by 3 teammates;
+  a dead character's merc goes on a cooldown (`AgentSelectCooldown`) and a spawn request for it is swapped for
+  `FindNextAvailableMercId()` (the profile's displayed mercs by Xp) when the World is not offline (the headless GS is not).
+  Three stack-neutral sites, each `ldarg.0; call Game.McvsBotMercs.X` before a `ret`: M1 at `GetAllowedBotMercs`' ret
+  (`Order(int[], PlayerComponent)`: the host re-orders the game's array in place, a permutation that never adds or removes an
+  id; the IL keeps the game's array unless the answer is an int[] of the same length), M2 at `SelectedMercIsUnbalanced`' two
+  rets (`Clash(bool, BT_Root)`: the game's true stays true; the host may say true only while the bot is dead, once per death),
+  M3 at `FindNextAvailableMercId`'s two rets (`Next(int, PlayerComponent)`: a bot's cooldown swap takes the first merc of M1's
+  order not on cooldown when it is better than the game's; a human's call is unchanged). One `hooksMissing` latch for the
+  three [NoInlining] forwarders. `BotMercHooks` reads what each player actually plays or is about to (`ConfirmedMercId`, set at
+  a spawn and 0 after a death, and the pending pick: `PreselectedMercId` for the player, `MercId` for a bot) from
+  `MultiplayerComponent.ActivePlayers` of the bot's World, and orders: the bot's own merc when no one else uses it, mercs no one
+  uses, mercs used only by the other team, mercs used in its team (least used first), its own mercs on cooldown last (a stable
+  sort, so equal mercs keep the game's shuffle). The match's one budgeted duplicate (`duplicateOperatorChance` per bot, decided
+  once per bot when a bot of its team holds a merc of its pool, memoized) goes first for the bot that drew it, and its use is
+  invisible to the others, so neither bot is pushed away. M2 asks `WantsRepick` against the pool M1 last saw for that bot: a
+  re-pick only when its merc clashes (used by another player beyond the budget, or on its cooldown) and a different,
+  non-clashing merc ranks better; never while the bot has a live character (PreBattle and the respawn wait run the same branch
+  with a live one). Why both M2 and M3: `OnCharacterUnspawned` restarts the respawn countdown (`TimeBeforeRespawning`, 7 s
+  by default) at the death while the re-pick check runs every 2-5 s, so with the default the re-pick comes first; the
+  difficulty row sets `TimeBeforeRespawning` (data), so M3 covers a shorter one. The game's members are bound once per process
+  as cached delegates over 16 typed accessors the patch emits into `Game.McvsBotMercs` (`public static int MercId(object p)
+  => ((PlayerComponent)p).MercId` and the like; `Delegate.CreateDelegate` over `Func<object, ...>`): the game's trimmed
+  mscorlib on Android has `MakeGenericType`, `MakeGenericMethod` and `GetGenericArguments` only as throwing stubs
+  (`EmbeddedDllResolutionTests`), so no delegate over the game's own types can be made in the host. No reflection, LINQ or
+  allocation of ours per call; the game's own `ActivePlayers` enumerator is the only allocation. Per-bot state lives in a
+  `ConditionalWeakTable` keyed by the bot's PlayerComponent; the match is the GS World (held by a `WeakReference`), closed
+  at `MatchClock`'s period change or when a new GS World appears. Off the GS World (`SceneExtentions.IsServer` false) every
+  hook returns the game's result. Settings `embedded.bots.distinctOperators` (true; false = the game's order, the operators line
+  still written), `embedded.bots.avoidPlayerOperator` (true), `embedded.bots.duplicateOperatorChance` (0.02, clamped 0-1),
+  `embedded.bots.dataDiagnostics` (true). Log lines: one `bots: operators match N: Arc [...], Korp [...]; distinct n/7 bots;
+  same-team duplicates ... (chance ..., granted ...); realized so far k of m matches (...); pool ...; re-picks while dead:
+  clash j, cooldown k; cooldown swaps s (routed r); orderings ...` line per match (merc ids and team names only, the player's
+  marked `player merc`; at most 200 per process), a status part `bot operators: ...`, and once per start a `bots: data` line
+  at the first M1 call outside a `CloseRoom` loop for a bot with a team (the AllowedBots, BotDifficulty and PVPBots tables, the
+  bot profile's merc counts, `AgentSelectCooldown`, `IsOffline` on the GS World, the bot's `TimeBeforeRespawning`, the
+  `LoadExcel` table's columns, `DefaultProfile.tx`'s node count, text size, declared base and component types; plain
+  reflection, each part on its own, timed). Fingerprints: the three methods and `RefreshMercIdChoice` are the same IL on both
+  builds. `RealBotMercsPatchTests` checks every member the host reads on both builds' real assemblies.
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
   `World.OnLoadedScene` raises no `WorkItemAdded`, and the `NativeTaskAdded` accessors install and remove the native
@@ -479,7 +522,7 @@ from the background has its last minutes counted (nothing runs at a normal PC ex
 snapshots gets a CPU baseline at the watchdog's start and when the hitch probe is armed (the first HITCH snapshot's list was
 always empty). The `[exit]` history prints UTC with a `Z`. `CrashReporter` names each written report in bootstrap.log and the
 status line counts them. `GamePatchProbe.LaterWitnesses` reads the classes of `botmove`, `crmtables`, `jsonnorm`, `templates`,
-`gsautosave`, `fastsave` and `botspawn` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
+`gsautosave`, `fastsave`, `botspawn` and (build 36) `botmercs` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
 and verify do not check them). Android: each CPU cluster's `scaling_max_freq` (the cap now) and the CPU the game thread last ran
 on (`/proc/self/task/<tid>/stat` field 39) are read with the frequencies, on the watchdog thread. The status line's large
 normalizes are counted by the section whose `IsModified` handed them to the game's compare.

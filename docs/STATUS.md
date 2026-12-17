@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 36 part 1 (December 2026, on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), gives every bot an operator no other player of the match plays (the player's included), within the game's own filters and class cap, with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
 the build-34 log found wanting: a `[status]` line (and the logs flushed) at each pause (the app going to the background, the MCVS
 Encore page), the first HITCH snapshot's busiest threads (a CPU baseline), the `[exit]` times in UTC with a `Z`, a bootstrap.log
 line and a status count for every exception report written, one `patch witnesses:` line naming `botmove`, `crmtables`, `jsonnorm`,
@@ -77,6 +77,171 @@ HD texture probe and a Windows test kit for the Steam version. Build 11 installs
 version into the game's own data. Build 12 accepts a full ASTC data pack with 2,215 PC textures in it: **device test 9:
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
+
+## Build 36 (December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`)
+
+On `wip/b36` (`McvsVersion.Build` is `36`; it starts from `wip/b35` = build 35 at `a6c180d`, open as PR #25, stacked on #24 and
+#23). Build 36 is planned in four parts (agreed with the owner; the plan and its two reviews are kept outside the repository):
+(1) every bot a different operator, with a rare same-team duplicate, and one-time diagnostics of the data the later parts need,
+(2) personalities, (3) emotes, (4) generated bot profiles instead of a copy of the player's. This section covers part 1. Nothing
+here is tried on a phone or on Windows yet; no effect on how the bots feel is claimed before a device log.
+
+### Part 1: every bot prefers an operator no other player uses (patch `botmercs`), and the `bots: data` line
+
+**What the game does (decompiled Game.dll of the APK 1.17.32 and of Steam 1.17.30, read in a scratch folder; the three changed
+methods and `BT_Root.RefreshMercIdChoice` are the same IL on both builds, fingerprints equal).**
+
+- `AiUtils.GetAllowedBotMercs(player)` builds a bot's choices: the AI database's `AllowedBots` rows, kept when the bot's profile
+  has the merc unlocked and displayed, then the arena's `RestrictedAgents`, then (only when duplicates are not allowed, which is
+  not the default) without the teammates' mercs; shuffled. One `ret`.
+- The real pick is the bot's first `BT_Root.RefreshMercIdChoice` in PreBattle (`LastRefreshMercIdChoiceTime == -1000`), before
+  its first spawn: `findFirstGoodMercId` takes the first merc of that array whose class is not full in the team (for a class
+  other than the "present class", which the game passes as the merc id, it needs `composition + 1 < 3`). Later re-picks happen
+  only when `SelectedMercIsUnbalanced` says the bot's class is held by 3 or more teammates, or its MercId is 0. The refresh
+  runs every 2-5 s while the bot is dead, waiting to respawn, or in PreBattle (also with a live character there).
+  `SelectedMercIsUnbalanced` is asked before `GetAllowedBotMercs` in the same call, and is skipped on the first refresh.
+- Nothing kept two bots, or a bot and the player, from the same operator.
+- When a character dies its merc goes on a cooldown (`PlayerComponent.AgentSelectCooldown`, 30 s by default, data may change
+  it), and `SpawnCharacter` swaps a requested merc on cooldown for `FindNextAvailableMercId()` (the profile's displayed mercs
+  ordered by Xp, the first one not on cooldown) when `multiplayer.IsOffline` is false, which it is on the headless GS World.
+  Every bot has the same order there (a copy of the player's profile), so after their first deaths the bots would converge on
+  the player's highest-Xp mercs.
+- What a player actually plays: `ConfirmedMercId` is set at a spawn and set to 0 when its character dies (on the GS);
+  `MercId` is a bot's pending pick; the player's pick while alive goes to `PreselectedMercId` (its next spawn).
+- Bots are in `MultiplayerComponent.ActivePlayers` from their creation (`IsActive` is `IsAI` without a connection on the
+  server), so even the team-blind pick at `InitBotPlayer` (in `CloseRoom`'s loop; the bot has no team yet) can avoid the
+  earlier bots.
+
+**The change.** New default patch `botmercs` (Game.dll, Android and PC, `patcher/Patches/BotMercsPatch.cs`; host
+`hosts/embedded/BotMercHooks.cs`). Three stack-neutral sites, each `ldarg.0; call Game.McvsBotMercs.X` before a `ret` (the
+method's result in, a result of the same type out), with one `hooksMissing` latch over three [NoInlining] forwarders
+(without the server DLL, or after a failing call, the game's result):
+
+1. **M1, `AiUtils.GetAllowedBotMercs`** (`Order(int[], PlayerComponent)` → `BotMercHooks.BotMercsOrder`): the host re-orders
+   the game's array in place, a permutation that never adds or removes an id (the IL keeps the game's array unless the answer
+   is an int[] of the same length). The order (`BotMercHooks.Arrange`, a stable sort, so equal mercs keep the game's shuffle):
+   the bot's match duplicate first (below), then its own merc when no other player uses it (no re-pick churn), the mercs no one
+   uses, the ones used only by the other team (least used first), the ones used in its own team (least used first), and its own
+   mercs on cooldown last. "Used" counts `ConfirmedMercId` and the pending pick (`PreselectedMercId` for the player, `MercId`
+   for a bot) of every other active player. The game's filters, its class cap and its three callers (InitBotPlayer, the
+   refresh, the DuplicateMerc retry) are unchanged.
+2. **M2, `BT_Root.SelectedMercIsUnbalanced`** (`Clash(bool, BT_Root)` → `BotMercsClash`): the game's true stays true. Otherwise
+   true only when the bot is dead (`BB.Character == null || IsDead`; never while it plays: PreBattle and the respawn wait run the
+   same branch with a live character), at most once per death (the character and its `RespawnCount`), and only when its merc
+   clashes (another player uses it beyond the duplicate budget, or it is on its own cooldown) and a different merc that does
+   not clash ranks better (`WantsRepick`, against the pool M1 last saw for that bot). The player switching to a bot's operator
+   therefore makes that bot change at its next death.
+3. **M3, `PlayerComponent.FindNextAvailableMercId`** (`Next(int, PlayerComponent)` → `BotMercsNext`): for a bot, the first merc
+   of M1's order that is not on its cooldown, when it ranks better than the game's next merc by Xp; the player's call is the
+   game's.
+
+Why both M2 and M3 cover the cooldown swap (the code): at a death `OnCharacterUnspawned` restarts the bot's respawn countdown
+(`respawnCountdown = TimeBeforeRespawning`, 7 s by default) and `OnPlayerCharacterDeath` puts the merc on cooldown; the
+refresh fires when `seconds - LastRefreshMercIdChoiceTime > intervalToChangeMerc` (2-5 s) and runs before the spawn test in
+the same tick. With a respawn delay above 5 s the refresh, and M2's re-pick, always come before the spawn request, so the swap
+never happens. But the difficulty row writes `TimeBeforeRespawning` (`ApplyBotDifficulty`, column `TimeToRespawn`, data we
+cannot see), so M3 routes the swap when a shorter delay lets it through; the operators line counts both.
+
+The budgeted duplicate: `embedded.bots.duplicateOperatorChance` (0.02 per bot by default). Each bot draws once per match, at
+its first ordering where it has a team and a bot of its team holds a merc of its pool (memoized; before that it stays
+undecided); the first success takes the match's one duplicate (`DecideDuplicate`) and its target (the first such merc in the
+game's shuffle) goes first for that bot from then on. Its use of that merc is invisible to the others (so neither bot is
+pushed away; M2 exempts it). A merc the player plays is never a duplicate target. The game's class cap can still refuse it, so the
+realized rate is lower than the chance and is reported: in 10,000 simulated matches (4 classes over 21 mercs, the class cap
+modelled as above) 13.4 % of matches drew a duplicate (1-0.98^7 = 13.2 %) and 5.0 % realized one (the class ids are data, so
+the device line decides).
+
+**How the host reads the game.** The game's trimmed mscorlib on Android has `Type.MakeGenericType`,
+`MethodInfo.MakeGenericMethod` and `GetGenericArguments` only as throwing stubs (`EmbeddedDllResolutionTests` found them in a
+first version), so no delegate over the game's own types can be made in the host. The patch therefore also emits 16 typed
+accessors into `Game.McvsBotMercs` (`public static int MercId(object p) => ((PlayerComponent)p).MercId` and the like:
+`Component.World`, `SceneExtentions.IsServer`, `MultiplayerExtension.GetMultiplayer`, `ActivePlayers`, `Squad`, `IsAI`, the
+three merc ids, `IsMercInCooldown`, `BT_Root.BB`, `BB.Player`, `BB.Character`, `IsDead`, `RespawnCount`,
+`AiUtils.GetAllowedBotMercs`), which the host binds once per process with `Delegate.CreateDelegate` over `Func<object, ...>`.
+No reflection, LINQ or allocation of ours per call (`TheOrderAllocatesNothingPerCall`); the game's own `ActivePlayers`
+enumerator is the only allocation. A missing accessor makes every hook the game's (one `bots: operators: the game's members
+were not found ... (patch 'botmercs' inert)` line). Per-bot state is in a `ConditionalWeakTable` keyed by the bot's
+PlayerComponent; the match is its GS World (a `WeakReference`), closed at the match clock's period change or when a new GS
+World appears. Off the GS World (`IsServer` false) every hook returns the game's result. The hooks change only which merc a
+bot asks for; nothing is saved or sent to the server (no profile is touched).
+
+**The one-time data line** (settings `embedded.bots.dataDiagnostics`, default true; plain reflection, each part on its own,
+timed): at the first M1 call of a start for a bot with a team outside `CloseRoom`'s loop (the PreBattle re-pick; the
+`botspawn` room check and the bot's `Squad`), one line: the bot's pool size, the AI database's `AllowedBots` rows (and how many
+allowed), `BotDifficulty` rows, columns and `TimeToRespawn` range, `PVPBots` steps (MMR:difficulty), the bot profile's merc
+entries, unlocked and displayed counts, `AgentSelectCooldown`, `IsOffline` on the GS World, the bot's `TimeBeforeRespawning`,
+the `LoadExcel` table's name and columns (`PropertyTableComponent.table` of the bot's blackboard), and `DefaultProfile.tx`
+(`TObject.FromFile`, the TemplateManager's cached template, which the game itself uses for bots without a human): node count,
+compact JSON length, whether a node declares a base, and the component nodes with their types (profile, League, Divisions and
+Gears yes/no). Its time is in the line. The operators line also counts, per match, the bot characters seen dead whose children
+carry a `CharacterEmoteComponent` (what the HUD looks for), for part 3.
+
+- **Settings** (both platforms, applied at the next start; the host writes them into settings.json and logs `settings
+  embedded.bots.distinctOperators true, embedded.bots.avoidPlayerOperator true, embedded.bots.duplicateOperatorChance 0.02,
+  embedded.bots.dataDiagnostics true (...)` at every start): Settings › Gameplay "Bots play different operators"
+  (`embedded.bots.distinctOperators`, true; false = the game's order, the operators line is still written), "Bots avoid your
+  operator" (`embedded.bots.avoidPlayerOperator`, true), "Chance of a repeated operator in a team"
+  (`embedded.bots.duplicateOperatorChance`, 0.02, 0 to 1), after "Faster bot spawn"; Settings › Diagnostics "Bot data line in
+  the log" (`embedded.bots.dataDiagnostics`, true).
+- **Log lines** (`[game]`, bootstrap.log): one per match, `bots: operators match N: Arc [4, 9, player merc 12, 17], Korp [2, 5,
+  8, 21]; distinct 7/7 bots (an operator no other player plays); same-team duplicates 0 bots (chance 0.02 per bot, granted
+  0); realized so far 1 of 3 matches (33.3 %); pool 21 (the game's allowed mercs per bot); re-picks while dead: clash 1,
+  cooldown 0; cooldown swaps 0 (routed 0); orderings 23; CharacterEmoteComponent on 5 of 5 bot characters seen;
+  embedded.bots.distinctOperators true (patch 'botmercs')` (made-up numbers; merc ids and team names only, the player's merc
+  labelled `player merc`; the latest look at the match's players; at most 200 per process); once per start `bots: data (once
+  per start, at the first bot's operator choice in PreBattle): ...` (a part that cannot be read says `not read
+  (<exception>)`); the status line part `bot operators: 3 matches ended, all bots distinct in 3, same-team duplicates in 0
+  (granted 0), re-picks while dead 1 (clash 1, cooldown 0), cooldown swaps 0 (routed 0); embedded.bots.distinctOperators true,
+  ...` (`no bot match yet (or no 'botmercs' patch)` before the first); `[embedded] patch witnesses: ..., botmercs yes`.
+- **PC.** Game.dll is already redirected, so the install still writes six game DLLs; the PC plan has 25 patches, `botmercs` last.
+
+**Evidence (tests).** `RealBotMercsPatchTests` (real assemblies, both builds): the fingerprints of the three methods and of
+`RefreshMercIdChoice`; the exact IL (each changed body is the shipped one plus `ldarg.0; call McvsBotMercs.X` before each ret,
+branches and handlers kept; the helper's forwarders, latch and 16 accessors); an already patched Game.dll, a server without
+each hook and the Steam file on Android are refused; both default sets end with it (25 on PC); ILVerify on Android (the three
+methods verify before and after, `Methods verified: 3`; the whole Game.dll has its 237 shipped findings before and after, none
+in a changed method or the helper) and on PC (`Methods verified: 3`; 1 shipped finding before and after); the helpers executed
+on net8 with the real `BotMercHooks` and without the server DLL (the game's results, the latch set); the reflection contract on
+both builds: the host and the patch name the same accessors, the host binds all 16 on the patched real Game.dll, a wrong
+object is an InvalidCastException, and every member the data line reads exists with its type. `BotMercHookTests`: the order is
+a permutation for 2,000 random inputs, never empty, its ranks, the short pool, seven bots picking in turn get eight distinct
+operators with the player's (500 rounds), the duplicate decided once and at most once per match, the 10,000-match rate above,
+`WantsRepick` (a better non-clashing merc only, the duplicate exempt, cooldowns), and on look-alike game objects (the same
+names; the patch's accessors as C#): the array re-ordered in place, a simulated PreBattle where the bots re-pick in turn (all
+distinct, the player's merc avoided, a second round keeps every bot: no churn), the switch off, the client World and missing
+arguments give the game's result, a dead bot clashes once per death and never while alive, a cooldown merc re-picked while
+dead and the game's swap routed (`cooldown swaps 2 (routed 1)`), the duplicate exempt for both bots and counted once, one
+operators line per match and its limit, the data line once outside the spawn room with what it could not read, missing members
+logged once, the settings clamped, no allocation. `EmbeddedDllResolutionTests`: no stub or missing member in the embedded DLL.
+`AndroidOutputUnchangedTests` pins build 36's Game.dll (every other file is build 35's; the older pins leave `botmercs` out);
+the patch lists (`PatchTests`, `ZipAndSigningTests`, `PatchPlanTests`, `RemovedPatchTests`, `PcBuild20UpgradeTests`,
+`RealFpsLimitPatchTests`, `RealFastSavePatchTests`, `RealBotSpawnPatchTests`, `RealGameTests`' note counts);
+`PcHookContractTests` (the three hooks in the stand-in and the real PC server); `GamePatchProbeTests` (the witness);
+`SettingsSchemaTests`/`SettingsSchemaPlatformTests` (the four keys, both platforms); `EmbeddedHostTests` and
+`PcHostWiringTests` (the keys written, the settings line, the status part, the wiring).
+
+**Tests (part 1).** Tests 1674 (1658 passed), Embed 1588 (1585 passed), PcKit 64 (all passed), PcSpike 62 (61 passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built with no error. The 20 failures are the known environmental ones (as on build 35's `a6c180d`): 13 need the Android data pack, 2 real-client end-to-end tests fall back to the synthetic dump, and 5 read Steam files this partial copy lacks (Tests `RealPcDataPackDecodes`; Embed `TheDepotTopLevelIsTheRealInstalls`, `TheDepotNamesAreTheRealOnes`, `RealPcGameLoadTests`; PcSpike the data view). The Embed suite ran in three foreground runs (Patcher.Pc 195, the other Patcher tests 333, the rest 1060). ILVerify ran (not skipped): `botmercs`' `Methods verified: 3` on Android (237 shipped findings before and after) and on PC (1 before and after), the whole default sets in `RealPcPatchTests`, and PcSpike's `MarkerPatchTests` (11/11). No APK or PC kit was built for this part, and no PC end to end was run.
+
+**Defaults after this part:** build 35's, plus `embedded.bots.distinctOperators` true, `embedded.bots.avoidPlayerOperator` true,
+`embedded.bots.duplicateOperatorChance` 0.02, `embedded.bots.dataDiagnostics` true and `botmercs` in the default patch sets
+of the APK and of the PC install (25 patches on PC).
+
+**Not checked:** on a phone or on Windows (the game was not run): that the bots' operators differ in a real match, the real
+pool size (`AllowedBots` and the class ids are data), how often the class cap refuses the duplicate, whether the respawn delay
+lets the game's cooldown swap through (the data line's `TimeToRespawn` and the operators line's `cooldown swaps` will say),
+and whether `PlayerMercIdChangedEvent` updates the class composition for bots (not visible in the code; it only affects the
+game's own class cap).
+
+**Checklist (S22, part 1):** one session with the default settings, 3-5 bot matches: each match ends with one `bots: operators
+match N` line: `distinct 7/7` in most matches, `player merc` on your team's list, `same-team duplicates` at most 2 bots
+(granted 1) and rarely; watch the bots' operators across the matches (all different, yours not among them; a bot whose
+operator you switch to changes at its next death). One `bots: data` line per start (send it whole: parts 2 to 4 depend on
+`AllowedBots`, `TimeToRespawn`, `PVPBots`, the `LoadExcel` columns and DefaultProfile.tx's components, Gears in particular,
+and its node count) and the `[embedded] patch witnesses: ..., botmercs yes` line. Optionally one match with "Bots play
+different operators" off (restart) for the A/B: its operators line says `false: the game's own order`.
+
+**Open (part 1):** the data line's answers (parts 2-4 wait on them); a `PcInstaller.Witnesses` entry for the later patches
+(as build 35); parts 2 to 4.
 
 ## Build 35 (December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1); the match-end saves: no change could be proven safe, a diagnostic line instead (part 2); the diagnostics and docs fixes of the build-34 log (part 3)
 

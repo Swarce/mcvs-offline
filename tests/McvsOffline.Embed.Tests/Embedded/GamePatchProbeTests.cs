@@ -66,6 +66,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 new[] { "gsautosave", new GsAutoSavePatch().AssemblyFile, GsAutoSavePatch.HelperNamespace + "." + GsAutoSavePatch.HelperType },
                 new[] { "fastsave", new FastSavePatch().AssemblyFile, FastSavePatch.HelperNamespace + "." + FastSavePatch.HelperType },
                 new[] { "botspawn", new BotSpawnPatch().AssemblyFile, BotSpawnPatch.HelperNamespace + "." + BotSpawnPatch.HelperType },
+                new[] { "botmercs", new BotMercsPatch().AssemblyFile, BotMercsPatch.HelperNamespace + "." + BotMercsPatch.HelperType },
             };
             Assert.Equal(expected.Length, GamePatchProbe.LaterWitnesses.Length);
             for (int i = 0; i < expected.Length; i++)
@@ -97,7 +98,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                     bool complete, problem;
                     string line = GamePatchProbe.DescribeWitnesses(loaded, null, out complete, out problem);
                     Assert.Equal("patch witnesses: botmove no, crmtables yes, jsonnorm no, templates yes, gsautosave yes, fastsave unknown " +
-                                 "(Gameloft.OnlinePlatform not loaded yet), botspawn yes", line);
+                                 "(Gameloft.OnlinePlatform not loaded yet), botspawn yes, botmercs no", line);
                     Assert.False(complete);
                     Assert.False(problem);
                     Assert.False(GamePatchProbe.WitnessOf("botmove"));
@@ -111,7 +112,8 @@ namespace McvsOffline.Embed.Tests.Embedded
                     Assert.True(problem);
                     Assert.Equal("patch witnesses: botmove unknown (Game not loaded yet), crmtables unknown (Gameloft.Engine not loaded yet), " +
                                  "jsonnorm unknown (Gameloft.Util not loaded yet), templates unknown (Gameloft.Templates not loaded yet), gsautosave " +
-                                 "unknown (Game not loaded yet), fastsave unknown (Gameloft.OnlinePlatform not loaded yet), botspawn unknown (Game not loaded yet)",
+                                 "unknown (Game not loaded yet), fastsave unknown (Gameloft.OnlinePlatform not loaded yet), botspawn unknown (Game not loaded yet), " +
+                                 "botmercs unknown (Game not loaded yet)",
                                  GamePatchProbe.DescribeWitnesses(new Assembly[0], null, out complete, out problem));
                 }
                 finally

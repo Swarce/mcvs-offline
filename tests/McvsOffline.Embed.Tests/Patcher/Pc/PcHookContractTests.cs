@@ -67,6 +67,9 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             "System.String McvsOffline.GameDataHooks::RequestLogParameters(System.Object)",
             "System.Void McvsOffline.GameDataHooks::BotSpawnMark(System.Int32)",
             "System.Object McvsOffline.GameDataHooks::BotProfileKey(System.Object)",
+            "System.Object McvsOffline.BotMercHooks::BotMercsOrder(System.Object,System.Object)",
+            "System.Boolean McvsOffline.BotMercHooks::BotMercsClash(System.Boolean,System.Object)",
+            "System.Int32 McvsOffline.BotMercHooks::BotMercsNext(System.Int32,System.Object)",
         };
 
         [Fact]

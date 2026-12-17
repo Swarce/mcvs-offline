@@ -78,7 +78,7 @@ The patcher prints every change it makes and finishes with a signature check. Us
 
 | Option | Meaning |
 |---|---|
-| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
+| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn,botmercs` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
 | `--target-sdk 29` | The Android version the app declares it was built for (`targetsdk` patch). The default, 35, avoids Play Protect's "built for an older version of Android" warning up to Android 17; 36 also covers Android 18. For both the patcher also fixes the game's own Java code (`classes.dex`) where a newer target would make Android refuse it. `--target-sdk 29` keeps the game's own value and files, exactly as builds 9 and earlier: the fallback if something misbehaves on 35. By Android's rules a 29 build installs over a 35 build signed with the same key, but this has not been tried on a phone yet. 35 and 36 need `debloat` (so `--patch` without `debloat` also needs `--target-sdk 29`), and 36 also needs `game`. |
 | `--game-log all` | The game's own log at every level in logcat (`mono-stdout`), for bug reports; this is the default while the offline build is being tested. `--game-log fatal` keeps the game's original setting (fatal errors only). |
 | `--keystore <file.p12>` | Your signing key. Without it a key is created once in `~/.config/McvsOffline/` (Windows: `%APPDATA%\McvsOffline\`) and reused. |
@@ -164,6 +164,20 @@ What the patches do:
   single bot gets a little slower (a read, the check and a copy instead of one read). The patch also times every step of
   every bot in the log (one `bots: CloseRoom` line per match), to find out where the rest of the pause goes. The setting `embedded.bots.fastSpawn` (Settings page, Gameplay, "Faster bot spawn",
   on by default) turns the shared read off; the timing stays.
+- **botmercs** (build 36): the game lets several bots, or a bot and you, play the same operator. With the patch each bot
+  prefers an operator no other player of the match plays (yours included), then one only the other team plays, then the
+  least used one in its team. The game's own rules still decide which operators bots may use at all and how many of one
+  class a team may have, and the patch never adds an operator the game would not allow. A bot changes its operator only
+  while it is dead: if you switch to the operator a bot plays, that bot changes at its next death. Rarely, one bot per
+  match may play the same operator as a bot of its own team, which puts that team at a slight disadvantage (the setting
+  `embedded.bots.duplicateOperatorChance`, 0.02 per bot by default: about 1 match in 8 at most, fewer when the game's class
+  rule refuses it). When a bot dies, the game puts its operator on a cooldown and would switch it to your highest-XP
+  operator it has not used; with the patch it takes a free one instead. The settings (Settings page, Gameplay): "Bots play
+  different operators" (`embedded.bots.distinctOperators`, on), "Bots avoid your operator"
+  (`embedded.bots.avoidPlayerOperator`, on) and "Chance of a repeated operator in a team"; each takes effect at the next
+  start. The log gets one `bots: operators match N` line per match (operator ids by team, yours marked `player merc`) and,
+  once per start, a `bots: data` line about the game's bot tables (Settings page, Diagnostics, "Bot data line in the log",
+  `embedded.bots.dataDiagnostics`). Not yet tried on a phone.
 - **inbox**: the inbox froze after the big unlock codes (`UNLOCKALL`, `UNLOCKPAID`, `UNLOCKCAMOS`, `UNLOCKACCESSORIES`
   and their parts): up to build 16 each code was one message with thousands of rewards, and the game built every one of
   them on opening the inbox and again every 10 seconds while it was open. Since build 17 the codes come through the
@@ -366,8 +380,8 @@ listeners' own faults at a stop get only a `[crash] unobserved task fault: ... n
 `bootstrap.log`, and the `[status]` lines say `exception reports written: N`); `exit-*` the system's
 record of a previous crash or freeze (the `[exit]` lines of `bootstrap.log` list how the last game processes ended, since
 build 35 with UTC times ending in `Z`, like every line's time). Since build 35 `bootstrap.log` also has one `[embedded] patch
-witnesses: ...` line that says which of the patches `botmove`, `crmtables`, `jsonnorm`, `templates`, `gsautosave`, `fastsave`
-and `botspawn` this APK has (`botmove` is not in the default set), and the `device:` parts show each CPU cluster's cap now
+witnesses: ...` line that says which of the patches `botmove`, `crmtables`, `jsonnorm`, `templates`, `gsautosave`, `fastsave`,
+`botspawn` and (since build 36) `botmercs` this APK has (`botmove` is not in the default set), and the `device:` parts show each CPU cluster's cap now
 (`cap .../.../...`: under its highest, the phone holds the cluster down) and the core the game thread last ran on. If a log
 file cannot be written, logcat says so (`[logfile] cannot write ... at stage ...`) and the file continues in the game's
 internal storage. Copying the folder over USB with a file manager on the PC can show stale sizes while the game runs;

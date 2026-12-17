@@ -138,8 +138,9 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             Assert.Contains(notes, n => n.Contains("McvsFrameRate.Limit") && n.Contains("graphics.pcFpsLimit"));
             Assert.Equal(2, notes.Count);
             // The default plan (headless first, fpslimit the last of Game.dll's but build 33's gsautosave, which changes only
-            // PlayerProfileComponent.OnUpdateOnline, and build 35's botspawn, which changes only the bot spawn's methods): the same two insertions.
-            Assert.Equal(new[] { "fpslimit", "gsautosave", "botspawn" },
+            // PlayerProfileComponent.OnUpdateOnline, build 35's botspawn, which changes only the bot spawn's methods, and build 36's
+            // botmercs, which changes only the three bot operator methods): the same two insertions.
+            Assert.Equal(new[] { "fpslimit", "gsautosave", "botspawn", "botmercs" },
                          PatchPlan.For(Pc, PatchPlan.Ids(Pc).Default).Where(p => p.AssemblyFile == "Game.dll").Select(p => p.Id).SkipWhile(id => id != "fpslimit"));
             Dictionary<string, byte[]> plan = RealPc.Patch(pc, server, null, Pc, PatchPlan.For(Pc, PatchPlan.Ids(Pc).Default).Where(p => p.AssemblyFile == "Game.dll").ToArray());
             Dictionary<string, byte[]> headlessOnly = RealPc.Patch(pc, server, null, Pc, new HeadlessGamePatch());

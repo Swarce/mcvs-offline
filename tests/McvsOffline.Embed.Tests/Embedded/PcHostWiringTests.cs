@@ -85,11 +85,18 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal("always", GameHooks.StepGateMode);
                 // Build 27: patch 'botmove' is in the PC default set; its switch is written on.
                 var bots = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["bots"];
-                Assert.Equal(new[] { "moveFromRest", "fastSpawn" }, bots.Keys.ToArray());
+                Assert.Equal(new[] { "moveFromRest", "fastSpawn", "distinctOperators", "avoidPlayerOperator", "duplicateOperatorChance", "dataDiagnostics" },
+                             bots.Keys.ToArray());
                 Assert.Equal(true, bots["moveFromRest"]);
                 // Build 35: patch 'botspawn' is in the PC default set; its switch is written on next to moveFromRest.
                 Assert.Equal(true, bots["fastSpawn"]);
                 Assert.True(GameDataHooks.FastSpawn);
+                // Build 36 part 1: patch 'botmercs' is in the PC default set; its four switches are written after fastSpawn.
+                Assert.Equal(true, bots["distinctOperators"]);
+                Assert.Equal(true, bots["avoidPlayerOperator"]);
+                Assert.Equal(0.02, Convert.ToDouble(bots["duplicateOperatorChance"], System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal(true, bots["dataDiagnostics"]);
+                Assert.True(BotMercHooks.DistinctOperators);
                 Assert.Contains("\nbots: no MoveTo ramp call", host.DescribeState());
                 Assert.Contains("; settings embedded.bots.moveFromRest true", host.DescribeState());
                 // Build 34: patch 'fastsave' is in the PC default set too; its switch is written on next to gsMatchAutoSave.

@@ -18,7 +18,7 @@ namespace McvsOffline.Tests.Admin
         /// <summary>§3.1, in page order.</summary>
         private static readonly string[] EditableKeys =
         {
-            "instantBots", "embedded.bots.moveFromRest", "embedded.profile.gsMatchAutoSave", "embedded.profile.fastSave", "embedded.bots.fastSpawn", "admin.settingsMenu.trim", "admin.settingsMenu.sameFrame", "admin.settingsMenu.aboutCentre", "admin.settingsMenu.performance", "devMenu",
+            "instantBots", "embedded.bots.moveFromRest", "embedded.profile.gsMatchAutoSave", "embedded.profile.fastSave", "embedded.bots.fastSpawn", "embedded.bots.distinctOperators", "embedded.bots.avoidPlayerOperator", "embedded.bots.duplicateOperatorChance", "admin.settingsMenu.trim", "admin.settingsMenu.sameFrame", "admin.settingsMenu.aboutCentre", "admin.settingsMenu.performance", "devMenu",
             "leaderboards.virtualPlayers", "crm.botNames", "geo.country",
             "graphics.profile", "graphics.fullProfile", "graphics.pcFpsLimit", "graphics.msaa", "graphics.renderScale", "graphics.lowResMaps", "hd.enabled",
             "economy.versusCoinsMultiplier", "economy.creditsMultiplier", "economy.xpMultiplier", "economy.priceMultiplier", "crm.dailyCapMultiplier",
@@ -28,7 +28,7 @@ namespace McvsOffline.Tests.Admin
             "liveops.seasonStart", "liveops.dailyResetHour", "liveops.modifiers", "liveops.difficulty", "liveops.seasonRewardMultiplier",
             "liveops.arenaEvents", "liveops.arenaRotation", "liveops.arenaHours", "liveops.arenaMap",
             "crm.newsfeedLink",
-            "diagnostics.mode", "storage.backups.keep", "storage.backups.intervalMinutes", "storage.autoRestoreCorrupt", "logging.fileLevel", "logging.keepStarts",
+            "diagnostics.mode", "embedded.bots.dataDiagnostics", "storage.backups.keep", "storage.backups.intervalMinutes", "storage.autoRestoreCorrupt", "logging.fileLevel", "logging.keepStarts",
             "gameLog.levels",
             "gameLog.mute", "gameLog.file", "diagnostics.watchdog", "diagnostics.threadDump", "diagnostics.hitchDumps", "diagnostics.publicLogCopy", "tracking.disable",
         };

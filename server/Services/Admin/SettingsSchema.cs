@@ -179,6 +179,31 @@ namespace McvsOffline.Server.Services.Admin
         public const string FastSpawnKey = "embedded.bots.fastSpawn";
 
         /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): true (the default) lets every bot prefer an operator no other player of the match uses
+        /// (the game's own filters and class cap still apply); false is the game's own order. Read by the embedded host at start
+        /// (McvsOffline.BotMercHooks). Both platforms.
+        /// </summary>
+        public const string DistinctOperatorsKey = "embedded.bots.distinctOperators";
+
+        /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): true (the default) counts the player's own operator as used, so bots avoid it too (a
+        /// bot whose operator the player switches to changes at its next death, never while alive). Both platforms.
+        /// </summary>
+        public const string AvoidPlayerOperatorKey = "embedded.bots.avoidPlayerOperator";
+
+        /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): the chance per bot (0 to 1, default 0.02) that it may play the same operator as a bot of
+        /// its own team; at most one such duplicate per match (with 7 bots about 1 match in 8). Both platforms.
+        /// </summary>
+        public const string DuplicateOperatorChanceKey = "embedded.bots.duplicateOperatorChance";
+
+        /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): true (the default) writes one "bots: data" line per start (the AI tables, the bot's
+        /// cooldown and respawn delay, DefaultProfile.tx's size and components); data only. Both platforms.
+        /// </summary>
+        public const string BotDataDiagnosticsKey = "embedded.bots.dataDiagnostics";
+
+        /// <summary>
         /// Read by the embedded host (AdminHost.SettingsMenuTrim) each time the game's Settings menu opens: SOCIAL MEDIA, FORUM,
         /// CUSTOMER CARE (and MORE GAMES) hidden and the tiles left centred (docs/design/settings-menu.md §3.2). Both platforms.
         /// </summary>
@@ -806,6 +831,19 @@ namespace McvsOffline.Server.Services.Admin
                      + "large profile takes a moment while the match loads). The bots and their profiles are the same either way. Off: "
                      + "the game's own read for every bot, for a comparison. The log times every bot spawn either way. Needs a build "
                      + "with the 'botspawn' patch (build 35 or later)."),
+                // Read by the embedded host at start (BotMercHooks.ConfigureBotMercs; patch 'botmercs', build 36).
+                Bool("gameplay", DistinctOperatorsKey, "Bots play different operators", true, Restart,
+                     "On (the default): each bot prefers an operator that no other player of the match plays, so a match shows many "
+                     + "different operators. The game's own rules still apply (which operators bots may use, at most a few of one class "
+                     + "per team). A bot changes its operator only while it is dead, never in the middle of a fight. Off: the game's own "
+                     + "choice, where several bots can play the same operator. Needs a build with the 'botmercs' patch (build 36 or later)."),
+                Bool("gameplay", AvoidPlayerOperatorKey, "Bots avoid your operator", true, Restart,
+                     "On (the default): bots also avoid the operator you play. If you switch to an operator a bot is playing, that bot "
+                     + "changes at its next death. Off: bots may play your operator. Needs 'Bots play different operators' on."),
+                Chance(Number("gameplay", DuplicateOperatorChanceKey, "Chance of a repeated operator in a team", 0, 1, 0.01, Restart,
+                       "The chance for each bot that it may play the same operator as a bot of its own team, which puts that team at a "
+                       + "slight disadvantage. At most one such bot per match. 0.02 (the default) gives about 1 match in 8; 0 never; 1 in "
+                       + "nearly every match. The game's class rule can still refuse it."), 0.02),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "
@@ -971,6 +1009,11 @@ namespace McvsOffline.Server.Services.Admin
                      + "itself off. Turn it on, restart the game, play until the problem shows, then save the logs for your report. "
                      + "The dumps can make those hitches noticeably longer (a dump pauses the game while it runs), and the larger "
                      + "log costs some speed."),
+                // Build 36 part 1 (patch 'botmercs'): read by the embedded host at start (BotMercHooks.ConfigureBotMercs).
+                Bool("diagnostics", BotDataDiagnosticsKey, "Bot data line in the log", true, Restart,
+                     "On (the default): once per start, at the first bot match, the log gets one line about the game's bot data (the size "
+                     + "of the bot tables, the operator cooldown, the default bot profile's parts). It reads data only and helps the next "
+                     + "builds. Off: no such line."),
                 Confirmed(Integer("diagnostics", "storage.backups.keep", "Automatic backups kept", 20, 0, 200, 1, Live,
                                   "Per account. Counts only the automatic backups taken every N minutes; backups before imports, "
                                   + "restores, risky settings and events, and your own backups are kept separately. "
@@ -1052,6 +1095,13 @@ namespace McvsOffline.Server.Services.Admin
             def.Min = min;
             def.Max = max;
             def.Step = step;
+            return def;
+        }
+
+        /// <summary>A number whose default is not 1.</summary>
+        private static SettingDefinition Chance(SettingDefinition def, double defaultValue)
+        {
+            def.Default = defaultValue;
             return def;
         }
 

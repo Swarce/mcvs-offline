@@ -173,6 +173,42 @@ namespace McvsOffline.Tests.Admin
         }
 
         /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): different operators per bot, the player's operator avoided, a 0.02 duplicate chance
+        /// (0 to 1), right after the bot spawn switch, both platforms; the data line switch in Diagnostics, on by default.
+        /// </summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheBotOperatorKeysAreOnBothPlatformsWithTheirDefaults(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            Assert.Equal(order.IndexOf(SettingsSchema.FastSpawnKey) + 1, order.IndexOf(SettingsSchema.DistinctOperatorsKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.DistinctOperatorsKey) + 1, order.IndexOf(SettingsSchema.AvoidPlayerOperatorKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.AvoidPlayerOperatorKey) + 1, order.IndexOf(SettingsSchema.DuplicateOperatorChanceKey));
+            SettingDefinition distinct = gameplay.Keys.Single(k => k.Key == "embedded.bots.distinctOperators");
+            Assert.Equal(SettingsSchema.TypeBool, distinct.Type);
+            Assert.Equal(true, distinct.Default);
+            Assert.Equal(SettingsSchema.Restart, distinct.Apply);
+            Assert.Contains("'botmercs' patch", distinct.Help);
+            Assert.Contains("only while it is dead", distinct.Help);
+            SettingDefinition avoid = gameplay.Keys.Single(k => k.Key == "embedded.bots.avoidPlayerOperator");
+            Assert.Equal(true, avoid.Default);
+            Assert.Contains("at its next death", avoid.Help);
+            SettingDefinition chance = gameplay.Keys.Single(k => k.Key == "embedded.bots.duplicateOperatorChance");
+            Assert.Equal(SettingsSchema.TypeNumber, chance.Type);
+            Assert.Equal(0.02, chance.Default);
+            Assert.Equal(0.0, chance.Min);
+            Assert.Equal(1.0, chance.Max);
+            Assert.Contains("At most one such bot per match", chance.Help);
+            SettingDefinition data = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "diagnostics").Keys.Single(k => k.Key == SettingsSchema.BotDataDiagnosticsKey);
+            Assert.Equal(true, data.Default);
+            Assert.Equal(SettingsSchema.Restart, data.Apply);
+            foreach (string key in new[] { SettingsSchema.DistinctOperatorsKey, SettingsSchema.AvoidPlayerOperatorKey, SettingsSchema.DuplicateOperatorChanceKey })
+                Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key);
+        }
+
+        /// <summary>
         /// Build 27 (patch 'fpslimit'): the PC page's frame rate limit, right after the graphics profile keys; editable, applied at
         /// once, "game" by default, the choices of PcFrameRate.Options; never shown on another platform.
         /// </summary>

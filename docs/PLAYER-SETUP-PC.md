@@ -184,6 +184,17 @@ bot gets a little slower). It also writes one `[game] bots: CloseRoom N spawned 
 Gameplay, `embedded.bots.fastSpawn`, on by default) turns the shared read off (restart); the timing line stays. The patch
 edits `Game.dll`, which the install already redirects, so the install still writes six game DLLs. Not tried on Windows yet.
 
+**Different operators for the bots (build 36).** The game let several bots, or a bot and you, play the same operator. The
+`botmercs` patch (in the default set, the 25th) makes each bot prefer an operator no other player of the match plays (yours
+included), within the game's own rules (which operators bots may use, how many of one class a team may have); a bot
+changes its operator only while it is dead, and rarely one bot per match may repeat an operator of its own team. Settings ›
+Gameplay: **Bots play different operators** (`embedded.bots.distinctOperators`, on), **Bots avoid your operator**
+(`embedded.bots.avoidPlayerOperator`, on) and **Chance of a repeated operator in a team**
+(`embedded.bots.duplicateOperatorChance`, 0.02 per bot); each applies at the next start. The log gets one `[game] bots:
+operators match N: ...` line per match (operator ids only, yours marked `player merc`) and, once per start, one `[game] bots:
+data ...` line about the game's bot tables (Settings › Diagnostics, **Bot data line in the log**). The patch edits
+`Game.dll`, which the install already redirects, so the install still writes six game DLLs. Not tried on Windows yet.
+
 **Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
 thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and
 the current match, and each match ends with one `[game] physics: match N (...)` line (since build 34 when the match ends,
@@ -198,8 +209,8 @@ the `[status]` lines say `device: not measured on this platform`, and the other 
 **More log lines (build 35).** Minimizing the game (or opening the MCVS Encore page) writes one `[status] at a pause (...)`
 line and writes the log files out, so minimize the game before you copy `McvsOffline\logs\` (closing the game writes
 nothing: no code runs at its exit). One `[embedded] patch witnesses: botmove yes, crmtables yes, jsonnorm yes, templates yes,
-gsautosave yes, fastsave yes, botspawn yes` line names the patches the `[boot] patches:` line does not (a patch your install
-did not apply says `off (not applied)`); the kit's `verify` does not check these seven yet. Every error report written to
+gsautosave yes, fastsave yes, botspawn yes` line (since build 36 also `botmercs yes`) names the patches the `[boot] patches:`
+line does not (a patch your install did not apply says `off (not applied)`); the kit's `verify` does not check these yet. Every error report written to
 `McvsOffline\logs\` gets a `[crash] report written: <file>` line, and the `[status]` lines count them (`exception reports
 written: N`).
 
