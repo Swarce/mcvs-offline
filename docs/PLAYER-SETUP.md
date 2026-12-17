@@ -151,7 +151,10 @@ What the patches do:
   treated as a change), and the game's log lines get a short summary of a big request instead of the whole encoded profile.
   A save the game would make is never left out (in a rare corner, the same data in a text of another length, it makes one
   more save of the same data). The setting `embedded.profile.fastSave` (Settings page, Gameplay, "Faster profile saves", on by
-  default) turns both back to the game's own code. How much shorter the saves are on a phone is not measured yet.
+  default) turns both back to the game's own code. How much shorter the saves are on a phone is not measured yet. Since
+  build 35 the log also says, at the end of each match, whether the second save of your profile there had the same text as
+  the first (a `profile: repeated save` line; nothing is skipped: both saves are kept, since the first could fail and the second
+  also saves the play time between the two).
 - **botspawn** (build 35): when a match fills its empty slots with bots, the game reads your whole profile again for every
   bot (each bot starts as a copy of it) in one long pause while the match loads (5.7 s for 7 bots in the owner's build-34
   log, 1.3 s of it in those reads). With the patch the bots of one match share one read: the game reads the profile once

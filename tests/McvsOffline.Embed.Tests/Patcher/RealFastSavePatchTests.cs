@@ -430,6 +430,71 @@ namespace McvsOffline.Embed.Tests.Patcher
             }
         }
 
+        /// <summary>
+        /// Build 35 part 2: the match end of the owner's build-34 log on the game's own <c>GameProfileSection</c> (synthetic texts). The
+        /// match-over save's new text (compared with the text saved before the match: modified; its own second check the same), then
+        /// the CloseConnection save's text, the same characters, compared with the same old saved text before the match-over POST was
+        /// answered (modified), then that save's own check after the POST was answered (the same text: no POST) or after it failed
+        /// (modified: sent again). The patched code gives the shipped answer at every step, with the switch on and off; the
+        /// "profile: repeated save" line and the status part are the only difference (nothing is skipped).
+        /// </summary>
+        [Fact]
+        public void TheMatchEndSequenceKeepsTheShippedAnswers()
+        {
+            string refs = Refs();
+            if (refs == null) return;
+            string beforeMatch = Profile(), matchOver = Profile(xp: "12345");
+            // (saved, current) per step; "same" marks the step that reuses the previous step's current text object.
+            Func<Sections, bool, List<string>> run = (s, answered) =>
+            {
+                var answers = new List<string>();
+                object section = s.New(beforeMatch, matchOver);
+                answers.Add(s.Run(section));                       // the match-over save: DoSaveProfile
+                answers.Add(s.Run(section));                       // its SaveImplementation (POST sent)
+                SetField(section, s.GameProfile, "profileString", new string(matchOver.ToCharArray()));
+                answers.Add(s.Run(section));                       // the CloseConnection save, before the POST's answer
+                if (answered) SetField(section, s.GameProfile, "<SavedProfileString>k__BackingField", matchOver);
+                answers.Add(s.Run(section));                       // its SaveImplementation: answered, or failed
+                return answers;
+            };
+            List<string> stockAnswered, stockFailed;
+            using (var game = new GameContext(refs, new Dictionary<string, byte[]>(), null))
+            {
+                Sections s = Open(game);
+                stockAnswered = run(s, true);
+                stockFailed = run(s, false);
+            }
+            Assert.Equal(new[] { "True", "True", "True", "False" }, stockAnswered);
+            Assert.Equal(new[] { "True", "True", "True", "True" }, stockFailed);
+
+            byte[] server = Server();
+            Dictionary<string, byte[]> patched = RealGamePatchTests.PatchReal(refs, server, null, new FastSavePatch());
+            using (var game = new GameContext(refs, patched, server))
+            {
+                Type hooks = Hooks(game);
+                var lines = new List<string>();
+                hooks.GetMethod("Configure").Invoke(null, new object[] { new Action<string>(lines.Add) });
+                foreach (bool on in new[] { true, false })
+                {
+                    hooks.GetMethod("ConfigureFastSave").Invoke(null, new object[] { on });
+                    Sections s = Open(game);
+                    Assert.Equal(stockAnswered, run(s, true));
+                    Assert.Equal(stockFailed, run(s, false));
+                }
+                hooks.GetMethod("ConfigureFastSave").Invoke(null, new object[] { true });
+                List<string> repeats = lines.Where(l => l.StartsWith("profile: repeated save", StringComparison.Ordinal)).ToList();
+                foreach (string line in repeats) output.WriteLine(line);
+                Assert.Equal(4, repeats.Count);
+                Assert.All(repeats, l => Assert.Contains("its new gameProfile text is the same as the previous save's (" + matchOver.Length + " chars; ", l));
+                Assert.All(repeats, l => Assert.Contains("; the previous save's text was not the saved one yet (its POST not answered yet, or it failed), so this save " +
+                                                         "compared with the older saved text (" + beforeMatch.Length + " chars)", l));
+                string status = (string)hooks.GetMethod("Describe").Invoke(null, null);
+                output.WriteLine(status);
+                Assert.Contains("; repeated saves: 4 new gameProfile texts after an earlier one of the same section: 4 the same as the previous (", status);
+                Assert.Contains("; 4 checked before the previous save's text was the saved one (then 2 found it saved, 2 sent again)", status);
+            }
+        }
+
         /// <summary>A save's second IsModified (SaveImplementation) and a small JSON section (MatchersSection) in the patched code.</summary>
         [Fact]
         public void ASmallJsonSectionKeepsTheGamesCompare()

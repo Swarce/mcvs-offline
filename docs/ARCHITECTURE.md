@@ -228,7 +228,17 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   then `ProfileSection.SaveImplementation`'s), `[game] fastsave: a game log line got
   a summary of its request parameters instead of their URL encoding (...)` (the first 10); status `fastsave: IsModified of
   large gameProfile texts: a the same text, b other lengths (no normalize), c the game's compare; request log lines: n summarized (m chars
-  not URL-encoded)`.
+  not URL-encoded)`. Build 35 part 2 adds a diagnostic to the same hook, nothing else (no IL change, no answer changes): for each
+  gameProfile section (a `ConditionalWeakTable`) `GameDataHooks.RepeatedText` keeps its last new text and compares the next one with
+  it (ordinal), and notes when a save was checked against a saved text the previous save had not replaced yet (its POST not
+  answered or failed: at the match end the GS World's CloseConnection save is checked before the match-over save's answer is
+  handled). Log `[game] profile: repeated save in the GS World: its new gameProfile text is the same as the previous save's (...):
+  a skip of this FromObject would have kept the same text; the previous save's text was not the saved one yet (...)` (at most 20);
+  status `repeated saves: n new gameProfile texts after an earlier one of the same section: a the same as the previous (... of
+  FromObject and ToString), b other; c checked before the previous save's text was the saved one (then d found it saved, e sent
+  again)`. Neither that save's check nor its `FromObject` is changed: the check is the game's retry of a failed save and its
+  merge carries the play time since the first save; no dirty signal proves the profile unchanged between the two (STATUS.md,
+  "Build 35", part 2).
 - `botspawn` (default, build 35, Android and PC, `patcher/Patches/BotSpawnPatch.cs`; the owner's build-34 log: the GS World
   spawned its 7 bots in one 5.7 s stall of the game thread, 1.9 s of it logged). `GameServerComponent.CloseRoom` (an async
   method whose continuation runs on the game thread) ends with `while (Bots.Count() < n) SpawnBot()`; `SpawnBot` picks a

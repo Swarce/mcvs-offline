@@ -168,7 +168,8 @@ game's own saves. Not tried on Windows yet.
 the game turned the whole profile into a web-safe text three times per save, twice only for its own log. Since build 34 the
 `fastsave` patch (in the default set) skips the comparison when the old and the new text are the same or of different
 lengths (treated as a change), and gives the game's log lines a short summary of a big request instead; a save the game
-would make is never left out.
+would make is never left out. Since build 35 `McvsOffline\logs\bootstrap.log` also says, at the end of each match, whether the
+second save of the profile there had the same text as the first (a `profile: repeated save` line; nothing is skipped).
 **Faster profile saves** (Settings › Gameplay, `embedded.profile.fastSave`, on by default) turns both back to the game's own
 code (restart). The patch edits `Gameloft.OnlinePlatform.dll`, so from build 34 the install redirects six game DLLs instead
 of five: an install of an older kit shows `DAMAGED: McvsOffline/bin/Gameloft.OnlinePlatform.dll is not in install.json: run

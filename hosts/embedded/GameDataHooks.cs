@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace McvsOffline
@@ -54,7 +55,9 @@ namespace McvsOffline
     /// normalize when the saved and the new text are the same (not modified) or differ in length (modified), and
     /// <see cref="RequestLogParameters"/> gives the game's request log lines a summary of long parameters instead of their URL
     /// encoding (the body keeps its own). Settings <c>embedded.profile.fastSave</c> (<see cref="ConfigureFastSave"/>, default true);
-    /// false is the game's code for both.</item>
+    /// false is the game's code for both. Build 35 part 2: the same hook names a save whose new gameProfile text repeats the
+    /// previous one, or was checked before the previous save's text was saved (<see cref="RepeatedText"/>; a diagnostic only, with
+    /// the switch on or off).</item>
     /// <item>Patch 'botspawn', build 35 (Game <c>GameServerComponent.CloseRoom</c>, <c>GameMatchmakingComponent.SpawnBot</c>,
     /// <c>MultiplayerComponent.CreateBotWithProfile</c> and <c>GetProfileTemplate</c>): <see cref="BotSpawnMark"/> times every phase of
     /// the bots one <c>CloseRoom</c> spawns (one line per room; the owner's build-34 log: a 5.7 s stall, 3.8 s of it not logged), and
@@ -760,6 +763,7 @@ namespace McvsOffline
                          (section == null ? "null section" : section.GetType().Name) + ", " + Chars(savedLength) + " saved and " +
                          Chars(currentLength) + " now: " + why + NormalizeContext(0));
                 }
+                if (large) RepeatedText(section, saved, current);
                 return answer;
             }
             catch (Exception)
@@ -782,6 +786,160 @@ namespace McvsOffline
         private static string Chars(int length)
         {
             return length < 0 ? "null" : length.ToString(CultureInfo.InvariantCulture) + " chars";
+        }
+
+        // ------------------------------------------------------------------------------------------------ repeated save texts (build 35 part 2)
+
+        /// <summary>Build 35 part 2: at most this many "profile: repeated save" lines per process (then only the status counters).</summary>
+        public const int RepeatSaveLineLimit = 20;
+
+        /// <summary>
+        /// Build 35 part 2: what <see cref="RepeatedText"/> remembers of a gameProfile section: its last new text (a strong reference:
+        /// the next text is compared with it; the section itself usually still holds it as its saved text), the saved text that text
+        /// was first compared with (weak: only its identity matters), whether the two differed, when, and whether that check was made
+        /// before the previous save's text had become the saved one.
+        /// </summary>
+        private sealed class SaveTrack
+        {
+            public string Text;
+            public WeakReference Saved;
+            public bool SavedNull;
+            public bool Changed;
+            public long Stamp;
+            public bool StaleOpen;
+        }
+
+        private static readonly object repeatGate = new object();
+        private static ConditionalWeakTable<object, SaveTrack> saveTracks = new ConditionalWeakTable<object, SaveTrack>();
+        // GetValue with a callback (GetOrCreateValue is not in the Android profile's mscorlib).
+        private static readonly ConditionalWeakTable<object, SaveTrack>.CreateValueCallback NewTrack = key => new SaveTrack();
+        private static int repeatNew, repeatSame, repeatStale, repeatStaleSaved, repeatStaleOld, repeatLines;
+        private static long repeatSameTicks;
+        // The last profile save's FromObject and ToString("j") on this thread, and its World (ProfileSave, TemplateToJson).
+        [ThreadStatic] private static long threadSaveFromObject;
+        [ThreadStatic] private static long threadSaveToJson;
+        [ThreadStatic] private static string threadSaveWorld;
+
+        /// <summary>
+        /// Build 35 part 2, a diagnostic only: nothing is skipped and no answer changes. Called by <see cref="ProfileModified"/> for every
+        /// check of a large gameProfile text (<see cref="FastSaveMinChars"/> or more), with or without the switch. A save's first check
+        /// (<c>PlayerProfileComponent.DoSaveProfile</c>, right after <c>FromGameObject</c>) brings a new text object; its second
+        /// (<c>ProfileSection.SaveImplementation</c>) the same object again. For a new text this compares it with the section's
+        /// previous new text (ordinal) and says whether the saved text it is compared with is still the one the previous text was
+        /// compared with although that one was a change (the previous save's text not yet the saved one: its POST not answered yet,
+        /// or it failed). The owner's build-34 log: at the match end the GS World's CloseConnection save made the same 622,242
+        /// characters as the match-over save 1.2 s before (FromObject 1000.3 ms, ToString 115.5 ms) and compared them with the text
+        /// saved before the match, as the match-over save's POST had not been answered on the game thread yet. One line per new text
+        /// that is the same as the previous one or was checked that way (at most <see cref="RepeatSaveLineLimit"/>), so the next
+        /// device log says whether a skip of that FromObject would have kept the same text; at the save's own second check, whether
+        /// the previous save's text had become the saved one by then (no gameProfile POST) or not (the save is sent again). Never throws.
+        /// </summary>
+        private static void RepeatedText(object section, string saved, string current)
+        {
+            try
+            {
+                if (section == null || current == null) return;
+                long now = Stopwatch.GetTimestamp();
+                long fromObject = threadSaveFromObject, toJson = threadSaveToJson;
+                string world = threadSaveWorld;
+                string previous;
+                long previousStamp;
+                bool stale;
+                lock (repeatGate)
+                {
+                    SaveTrack track = saveTracks.GetValue(section, NewTrack);
+                    if (ReferenceEquals(current, track.Text))
+                    {
+                        // The same text checked again: the save's own check (SaveImplementation), after the earlier save finished.
+                        if (track.StaleOpen)
+                        {
+                            track.StaleOpen = false;
+                            if (SameText(saved, current)) repeatStaleSaved++;
+                            else repeatStaleOld++;
+                        }
+                        return;
+                    }
+                    previous = track.Text;
+                    previousStamp = track.Stamp;
+                    // The saved text is still the very object the previous text was compared with, and that one was a change.
+                    stale = previous != null && track.Changed &&
+                            (saved == null ? track.SavedNull : !track.SavedNull && track.Saved != null && ReferenceEquals(saved, track.Saved.Target));
+                    track.Text = current;
+                    track.SavedNull = saved == null;
+                    track.Saved = saved == null ? null : new WeakReference(saved);
+                    track.Changed = !SameText(saved, current);
+                    track.Stamp = now;
+                    track.StaleOpen = stale;
+                }
+                threadSaveFromObject = threadSaveToJson = 0;
+                threadSaveWorld = null;
+                if (previous == null) return;
+                bool same = SameText(previous, current);
+                lock (repeatGate)
+                {
+                    repeatNew++;
+                    if (same)
+                    {
+                        repeatSame++;
+                        repeatSameTicks += fromObject + toJson;
+                    }
+                    if (stale) repeatStale++;
+                }
+                if (!same && !stale) return;
+                if (Interlocked.Increment(ref repeatLines) > RepeatSaveLineLimit) return;
+                string cost = fromObject == 0 ? "" : "; FromObject " + Ms(fromObject) + (toJson == 0 ? "" : ", ToString " + Ms(toJson));
+                string text = same
+                    ? "its new gameProfile text is the same as the previous save's (" + Chars(current.Length) + cost + "; " + Ms(now - previousStamp) +
+                      " after the previous one): a skip of this FromObject would have kept the same text"
+                    : "its new gameProfile text is not the same as the previous save's (" + Chars(current.Length) + ", the previous " + Chars(previous.Length) +
+                      ", first difference at char " + FirstDifference(previous, current).ToString(CultureInfo.InvariantCulture) + cost + "; " +
+                      Ms(now - previousStamp) + " after the previous one): a skip of this FromObject would have lost a change";
+                string baseline = stale
+                    ? "; the previous save's text was not the saved one yet (its POST not answered yet, or it failed), so this save compared with the older saved text (" +
+                      Chars(saved == null ? -1 : saved.Length) + "); its own save checks again once the previous one is done"
+                    : "; the previous save's text was already the saved one";
+                Info("profile: repeated save" + (world == null ? "" : " in the " + world + " World") + ": " + text + baseline +
+                     " (diagnostic only: nothing is skipped)");
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>The same object, or the same characters (ordinal); both null is the same.</summary>
+        private static bool SameText(string a, string b)
+        {
+            return ReferenceEquals(a, b) || (a != null && b != null && a.Length == b.Length && string.Equals(a, b, StringComparison.Ordinal));
+        }
+
+        /// <summary>The index of the first character that differs (the shorter one's length when one is the start of the other).</summary>
+        private static int FirstDifference(string a, string b)
+        {
+            int n = Math.Min(a.Length, b.Length);
+            for (int i = 0; i < n; i++)
+            {
+                if (a[i] != b[i]) return i;
+            }
+            return n;
+        }
+
+        /// <summary>
+        /// "; repeated saves: 2 new gameProfile texts after an earlier one of the same section: 1 the same as the previous (1115.8 ms
+        /// of FromObject and ToString), 1 other; 1 checked before the previous save's text was the saved one (then 1 found it saved, 0
+        /// sent again)" ("none yet").
+        /// </summary>
+        private static string DescribeRepeats()
+        {
+            lock (repeatGate)
+            {
+                if (repeatNew == 0) return "; repeated saves: none yet (no second large gameProfile text of a section, or no 'fastsave' patch)";
+                return "; repeated saves: " + repeatNew.ToString(CultureInfo.InvariantCulture) + " new gameProfile text" + (repeatNew == 1 ? "" : "s") +
+                       " after an earlier one of the same section: " + repeatSame.ToString(CultureInfo.InvariantCulture) + " the same as the previous (" +
+                       Ms(repeatSameTicks) + " of FromObject and ToString), " + (repeatNew - repeatSame).ToString(CultureInfo.InvariantCulture) + " other; " +
+                       repeatStale.ToString(CultureInfo.InvariantCulture) + " checked before the previous save's text was the saved one (then " +
+                       repeatStaleSaved.ToString(CultureInfo.InvariantCulture) + " found it saved, " + repeatStaleOld.ToString(CultureInfo.InvariantCulture) +
+                       " sent again)";
+            }
         }
 
         /// <summary>
@@ -1027,6 +1185,10 @@ namespace McvsOffline
                 }
                 return;
             }
+            // Build 35 part 2: the save's FromObject time and World for RepeatedText (its IsModified follows on this thread).
+            threadSaveFromObject = ticks;
+            threadSaveToJson = 0;
+            threadSaveWorld = world;
             int match = CurrentPeriod();
             bool line = Interlocked.Increment(ref profileLines) <= ProfileLineLimit;
             string chain = line ? Callers() : null;
@@ -1414,6 +1576,7 @@ namespace McvsOffline
                 long ticks = Stopwatch.GetTimestamp() - started;
                 Interlocked.Increment(ref jsonTexts);
                 MaxLong(ref jsonMaxTicks, ticks);
+                if (threadSaveFromObject != 0) threadSaveToJson = ticks;   // build 35 part 2: the save's text (FromGameObject)
                 if (ticks * 1000.0 / Stopwatch.Frequency < TemplateLogMinMs) return;
                 Interlocked.Increment(ref jsonTextsLarge);
                 Interlocked.Add(ref jsonLargeTicks, ticks);
@@ -1489,7 +1652,7 @@ namespace McvsOffline
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
                    "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
-                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeBotSpawns();
+                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns();
         }
 
         /// <summary>"; templates: none read (no 'templates' patch)" or "; templates: 412 read (...)".</summary>
@@ -1566,6 +1729,15 @@ namespace McvsOffline
             fastSame = fastLengths = fastCompared = fastOff = fastLines = 0;
             paramsSummarized = paramsLines = 0;
             paramsCharsNotEncoded = 0;
+            lock (repeatGate)
+            {
+                saveTracks = new ConditionalWeakTable<object, SaveTrack>();
+                repeatNew = repeatSame = repeatStale = repeatStaleSaved = repeatStaleOld = 0;
+                repeatSameTicks = 0;
+            }
+            repeatLines = 0;
+            threadSaveFromObject = threadSaveToJson = 0;
+            threadSaveWorld = null;
             fastSpawn = true;
             roomActive = false;
             roomThread = roomNumber = roomBots = roomBotDepth = roomSavedPhase = roomPhase = roomSlowLines = 0;

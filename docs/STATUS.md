@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 35 (December 2026, part 1 on `wip/b35`): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at 0.3-0.5 s), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; nothing of it is confirmed on a device yet; see "Build 35". Build 34 (December 2026, parts 1 to 3 and the review fixes on `wip/b34`, open as PR #24): build 34's first part fixes the log bugs the owner's build-33 log on the Galaxy S22 showed (each automatch was counted as two matches, the last match never got its closing `frames:`/`physics:` lines, the game thread's name printed as `''`/`?`, the game definition's `FromObject` counted as a profile save) by counting one match per GS World, and filters the game's listener fault that left a false exception file (a NullReferenceException in `StreamReader.ReadBufferAsync`), with a line in bootstrap.log; its second part puts the phone's thermal status (Android's PowerManager, through JNI) and the CPU frequency of each cluster (sysfs) in the `[status]` lines, the HITCH snapshots and each match's `frames:` line, read by the watchdog thread only (Android only; PC says `device: not measured on this platform`); its third part makes every profile save cheaper with a new default patch, `fastsave` (Gameloft.OnlinePlatform.dll, Android and PC): `ProfileSection.IsModified` answers without a normalize when the saved and the new text are the same (not modified) or, for the gameProfile, differ in length (treated as modified), and the game's request log lines get a summary of long parameters instead of the URL encoding of the whole profile (the body is unchanged), with a switch `embedded.profile.fastSave` (default true); the review fixes keep every other profile section on the game's compare, count a match's autosaves only during it, read the device after the game thread in a HITCH snapshot, close a thread-name race, filter a mix of the two listener faults, read a CPU cluster offline at the start again, and correct docs that claimed more than the evidence (the JIT cost of the dropped AOT image is an inference); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 34". Build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 35 (December 2026, parts 1 and 2 on `wip/b35`): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at 0.3-0.5 s), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is the game's retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; nothing of it is confirmed on a device yet; see "Build 35". Build 34 (December 2026, parts 1 to 3 and the review fixes on `wip/b34`, open as PR #24): build 34's first part fixes the log bugs the owner's build-33 log on the Galaxy S22 showed (each automatch was counted as two matches, the last match never got its closing `frames:`/`physics:` lines, the game thread's name printed as `''`/`?`, the game definition's `FromObject` counted as a profile save) by counting one match per GS World, and filters the game's listener fault that left a false exception file (a NullReferenceException in `StreamReader.ReadBufferAsync`), with a line in bootstrap.log; its second part puts the phone's thermal status (Android's PowerManager, through JNI) and the CPU frequency of each cluster (sysfs) in the `[status]` lines, the HITCH snapshots and each match's `frames:` line, read by the watchdog thread only (Android only; PC says `device: not measured on this platform`); its third part makes every profile save cheaper with a new default patch, `fastsave` (Gameloft.OnlinePlatform.dll, Android and PC): `ProfileSection.IsModified` answers without a normalize when the saved and the new text are the same (not modified) or, for the gameProfile, differ in length (treated as modified), and the game's request log lines get a summary of long parameters instead of the URL encoding of the whole profile (the body is unchanged), with a switch `embedded.profile.fastSave` (default true); the review fixes keep every other profile section on the game's compare, count a match's autosaves only during it, read the device after the game thread in a HITCH snapshot, close a thread-name race, filter a mix of the two listener faults, read a CPU cluster offline at the start again, and correct docs that claimed more than the evidence (the JIT cost of the dropped AOT image is an inference); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 34". Build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
 same text and tree; their gain on a phone is not measured yet), answers a profile lock left by a start that was killed as
 released (the 7.4 s ownership loop at boot; to be confirmed on a device), names the World and callers of every profile
 save in the log, and takes managed thread dumps at the first hitches of a start; see "Build 32". Build 31 removes the main cost of the stutter every 5 s during agent selection (each bot the match adds made the game parse `MCVS_Meta.xlsx` three times; a file read before is now restored from memory; to be confirmed on a device, see "Build 31" for the per-bot work that is left) and says in the log when the watchdog is off by the settings; see "Build 31". Build 30 removes two hitches of ours (the game no longer reloads `MCVS_Meta.xlsx` at every match, and a profile save normalizes its JSON once instead of four times), adds a hitch probe for the rest, and ships the in-match bot names off; see "Build 30". Build 29 is **the 1.0 release** (players already use it; the owner approved every open device check of builds 22-29, the Cosmetic crate included): build 29 replaces the generic gamer tags with about 2,000 hand-written names; see "Build 29". Build 28 gives the leaderboard rivals gamer-tag names and their own emblems, and the in-match bots thousands of names; see "Build 28". The owner confirmed build 27's bot fix on Steam. Build 27 fixes the Steam bots (a resting bot could not start on frames shorter than 1/60 s) and adds a Steam frame rate setting up to unlimited; see "Build 27". Build 26 starts normally when another program holds the server's port (it moves to a free one and everything follows); see "Build 26". Build 25 brings the project's own launcher icon (the owner's art), a dark red launch screen and a new background for the game's data installer (kept outside the repository); see "Build 25". Build 24 keeps ABOUT centred on the return from a tab (the owner's build-23 log: the tile just tapped was still in its pressed animation and our width check refused it); see "Build 24". Build 23 fixes what the owner saw on the phone in build 22 (the PERFORMANCE title drawn over its icon, ABOUT right of centre, a small stutter on the gear tap) and adds timings to the `settings menu:` log lines; Steam is unchanged apart from log text; not yet tested on a phone or on Windows; see "Build 23". The Steam bots' report (they idle at spawn and sometimes stop moving) is open: its investigation was stopped before any result, see "Build 23". Build 22: on the owner's phone build 21 still flashed
@@ -69,7 +69,7 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 35 (December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1)
+## Build 35 (December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1); the match-end saves: no change could be proven safe, a diagnostic line instead (part 2)
 
 On `wip/b35` (`McvsVersion.Build` is `35`; it starts from `wip/b34`, open as PR #24, which is stacked on build 33's PR #23).
 Build 35 is planned in three parts (agreed with the owner after the build-34 log of the Galaxy S22): (1) a cheaper bot spawn,
@@ -243,6 +243,134 @@ false`. A bot of 1.5 s or more gets a `bots: CloseRoom N, bot K took …` line. 
 linear `TArray` copy in 'templates' would roughly halve a copy, by the net8 measure; not done: it changes another patch's
 output and every copy of the game); the 4 Meta restores per bot (not provably no-ops); parts 2 and 3; the PC witness lists
 (`crmtables`, `jsonnorm`, `templates`, `gsautosave`, `fastsave`, `botspawn`).
+
+### Part 2: the match-end saves: no cheaper save could be proven safe, a diagnostic line instead
+
+**Why (the owner's build-34 log, Galaxy S22).** At the end of the bot match the GS World saved the profile twice in one 2,552 ms
+hitch: the match-over save (`GameplayComponent.OnMatchOverAsync`: `FromObject` 791.7 ms, `ToString("j")` 109.9 ms, its
+gameProfile POST #122 sent about 1.0 s into the hitch) and, 22 ms later, the CloseConnection save (`GameServerComponent.CloseConnection`
+→ `SaveAndReleaseProfile`: `FromObject` 1000.3 ms, `ToString("j")` 115.5 ms). The second made the same 622,242 characters as the
+first, but its check compared them with the text saved before the match (617,068 characters) and answered "modified": the server
+had answered #122 (in 348 ms) while the second `FromObject` ran, and the game thread had not handled that answer yet. Its own save
+(`SaveImplementation`) then found the first save's text saved ("the same text", no gameProfile POST), and its `DoSaveProfile`
+went on to a second merge of the standard, snapshot and matchers sections (#127, 18,665 characters, sent 16 ms after #126). Build 33
+did the same (#135 and #136; both texts 621,276 characters, the second a `jsonnorm` cache hit).
+
+**What the decompiled code shows** (Game, Gameloft.Engine, Gameloft.OnlinePlatform and Gameloft.Util of the APK 1.17.32, read in a
+scratch folder, nothing of it in the repository):
+
+- `PlayerProfileComponent.DoSaveProfile`: `ResetAutoSaveTimer()`; `GameProfileSection.FromGameObject` (`FromObject`, then
+  `ToString("j")` into `ProfileString`); `UpdateLoginStats` (it returns at once outside the TS World); then, only if
+  `GameProfileSection.IsModified`: `await Save(...)`, `GetStandardProfile`, `PrepareStandard`, the snapshot section and
+  `PrepareSnapshot`, `PrepareMatchers`, `ProfileSection.SaveSections` (one merge of the sections whose text changed); then, whatever
+  the answer, `ProfileSaved` and the CRM refresh.
+- `ProfileSection.Save` runs `SaveImplementation` through the section's `NonConcurrentTask` (a semaphore of one): one save at a
+  time, in order. `SaveImplementation` checks `IsModified` again, sends the POST and sets `SavedProfileString` to the text it sent
+  only after a 200; a non-200 throws (`GameProfileSection.SaveImplementation` catches only a 412, and reloads), a cancellation is
+  swallowed; in both cases `SavedProfileString` keeps the older text.
+- `MainProfileComponent.PrepareStandard` (the base of `PlayerProfileComponent`'s) adds the play time since the last save to the
+  standard section's `total_playtime` and starts the clock again (`Reset`: `TotalPlayTimeSaved +=` that time). So each
+  `DoSaveProfile`'s merge carries the play time up to its own `PrepareStandard`.
+
+**Why the CloseConnection save is not made to see the match-over save's text as the saved one (option a).**
+
+1. When the CloseConnection check runs, the match-over POST is in flight. Counting its text as saved at that point answers "not
+   modified" before anyone knows whether it succeeds. If that POST fails, the CloseConnection save is today exactly the retry: its
+   own `SaveImplementation` still sees the older saved text, answers "modified" and sends its text (the same characters). With the
+   change nothing would send it again, and the match's result would be lost. Waiting for the answer before deciding is what the
+   game already does in `SaveImplementation` (it runs after the match-over save, in order), so the gameProfile is not sent twice
+   today: both logs show "the same text" there and no second gameProfile POST.
+2. The second merge is not a duplicate. #127 carried a `total_playtime` 0.21 s higher than #126's (build 33: 0.24 s higher in #136
+   than in #135; the rest of the first ~4,700 characters the logs show was the same, the rest of the bodies is not in the logs).
+   That is the play time between the two `PrepareStandard` calls, and the TS World built on it: its resume merge (#136 of the
+   build-34 log) sent #127's value plus the TS's own time (16.9 s more). A "not modified" answer at the CloseConnection check also leaves
+   out that save's merge, so the server's `total_playtime` would lose that time for good at every match end (and any field
+   `PrepareMatchers` fills differently at the CloseConnection, for example `LastMatchAvgPing` from a connection being closed;
+   not visible in the logs). That changes what is saved, so it is not done.
+3. Ordering the CloseConnection save after the match-over save's end does not help: its `FromObject` would then run after the
+   match-over save's `PrepareStandard` has changed `TotalPlayTimeSaved` (a property of the profile component), so its text would
+   very likely differ and it would send a second full gameProfile POST, with the same `FromObject` cost.
+
+**Why the CloseConnection `FromObject` is not skipped (option b).** A skip is safe only if nothing that `FromObject` reads can
+change between the two saves. `FromObject` (`TemplateActivator.CreateTemplate`) converts the whole profile GameObject through the
+template converters: its components and their properties, lists, dictionaries and nested objects. Between the two saves the game
+thread runs the rest of the match-over work item, the other work items of that frame and the CloseConnection handler
+(`RemovePlayerConnection(..., replaceByBot: true, ...)` and more) before `SaveAndReleaseProfile`. The engine's change notification
+(`NotifySet`) covers only the synced properties that use it; a list or dictionary changed in place, or a plain setter, raises
+nothing, so there is no dirty signal that proves "no write". Both logs had the same text at the CloseConnection save (build 33
+621,276 characters, build 34 622,242): a skip would have been right twice, which does not show it is always right. What would be
+needed: a write barrier over every member the converters read (an IL probe on the setters and collections of every component type
+of the profile, out of scope), or a proof that no game-thread work between the two saves can touch the profile; until then the
+cost stays (about 1.1 s per match end on the S22: `FromObject` 1000.3 ms and `ToString` 115.5 ms in this log), and only a faster
+`FromObject` (out of scope for build 35) would reduce it.
+
+**The change: a diagnostic line, nothing else.** `GameDataHooks.ProfileModified` (the `fastsave` hook, Android and PC, with the
+switch on or off) now hands every check of a gameProfile text of 16,384 characters or more to `RepeatedText`, which remembers per
+section (a `ConditionalWeakTable`: forgotten with the section) its last new text, the identity of the saved text that text was
+first compared with and whether the two differed. A save's first check (`DoSaveProfile`, right after `FromGameObject`) brings a
+new text object; its second (`SaveImplementation`) the same object again. A new text is compared with the section's previous one
+(ordinal: 0.07 ms for 622,242 characters on the development machine; estimated at about 1 ms on the phone), and the line says
+whether a skip of its `FromObject` would have kept the same text and whether it was compared before the previous save's text had
+become the saved one (the saved text is still the very object the previous text was compared with, and that one was a change).
+Made-up numbers:
+
+`[game] profile: repeated save in the GS World: its new gameProfile text is the same as the previous save's (622242 chars; FromObject
+1000.3 ms, ToString 115.5 ms; 1223.8 ms after the previous one): a skip of this FromObject would have kept the same text; the previous
+save's text was not the saved one yet (its POST not answered yet, or it failed), so this save compared with the older saved text
+(617068 chars); its own save checks again once the previous one is done (diagnostic only: nothing is skipped)`
+
+A new text that differs gets a line only when it was compared that way (`... is not the same as the previous save's (N chars, the
+previous M chars, first difference at char K; ...): a skip of this FromObject would have lost a change; ...`); a text the same as
+the previous one compared with an up-to-date saved text ends with `the previous save's text was already the saved one`. Ordinary
+saves (a new text after a saved one) get no line. At most 20 lines per process. The `[status]` data-hooks part gets, after the
+`fastsave` part: `; repeated saves: 1 new gameProfile text after an earlier one of the same section: 1 the same as the previous
+(1115.8 ms of FromObject and ToString), 0 other; 1 checked before the previous save's text was the saved one (then 1 found it saved,
+0 sent again)` (`found it saved`: the save's own check found the previous save's text saved, so no gameProfile POST; `sent again`:
+it did not, so the save was sent, the game's retry); `none yet (no second large gameProfile text of a section, or no 'fastsave'
+patch)` before the first. The memory it keeps: one profile text per gameProfile section (a reference, no copy; the section usually
+still holds it as its saved text). Without the `fastsave` patch there is no line.
+
+**What changes on the wire: nothing.** No request appears or disappears, and every `IsModified` answer is the one the code without
+the diagnostic gives (tests below). No IL change, no new setting, no change on PC beyond the same lines.
+
+**Evidence (tests).** `RepeatedSaveHookTests` (look-alikes, 5): the match-end sequence (the match-over save's two checks, the
+CloseConnection save's text the same characters in a new string, compared with the same old saved text: "modified", one line with
+its World, `FromObject` and `ToString` times, then its own check after the first save was answered: "the same text", `1 found it
+saved`); the failure path (the first save failed, the saved text did not move: the second save's own check is still "modified",
+`1 sent again`; with the switch off the same line and the game's compare for every check); an ordinary save gets no line, the same
+text as a saved one says `already the saved one`, another text compared too early says `would have lost a change` with the first
+differing character; only large gameProfile texts count, the 20-line limit, `Reset`; each section has its own history.
+`RealFastSavePatchTests.TheMatchEndSequenceKeepsTheShippedAnswers` (the game's own `GameProfileSection` and `ProfileSection.IsModified`,
+patched and shipped): the same sequence gives the shipped answers at every step (`True, True, True, False` when the first POST was
+answered, `True` four times when it failed), with the switch on and off; four lines and the status counts. `FastSaveHookTests`'
+first test now counts only its `json normalize` lines (its one section repeats texts, so it also gets `profile: repeated save` lines).
+
+**Tests (part 2).** Tests 1671 (1655 passed), Embed 1541 (1538 passed; 6 new), PcKit 64 (all passed), PcSpike 62 (61 passed);
+the solution, the embedded DLL against the APK's assemblies and the PC server DLL built with no error. The 20 failures are the
+known environmental ones (as in part 1): 13 need the Android data pack, 2 real-client end-to-end tests fall back to the synthetic
+dump, and 5 read Steam files this partial copy lacks (Tests `RealPcDataPackDecodes`; Embed `TheDepotTopLevelIsTheRealInstalls`,
+`TheDepotNamesAreTheRealOnes`, `RealPcGameLoadTests`; PcSpike the data view). The Embed suite ran in three foreground runs
+(Patcher.Pc 194, the other Patcher tests 323, the rest 1024). ILVerify ran (not skipped: the `IlVerifyAcceptsThePatchedMethods`
+tests, `fastsave`'s `Methods verified: 3` among them, and PcSpike's `MarkerPatchTests`); no patched IL changed in this part.
+
+**Defaults after this part:** part 1's (no new patch, no new setting).
+
+**Not checked:** on a phone or on Windows. The cost of the compare on the phone's Mono (estimated). Whether the CloseConnection
+save's text is the same as the match-over save's at every match end (the new line says, per match).
+
+**Checklist (phone, part 2):** one bot match with the default settings, back to the menu. In bootstrap.log, right after the GS
+CloseConnection save's `json normalize: skipped: ... the lengths differ: modified` line, one `profile: repeated save in the GS World:
+its new gameProfile text is the same as the previous save's (...): a skip of this FromObject would have kept the same text; the
+previous save's text was not the saved one yet (...)` line, then the `the same text: not modified` line of its `SaveImplementation`;
+the `[status]` part `repeated saves: 1 new gameProfile text ...: 1 the same as the previous (...), 0 other; 1 checked before ...
+(then 1 found it saved, 0 sent again)`. The TS World's saves (handshake, pause, resume) normally get no line. A `... is not the same
+as the previous save's ...: a skip of this FromObject would have lost a change` line at a match end would show that a skip is not
+safe; a `sent again` count would show a failed save retried as before. Several matches with `the same` at every match end support,
+but do not prove, a later skip.
+
+**Open (part 2):** the CloseConnection save's `FromObject` and `ToString` (about 1.1 s per match end) until a write barrier or a
+faster `FromObject` makes a skip provable; the docs of build 34 part 3 still expect one `the same text` line for the CloseConnection
+save where the log shows `modified` then `the same text` (part 3).
 
 ## Build 34 (December 2026): issue #21 follow-up after the owner's build-33 log: one count per match, closing lines for the last match, thread names, the listener NRE filtered (part 1); thermal status and CPU frequency in the logs (part 2); profile saves without the needless normalize and log encodes, patch `fastsave` (part 3)
 

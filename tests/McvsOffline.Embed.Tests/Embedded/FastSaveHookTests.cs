@@ -142,7 +142,10 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(2, GameDataHooks.ProfileModified(section, "", big));
                 Assert.Equal(0, GameDataHooks.ProfileModified(null, "", ""));            // the same (empty) text, no section
 
-                // Lines only for texts of NormalizeLogMinChars or more, saying what was decided.
+                // Lines only for texts of NormalizeLogMinChars or more, saying what was decided. (Build 35 part 2: this one section's
+                // repeated texts also get "profile: repeated save" lines, tested in RepeatedSaveHookTests.)
+                Assert.Contains(lines, l => l.StartsWith("profile: repeated save: ", StringComparison.Ordinal));
+                lines = lines.Where(l => l.StartsWith("json normalize: ", StringComparison.Ordinal)).ToList();
                 Assert.Equal("json normalize: skipped: ProfileSection.IsModified of a GameProfileSection, 70000 chars saved and 70000 chars now: the same text: " +
                              "not modified, no normalize (fastsave); thread ", lines[0].Substring(0, lines[0].IndexOf("; thread ", StringComparison.Ordinal) + "; thread ".Length));
                 Assert.Contains(lines, l => l.StartsWith("json normalize: skipped: ProfileSection.IsModified of a GameProfileSection, 70000 chars saved and 70001 chars now: " +

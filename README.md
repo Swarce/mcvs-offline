@@ -295,7 +295,10 @@ own log lines (setting "Faster profile saves", on by default; how much it saves 
 (in progress) makes the bot spawn of a match cheaper: the bots that fill a match share one read of your profile, each with
 its own copy, instead of reading it again for every bot (setting "Faster bot spawn", on by default; estimated at a few
 tenths of a second of the 5.7 s pause in the owner's log, not measured on a phone yet), and times every step of the bot
-spawn in the log to find where the rest of that pause goes.
+spawn in the log to find where the rest of that pause goes. Its second part looked for a cheaper save at the end of a
+match (the match server saves the whole profile twice there) and found no change that is safe for every match: the second
+save is the game's retry when the first one fails, and it also saves the play time since the first; so both saves stay,
+and a new log line says at each match end whether the second save's profile was the same as the first's.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).
