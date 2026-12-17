@@ -179,6 +179,82 @@ namespace McvsOffline.Server.Services.Admin
         public const string FastSpawnKey = "embedded.bots.fastSpawn";
 
         /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): true (the default) lets every bot prefer an operator no other player of the match uses
+        /// (the game's own filters and class cap still apply); false is the game's own order. Read by the embedded host at start
+        /// (McvsOffline.BotMercHooks). Both platforms.
+        /// </summary>
+        public const string DistinctOperatorsKey = "embedded.bots.distinctOperators";
+
+        /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): true (the default) counts the player's own operator as used, so bots avoid it too (a
+        /// bot whose operator the player switches to changes at its next death, never while alive). Both platforms.
+        /// </summary>
+        public const string AvoidPlayerOperatorKey = "embedded.bots.avoidPlayerOperator";
+
+        /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): the chance per bot (0 to 1, default 0.02) that it may play the same operator as a bot of
+        /// its own team; at most one such duplicate per match (with 7 bots about 1 match in 8). Both platforms.
+        /// </summary>
+        public const string DuplicateOperatorChanceKey = "embedded.bots.duplicateOperatorChance";
+
+        /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): true (the default) writes one "bots: data" line per start (the AI tables, the bot's
+        /// cooldown and respawn delay, DefaultProfile.tx's size and components); data only. Both platforms.
+        /// </summary>
+        public const string BotDataDiagnosticsKey = "embedded.bots.dataDiagnostics";
+
+        /// <summary>
+        /// Build 36 part 2 (patch 'botpersona'): true (the default) gives every bot a play style and a temperament (per-bot tactical
+        /// settings around the game's own, the team's average aim unchanged); false gives every bot the game's settings. Read by the
+        /// embedded host at start (McvsOffline.BotPersonaHooks). Both platforms.
+        /// </summary>
+        public const string BotPersonalitiesKey = "embedded.bots.personalities";
+
+        /// <summary>
+        /// Build 36 part 2 (patch 'botpersona'): how much each bot's play-style settings vary around the style (0 to 0.3, default 0.15:
+        /// each factor times a draw between 0.85 and 1.15). The aim spread is fixed (±10 %, team mean unchanged). Both platforms.
+        /// </summary>
+        public const string BotPersonalityJitterKey = "embedded.bots.personalityJitter";
+
+        /// <summary>
+        /// Build 36 part 2 (patch 'botpersona'): true lets one ally bot (in your team only) be a Bodyguard that follows you and
+        /// protects you; false (the default) never. Enemy bots never get it. Both platforms.
+        /// </summary>
+        public const string BotBodyguardKey = "embedded.bots.bodyguard";
+
+        /// <summary>
+        /// Build 36 part 3 (patch 'botemotes'): how often bots use the game's emotes (wave, laugh, voice line, and for ally bots the
+        /// team callouts): off, calm, normal (the default: at most 3 per minute for the whole match, ally callouts included, silence
+        /// the usual outcome) or lively. Read by the embedded host at start (McvsOffline.BotEmoteHooks). Both platforms.
+        /// </summary>
+        public const string BotEmotesKey = "embedded.bots.emotes";
+
+        /// <summary>
+        /// Build 36 part 3 (patch 'botemotes'): a device test (default false): the first enemy bot of a match waves at its first spawn
+        /// and laughs at its first kill of the player, outside the limits, and the log says whether each was sent. Both platforms.
+        /// </summary>
+        public const string BotEmoteProbeKey = "embedded.bots.emoteProbe";
+
+        /// <summary>
+        /// Build 36 part 4 (patch 'botloadout'): each bot's profile is made from the game's DefaultProfile.tx plus only what a bot uses
+        /// of the player's profile (merc entries, gears, MMR, trophies, Xp, division, league), checked per room at run time (any failed
+        /// check: build 35's copy). Default true. Read by the embedded host at start (McvsOffline.BotLoadoutHooks). Both platforms.
+        /// </summary>
+        public const string BotGeneratedProfileKey = "embedded.bots.generatedProfile";
+
+        /// <summary>Build 36 part 4: each bot's skins and weapon camos drawn from the ones the player owns for that operator (default true).</summary>
+        public const string BotLoadoutVarietyKey = "embedded.bots.loadoutVariety";
+
+        /// <summary>Build 36 part 4: each bot may also use a different weapon the player owns for that operator (default false: it changes strength).</summary>
+        public const string BotWeaponVarietyKey = "embedded.bots.weaponVariety";
+
+        /// <summary>
+        /// Build 36 part 4: a generated bot's displayed operators are unlocked without the game building every operator first (default
+        /// true; a bot with an equipped weapon it does not own gets the game's unlock).
+        /// </summary>
+        public const string BotCheapUnlockKey = "embedded.bots.cheapUnlock";
+
+        /// <summary>
         /// Read by the embedded host (AdminHost.SettingsMenuTrim) each time the game's Settings menu opens: SOCIAL MEDIA, FORUM,
         /// CUSTOMER CARE (and MORE GAMES) hidden and the tiles left centred (docs/design/settings-menu.md §3.2). Both platforms.
         /// </summary>
@@ -806,6 +882,64 @@ namespace McvsOffline.Server.Services.Admin
                      + "large profile takes a moment while the match loads). The bots and their profiles are the same either way. Off: "
                      + "the game's own read for every bot, for a comparison. The log times every bot spawn either way. Needs a build "
                      + "with the 'botspawn' patch (build 35 or later)."),
+                // Read by the embedded host at start (BotMercHooks.ConfigureBotMercs; patch 'botmercs', build 36).
+                Bool("gameplay", DistinctOperatorsKey, "Bots play different operators", true, Restart,
+                     "On (the default): each bot prefers an operator that no other player of the match plays, so a match shows many "
+                     + "different operators. The game's own rules still apply (which operators bots may use, at most a few of one class "
+                     + "per team). A bot changes its operator only while it is dead, never in the middle of a fight. Off: the game's own "
+                     + "choice, where several bots can play the same operator. Needs a build with the 'botmercs' patch (build 36 or later)."),
+                Bool("gameplay", AvoidPlayerOperatorKey, "Bots avoid your operator", true, Restart,
+                     "On (the default): bots also avoid the operator you play. If you switch to an operator a bot is playing, that bot "
+                     + "changes at its next death. Off: bots may play your operator. Needs 'Bots play different operators' on."),
+                Chance(Number("gameplay", DuplicateOperatorChanceKey, "Chance of a repeated operator in a team", 0, 1, 0.01, Restart,
+                       "The chance for each bot that it may play the same operator as a bot of its own team, which puts that team at a "
+                       + "slight disadvantage. At most one such bot per match. 0.02 (the default) gives about 1 match in 8; 0 never; 1 in "
+                       + "nearly every match. The game's class rule can still refuse it."), 0.02),
+                // Read by the embedded host at start (BotPersonaHooks.ConfigureBotPersona; patch 'botpersona', build 36).
+                Bool("gameplay", BotPersonalitiesKey, "Bot personalities", true, Restart,
+                     "On (the default): each bot gets its own play style (for example a rusher, a marksman who keeps its distance, a "
+                     + "bot that plays the objective, a careful survivor) and a temperament, so bots behave differently from one another. "
+                     + "Their aim is still set by the game's difficulty for your level, only spread a little between the bots of a team "
+                     + "(the team's average aim unchanged), and the cover and target choices of that difficulty are kept; how much the "
+                     + "play styles change a bot's strength is not measured yet. Bots also react to how their match goes (more careful after dying twice, bolder "
+                     + "after a kill streak, back to the objective when their team is far behind). Off: every bot plays with the game's "
+                     + "own settings. Needs a build with the 'botpersona' patch (build 36 or later)."),
+                Chance(Number("gameplay", BotPersonalityJitterKey, "How much bots of one style differ", 0, 0.3, 0.01, Restart,
+                       "How much two bots of the same play style differ from each other: 0.15 (the default) varies each setting of the "
+                       + "style by up to 15 % either way; 0 makes them identical; 0.3 is the most. Aim is not affected. Needs 'Bot "
+                       + "personalities' on."), 0.15),
+                Bool("gameplay", BotBodyguardKey, "A bodyguard bot in your team", false, Restart,
+                     "On: one bot of your own team may be a bodyguard that follows you and protects you. Off (the default): no "
+                     + "bodyguard. Enemy bots never follow or protect anyone. Needs 'Bot personalities' on."),
+                // Read by the embedded host at start (BotEmoteHooks.ConfigureBotEmotes; patch 'botemotes', build 36).
+                Choice("gameplay", BotEmotesKey, "Bot emotes", "normal", Restart,
+                       "How often bots use the game's emotes. An enemy bot may wave or laugh after it killed you; ally bots may call out "
+                       + "their ultimate, a capture or a thank-you. Most of the time a bot stays silent, never while you are fighting. "
+                       + "Normal (the default): at most 3 per minute for the whole match. Calm: at most 1 per minute. Lively: up to 5 per "
+                       + "minute. Off: bots never emote. While an emote's voice line plays, the game lowers its other sounds a little. Needs "
+                       + "a build with the 'botemotes' patch (build 36 or later).",
+                       "off", "calm", "normal", "lively"),
+                Bool("gameplay", BotEmoteProbeKey, "Bot emote test", false, Restart,
+                     "A test for bug reports: the first enemy bot of each match waves when it first appears and laughs the first time "
+                     + "it kills you, and the log says whether each was sent. Off (the default) for normal play."),
+                // Read by the embedded host at start (BotLoadoutHooks.ConfigureBotLoadout; patch 'botloadout', build 36).
+                Bool("gameplay", BotGeneratedProfileKey, "Lighter bot profiles", true, Restart,
+                     "On (the default): each bot's profile is made from the game's own starter profile plus only what a bot uses of "
+                     + "yours (your operators, their levels, upgrades, weapons, gear and skins, your rating and trophies), instead of a "
+                     + "full copy of your whole profile. This shortens the pause when a match with bots starts, but a pause of a few "
+                     + "seconds remains. Bots stay as strong as before. If a check fails for a match, that match uses the full copy "
+                     + "(build 35), and the log says why. Off: always the full copy. Needs a build with the 'botloadout' patch (build 36 "
+                     + "or later)."),
+                Bool("gameplay", BotLoadoutVarietyKey, "Bots wear different skins", true, Restart,
+                     "On (the default): each bot wears a skin and a weapon camo picked from the ones you own for its operator (on a "
+                     + "profile with everything unlocked, any of them). Off: bots wear what you equipped. Needs 'Lighter bot profiles' on."),
+                Bool("gameplay", BotWeaponVarietyKey, "Bots use different weapons", false, Restart,
+                     "On: a bot may use another weapon you own for its operator. This can make bots a little stronger or weaker. Off "
+                     + "(the default): bots use the weapon you equipped. Needs 'Lighter bot profiles' on."),
+                Bool("gameplay", BotCheapUnlockKey, "Quicker bot operator unlock", true, Restart,
+                     "On (the default): when a match with bots starts, each bot's operators are unlocked without the game building "
+                     + "every operator first, which saves time in the start pause. The result is the same. Off: the game's own unlock. "
+                     + "Needs 'Lighter bot profiles' on."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "
@@ -971,6 +1105,11 @@ namespace McvsOffline.Server.Services.Admin
                      + "itself off. Turn it on, restart the game, play until the problem shows, then save the logs for your report. "
                      + "The dumps can make those hitches noticeably longer (a dump pauses the game while it runs), and the larger "
                      + "log costs some speed."),
+                // Build 36 part 1 (patch 'botmercs'): read by the embedded host at start (BotMercHooks.ConfigureBotMercs).
+                Bool("diagnostics", BotDataDiagnosticsKey, "Bot data line in the log", true, Restart,
+                     "On (the default): once per start, at the first bot match, the log gets one line about the game's bot data (the size "
+                     + "of the bot tables, the operator cooldown, the default bot profile's parts). It reads data only and helps the next "
+                     + "builds. Off: no such line."),
                 Confirmed(Integer("diagnostics", "storage.backups.keep", "Automatic backups kept", 20, 0, 200, 1, Live,
                                   "Per account. Counts only the automatic backups taken every N minutes; backups before imports, "
                                   + "restores, risky settings and events, and your own backups are kept separately. "
@@ -1052,6 +1191,13 @@ namespace McvsOffline.Server.Services.Admin
             def.Min = min;
             def.Max = max;
             def.Step = step;
+            return def;
+        }
+
+        /// <summary>A number whose default is not 1.</summary>
+        private static SettingDefinition Chance(SettingDefinition def, double defaultValue)
+        {
+            def.Default = defaultValue;
             return def;
         }
 

@@ -203,6 +203,19 @@ namespace McvsOffline.Patcher
                 "                          botspawn  the bots of one room share one read of the human's profile text, each\n" +
                 "                                   with its own copy, and the room's bot spawns are timed per phase in the log\n" +
                 "                                   (settings.json embedded.bots.fastSpawn, default true; Game.dll)\n" +
+                "                          botmercs  every bot prefers an operator no other player of the match uses, with a\n" +
+                "                                   rare same-team duplicate (settings.json embedded.bots.distinctOperators,\n" +
+                "                                   avoidPlayerOperator, duplicateOperatorChance; Game.dll)\n" +
+                "                          botpersona  every bot gets a play style and a temperament, its aim at\n" +
+                "                                   the team's average (settings.json embedded.bots.personalities,\n" +
+                "                                   personalityJitter, bodyguard; Game.dll)\n" +
+                "                          botemotes  bots wave, laugh and call out now and then, calmly (needs\n" +
+                "                                   botpersona; settings.json embedded.bots.emotes off|calm|normal|lively,\n" +
+                "                                   emoteProbe; Game.dll)\n" +
+                "                          botloadout  each bot's profile is the game's DefaultProfile.tx plus the\n" +
+                "                                   player's merc entries and gears, checked per room (needs botspawn;\n" +
+                "                                   settings.json embedded.bots.generatedProfile, loadoutVariety,\n" +
+                "                                   weaponVariety, cheapUnlock; Game.dll)\n" +
                 "                        'none' = only the mandatory patches (server hook, headless TS/GS fixes, server physics),\n" +
                 "                        'all' = everything (the default set plus lan, forum and botmove), 'default' = the\n" +
                 "                        default set,\n" +

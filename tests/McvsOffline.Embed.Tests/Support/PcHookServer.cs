@@ -224,7 +224,15 @@ namespace McvsOffline
             var ports = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "PortHooks.cs"), parse);
             // So are the build-30 data hooks ('crmtables', 'jsonnorm').
             var data = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "GameDataHooks.cs"), parse);
-            var compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, ports, data }, references,
+            // And the build-36 bot operator hooks ('botmercs').
+            var mercs = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotMercHooks.cs"), parse);
+            // And the build-36 bot persona hooks ('botpersona').
+            var persona = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotPersonaHooks.cs"), parse);
+            // And the build-36 part 3 bot emote hooks ('botemotes').
+            var emotes = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotEmoteHooks.cs"), parse);
+            // And the build-36 part 4 bot loadout hooks ('botloadout').
+            var loadout = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotLoadoutHooks.cs"), parse);
+            var compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, ports, data, mercs, persona, emotes, loadout }, references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, deterministic: true));
             using (var stream = new MemoryStream())
             {

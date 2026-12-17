@@ -85,11 +85,35 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal("always", GameHooks.StepGateMode);
                 // Build 27: patch 'botmove' is in the PC default set; its switch is written on.
                 var bots = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["bots"];
-                Assert.Equal(new[] { "moveFromRest", "fastSpawn" }, bots.Keys.ToArray());
+                Assert.Equal(new[] { "moveFromRest", "fastSpawn", "distinctOperators", "avoidPlayerOperator", "duplicateOperatorChance", "dataDiagnostics",
+                                     "personalities", "personalityJitter", "bodyguard", "emotes", "emoteProbe", "generatedProfile", "loadoutVariety", "weaponVariety", "cheapUnlock" },
+                             bots.Keys.ToArray());
                 Assert.Equal(true, bots["moveFromRest"]);
                 // Build 35: patch 'botspawn' is in the PC default set; its switch is written on next to moveFromRest.
                 Assert.Equal(true, bots["fastSpawn"]);
                 Assert.True(GameDataHooks.FastSpawn);
+                // Build 36 part 1: patch 'botmercs' is in the PC default set; its four switches are written after fastSpawn.
+                Assert.Equal(true, bots["distinctOperators"]);
+                Assert.Equal(true, bots["avoidPlayerOperator"]);
+                Assert.Equal(0.02, Convert.ToDouble(bots["duplicateOperatorChance"], System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal(true, bots["dataDiagnostics"]);
+                Assert.True(BotMercHooks.DistinctOperators);
+                // Build 36 part 2: patch 'botpersona' is in the PC default set; its three switches follow.
+                Assert.Equal(true, bots["personalities"]);
+                Assert.Equal(0.15, Convert.ToDouble(bots["personalityJitter"], System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal(false, bots["bodyguard"]);
+                Assert.True(BotPersonaHooks.Personalities);
+                Assert.False(BotPersonaHooks.Bodyguard);
+                // Build 36 part 3: patch 'botemotes' is in the PC default set; its two switches follow.
+                Assert.Equal("normal", bots["emotes"]);
+                Assert.Equal(false, bots["emoteProbe"]);
+                Assert.Equal(BotEmoteHooks.LevelNormal, BotEmoteHooks.Level);
+                // Build 36 part 4: patch 'botloadout' is in the PC default set; its four switches follow.
+                Assert.Equal(true, bots["generatedProfile"]);
+                Assert.Equal(true, bots["loadoutVariety"]);
+                Assert.Equal(false, bots["weaponVariety"]);
+                Assert.Equal(true, bots["cheapUnlock"]);
+                Assert.True(BotLoadoutHooks.GeneratedProfile);
                 Assert.Contains("\nbots: no MoveTo ramp call", host.DescribeState());
                 Assert.Contains("; settings embedded.bots.moveFromRest true", host.DescribeState());
                 // Build 34: patch 'fastsave' is in the PC default set too; its switch is written on next to gsMatchAutoSave.

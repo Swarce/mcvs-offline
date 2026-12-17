@@ -42,12 +42,12 @@ namespace McvsOffline.Patcher.Core
             "hook-pc",
             "headless", "store", "signatures", "inbox", "adminpage", "forum",
             "headless-engine", "physics", "quicklaunch", "headless-diag", "nativeonline", "waits", "adminlink", "graphics", "gameload",
-            "geo", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn",
+            "geo", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes", "botloadout",
         };
 
         private static readonly PatchIds PcIds = new PatchIds(
             new[] { "hook-pc", "headless", "headless-engine", "physics", "quicklaunch", "headless-diag", "graphics", "gameload" },
-            new[] { "nativeonline", "waits", "adminlink", "geo", "store", "signatures", "inbox", "adminpage", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn" },
+            new[] { "nativeonline", "waits", "adminlink", "geo", "store", "signatures", "inbox", "adminpage", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes", "botloadout" },
             new[] { "forum" },
             new[] { "hook", "finder", "finderport", "lan", "debloat", "targetsdk", "game" });
 
@@ -74,6 +74,24 @@ namespace McvsOffline.Patcher.Core
             return "patch '" + id + "' was " + Removed[id] + ": ignored";
         }
 
+        /// <summary>The patches that need another patch of the same run (the patch itself refuses too, at its site).</summary>
+        public static readonly IReadOnlyDictionary<string, string> Needs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["botloadout"] = "botspawn",
+            ["botemotes"] = "botpersona",
+        };
+
+        /// <summary>
+        /// Refuses a selection with a patch whose prerequisite (<see cref="Needs"/>) is not selected, before anything is read or
+        /// written: an <see cref="ArgumentException"/> that names both.
+        /// </summary>
+        public static void CheckNeeds(ICollection<string> ids)
+        {
+            foreach (KeyValuePair<string, string> n in Needs)
+                if (ids.Contains(n.Key) && !ids.Contains(n.Value))
+                    throw new ArgumentException("patch '" + n.Key + "' needs patch '" + n.Value + "': add it to --patch (or use the default set)");
+        }
+
         public static PatchIds Ids(BuildProfile build)
         {
             if (build == null) throw new ArgumentNullException(nameof(build));
@@ -95,6 +113,7 @@ namespace McvsOffline.Patcher.Core
                     throw new ArgumentException("unknown patch '" + id + "' for build " + build.Id);
                 chosen.Add(id);
             }
+            CheckNeeds(chosen);
             if (!build.IsPc) return ApkPatcher.SelectPatches(chosen).AsReadOnly();
             return PcOrder.Where(chosen.Contains).Select(CreatePc).ToList().AsReadOnly();
         }
@@ -128,6 +147,10 @@ namespace McvsOffline.Patcher.Core
                 case "gsautosave": return new GsAutoSavePatch();
                 case "fastsave": return new FastSavePatch();
                 case "botspawn": return new BotSpawnPatch();
+                case "botmercs": return new BotMercsPatch();
+                case "botpersona": return new BotPersonaPatch();
+                case "botemotes": return new BotEmotesPatch();
+                case "botloadout": return new BotLoadoutPatch();
                 default: throw new ArgumentException("unknown PC patch '" + id + "'");
             }
         }

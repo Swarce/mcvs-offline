@@ -54,12 +54,20 @@ namespace McvsOffline.Patcher
         /// request log lines a summary of long parameters instead of their URL encoding (Patches.FastSavePatch: every profile save;
         /// settings embedded.profile.fastSave). Build 35: "botspawn" lets the bots of one room share one read of the human's profile
         /// text, each with its own copy, and times the room's bot spawns per phase (Patches.BotSpawnPatch: the 5.7 s CloseRoom stall;
-        /// settings embedded.bots.fastSpawn).
+        /// settings embedded.bots.fastSpawn). Build 36: "botmercs" lets every bot prefer an operator no other player of the match uses,
+        /// with a rare budgeted same-team duplicate (Patches.BotMercsPatch; settings embedded.bots.distinctOperators,
+        /// avoidPlayerOperator, duplicateOperatorChance, dataDiagnostics). Build 36 part 2: "botpersona" gives every bot a play style
+        /// and a temperament, its aim at the team's average (Patches.BotPersonaPatch; settings embedded.bots.personalities,
+        /// personalityJitter, bodyguard). Build 36 part 3: "botemotes" lets bots use the game's emotes now and then, calmly, sent from
+        /// botpersona's tick (Patches.BotEmotesPatch; needs "botpersona"; settings embedded.bots.emotes, emoteProbe). Build 36 part 4:
+        /// "botloadout" makes each bot's profile from the game's DefaultProfile.tx plus the player's merc entries and gears instead of a
+        /// copy of the player's whole profile (Patches.BotLoadoutPatch; needs "botspawn"; settings embedded.bots.generatedProfile,
+        /// loadoutVariety, weaponVariety, cheapUnlock).
         /// </summary>
         public static readonly string[] DefaultPatches =
         {
             "nativeonline", "waits", "geo", "finder", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "graphics", "targetsdk", "game",
-            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn",
+            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes", "botloadout",
         };
 
         /// <summary>
@@ -71,7 +79,7 @@ namespace McvsOffline.Patcher
         public static readonly string[] OptionalPatches =
         {
             "nativeonline", "waits", "geo", "finder", "lan", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "targetsdk", "forum",
-            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn",
+            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes", "botloadout",
         };
 
         /// <summary>

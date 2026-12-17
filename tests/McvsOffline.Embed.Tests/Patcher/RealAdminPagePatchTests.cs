@@ -577,9 +577,17 @@ namespace McvsOffline
             SyntaxTree tree = CSharpSyntaxTree.ParseText(RealGamePatchTests.HookServerSource, parse);
             // Build 30: the data hooks ('crmtables', 'jsonnorm') are the real file (mscorlib and System of the game's BCL).
             SyntaxTree data = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "GameDataHooks.cs"), parse);
+            // Build 36: the bot operator hooks ('botmercs') are the real file too (System only).
+            SyntaxTree mercs = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotMercHooks.cs"), parse);
+            // Build 36 part 2: the bot persona hooks ('botpersona') too (System only).
+            SyntaxTree persona = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotPersonaHooks.cs"), parse);
+            // Build 36 part 3: and the bot emote hooks ('botemotes').
+            SyntaxTree emotes = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotEmoteHooks.cs"), parse);
+            // Build 36 part 4: and the bot loadout hooks ('botloadout').
+            SyntaxTree loadout = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotLoadoutHooks.cs"), parse);
             var bcl = new List<MetadataReference> { MetadataReference.CreateFromFile(Path.Combine(refs, "mscorlib.dll")) };
             if (File.Exists(Path.Combine(refs, "System.dll"))) bcl.Add(MetadataReference.CreateFromFile(Path.Combine(refs, "System.dll")));
-            CSharpCompilation compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, data }, bcl,
+            CSharpCompilation compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, data, mercs, persona, emotes, loadout }, bcl,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
             using (var stream = new MemoryStream())
             {

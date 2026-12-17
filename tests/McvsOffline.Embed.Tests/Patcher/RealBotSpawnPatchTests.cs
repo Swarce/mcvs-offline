@@ -326,8 +326,9 @@ namespace McvsOffline.Embed.Tests.Patcher
 
             Assert.Contains(PatchPlan.For(BuildProfile.Android1_17_32, McvsOffline.Patcher.PatcherOptions.DefaultPatches), p => p is BotSpawnPatch);
             Assert.Contains(PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default), p => p is BotSpawnPatch);
-            Assert.Equal("botspawn", McvsOffline.Patcher.PatcherOptions.DefaultPatches.Last());
-            Assert.Equal("botspawn", PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default).Last().Id);
+            // Build 36: 'botmercs', 'botpersona', 'botemotes' and 'botloadout' (which needs it) come after it in both default sets.
+            Assert.Equal(new[] { "botspawn", "botmercs", "botpersona", "botemotes", "botloadout" }, McvsOffline.Patcher.PatcherOptions.DefaultPatches.Skip(McvsOffline.Patcher.PatcherOptions.DefaultPatches.Length - 5));
+            Assert.Equal(new[] { "botspawn", "botmercs", "botpersona", "botemotes", "botloadout" }, PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default).Select(p => p.Id).Reverse().Take(5).Reverse());
         }
 
         [Fact]
@@ -577,10 +578,16 @@ namespace McvsOffline.Embed.Tests.Patcher
             {
                 object master = bots.Reader.Read(text);
                 MethodInfo copyMethod = master.GetType().GetMethod("Copy");
-                read = Best(() => bots.Reader.Read(text), 5);
-                copy = Best(() => copyMethod.Invoke(master, null), 5);
+                // Build 36: interleaved, best of 9 (with the suite's other tests in parallel on a 4-core machine, two back-to-back
+                // best-of-5 series could see different loads and flip the comparison; alone the ratio is 57-74 %).
+                read = copy = double.MaxValue;
+                for (int i = 0; i < 9; i++)
+                {
+                    read = Math.Min(read, Best(() => bots.Reader.Read(text), 1));
+                    copy = Math.Min(copy, Best(() => copyMethod.Invoke(master, null), 1));
+                }
             }
-            output.WriteLine(string.Format(CultureInfo.InvariantCulture, "the {0}-char unlock-all profile on net8, best of 5: a read {1:F1} ms ('templates' applied), a TNode.Copy of it {2:F1} ms ({3:F0}% of a read)",
+            output.WriteLine(string.Format(CultureInfo.InvariantCulture, "the {0}-char unlock-all profile on net8, best of 9 interleaved: a read {1:F1} ms ('templates' applied), a TNode.Copy of it {2:F1} ms ({3:F0}% of a read)",
                                            text.Length, read, copy, 100 * copy / read));
             Assert.True(copy < read, "copy " + copy + " ms, read " + read + " ms");
         }

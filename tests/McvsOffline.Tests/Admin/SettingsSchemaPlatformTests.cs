@@ -173,6 +173,134 @@ namespace McvsOffline.Tests.Admin
         }
 
         /// <summary>
+        /// Build 36 part 1 (patch 'botmercs'): different operators per bot, the player's operator avoided, a 0.02 duplicate chance
+        /// (0 to 1), right after the bot spawn switch, both platforms; the data line switch in Diagnostics, on by default.
+        /// </summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheBotOperatorKeysAreOnBothPlatformsWithTheirDefaults(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            Assert.Equal(order.IndexOf(SettingsSchema.FastSpawnKey) + 1, order.IndexOf(SettingsSchema.DistinctOperatorsKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.DistinctOperatorsKey) + 1, order.IndexOf(SettingsSchema.AvoidPlayerOperatorKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.AvoidPlayerOperatorKey) + 1, order.IndexOf(SettingsSchema.DuplicateOperatorChanceKey));
+            SettingDefinition distinct = gameplay.Keys.Single(k => k.Key == "embedded.bots.distinctOperators");
+            Assert.Equal(SettingsSchema.TypeBool, distinct.Type);
+            Assert.Equal(true, distinct.Default);
+            Assert.Equal(SettingsSchema.Restart, distinct.Apply);
+            Assert.Contains("'botmercs' patch", distinct.Help);
+            Assert.Contains("only while it is dead", distinct.Help);
+            SettingDefinition avoid = gameplay.Keys.Single(k => k.Key == "embedded.bots.avoidPlayerOperator");
+            Assert.Equal(true, avoid.Default);
+            Assert.Contains("at its next death", avoid.Help);
+            SettingDefinition chance = gameplay.Keys.Single(k => k.Key == "embedded.bots.duplicateOperatorChance");
+            Assert.Equal(SettingsSchema.TypeNumber, chance.Type);
+            Assert.Equal(0.02, chance.Default);
+            Assert.Equal(0.0, chance.Min);
+            Assert.Equal(1.0, chance.Max);
+            Assert.Contains("At most one such bot per match", chance.Help);
+            SettingDefinition data = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "diagnostics").Keys.Single(k => k.Key == SettingsSchema.BotDataDiagnosticsKey);
+            Assert.Equal(true, data.Default);
+            Assert.Equal(SettingsSchema.Restart, data.Apply);
+            foreach (string key in new[] { SettingsSchema.DistinctOperatorsKey, SettingsSchema.AvoidPlayerOperatorKey, SettingsSchema.DuplicateOperatorChanceKey })
+                Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key);
+        }
+
+        /// <summary>
+        /// Build 36 part 2 (patch 'botpersona'): personalities on, a 0.15 jitter (0 to 0.3), no bodyguard, right after the operator
+        /// keys, both platforms.
+        /// </summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheBotPersonaKeysAreOnBothPlatformsWithTheirDefaults(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            Assert.Equal(order.IndexOf(SettingsSchema.DuplicateOperatorChanceKey) + 1, order.IndexOf(SettingsSchema.BotPersonalitiesKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.BotPersonalitiesKey) + 1, order.IndexOf(SettingsSchema.BotPersonalityJitterKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.BotPersonalityJitterKey) + 1, order.IndexOf(SettingsSchema.BotBodyguardKey));
+            SettingDefinition personalities = gameplay.Keys.Single(k => k.Key == "embedded.bots.personalities");
+            Assert.Equal(SettingsSchema.TypeBool, personalities.Type);
+            Assert.Equal(true, personalities.Default);
+            Assert.Equal(SettingsSchema.Restart, personalities.Apply);
+            Assert.Contains("'botpersona' patch", personalities.Help);
+            Assert.Contains("the team's average aim unchanged", personalities.Help);
+            Assert.DoesNotContain("average strength stays the same", personalities.Help);   // review fix: only the aim is zero-sum
+            SettingDefinition jitter = gameplay.Keys.Single(k => k.Key == "embedded.bots.personalityJitter");
+            Assert.Equal(SettingsSchema.TypeNumber, jitter.Type);
+            Assert.Equal(0.15, jitter.Default);
+            Assert.Equal(0.0, jitter.Min);
+            Assert.Equal(0.3, jitter.Max);
+            SettingDefinition guard = gameplay.Keys.Single(k => k.Key == "embedded.bots.bodyguard");
+            Assert.Equal(false, guard.Default);
+            Assert.Contains("Enemy bots never follow or protect anyone", guard.Help);
+            foreach (string key in new[] { SettingsSchema.BotPersonalitiesKey, SettingsSchema.BotPersonalityJitterKey, SettingsSchema.BotBodyguardKey })
+                Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key);
+        }
+
+        /// <summary>
+        /// Build 36 part 3 (patch 'botemotes'): the emote level (off, calm, normal, lively; normal by default) and the probe (off by
+        /// default), right after the bodyguard key, both platforms.
+        /// </summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheBotEmoteKeysAreOnBothPlatformsWithTheirDefaults(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            Assert.Equal(order.IndexOf(SettingsSchema.BotBodyguardKey) + 1, order.IndexOf(SettingsSchema.BotEmotesKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.BotEmotesKey) + 1, order.IndexOf(SettingsSchema.BotEmoteProbeKey));
+            SettingDefinition emotes = gameplay.Keys.Single(k => k.Key == "embedded.bots.emotes");
+            Assert.Equal(SettingsSchema.TypeEnum, emotes.Type);
+            Assert.Equal("normal", emotes.Default);
+            Assert.Equal(new[] { "off", "calm", "normal", "lively" }, emotes.Options);
+            Assert.Equal(SettingsSchema.Restart, emotes.Apply);
+            Assert.Contains("'botemotes' patch", emotes.Help);
+            Assert.Contains("at most 3 per minute", emotes.Help);
+            Assert.Contains("never while you are fighting", emotes.Help);
+            SettingDefinition probe = gameplay.Keys.Single(k => k.Key == "embedded.bots.emoteProbe");
+            Assert.Equal(SettingsSchema.TypeBool, probe.Type);
+            Assert.Equal(false, probe.Default);
+            Assert.Equal(SettingsSchema.Restart, probe.Apply);
+            foreach (string key in new[] { SettingsSchema.BotEmotesKey, SettingsSchema.BotEmoteProbeKey })
+                Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key);
+        }
+
+        /// <summary>
+        /// Build 36 part 4 (patch 'botloadout'): generated bot profiles (on), skin variety (on), weapon variety (off) and the cheap unlock
+        /// (on), right after the emote probe, both platforms.
+        /// </summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheBotLoadoutKeysAreOnBothPlatformsWithTheirDefaults(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            string[] keys = { SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotLoadoutVarietyKey, SettingsSchema.BotWeaponVarietyKey, SettingsSchema.BotCheapUnlockKey };
+            Assert.Equal(new[] { "embedded.bots.generatedProfile", "embedded.bots.loadoutVariety", "embedded.bots.weaponVariety", "embedded.bots.cheapUnlock" }, keys);
+            Assert.Equal(order.IndexOf(SettingsSchema.BotEmoteProbeKey) + 1, order.IndexOf(keys[0]));
+            for (int i = 1; i < keys.Length; i++) Assert.Equal(order.IndexOf(keys[i - 1]) + 1, order.IndexOf(keys[i]));
+            bool[] defaults = { true, true, false, true };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                SettingDefinition d = gameplay.Keys.Single(k => k.Key == keys[i]);
+                Assert.Equal(SettingsSchema.TypeBool, d.Type);
+                Assert.Equal(defaults[i], d.Default);
+                Assert.Equal(SettingsSchema.Restart, d.Apply);
+                Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == keys[i]);
+            }
+            SettingDefinition generated = gameplay.Keys.Single(k => k.Key == keys[0]);
+            Assert.Contains("'botloadout' patch", generated.Help);
+            Assert.Contains("a pause of a few seconds remains", generated.Help);
+            Assert.Contains("can make bots a little stronger or weaker", gameplay.Keys.Single(k => k.Key == keys[2]).Help);
+        }
+
+        /// <summary>
         /// Build 27 (patch 'fpslimit'): the PC page's frame rate limit, right after the graphics profile keys; editable, applied at
         /// once, "game" by default, the choices of PcFrameRate.Options; never shown on another platform.
         /// </summary>

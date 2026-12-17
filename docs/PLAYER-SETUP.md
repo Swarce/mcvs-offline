@@ -78,7 +78,7 @@ The patcher prints every change it makes and finishes with a signature check. Us
 
 | Option | Meaning |
 |---|---|
-| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
+| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn,botmercs,botpersona,botemotes,botloadout` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
 | `--target-sdk 29` | The Android version the app declares it was built for (`targetsdk` patch). The default, 35, avoids Play Protect's "built for an older version of Android" warning up to Android 17; 36 also covers Android 18. For both the patcher also fixes the game's own Java code (`classes.dex`) where a newer target would make Android refuse it. `--target-sdk 29` keeps the game's own value and files, exactly as builds 9 and earlier: the fallback if something misbehaves on 35. By Android's rules a 29 build installs over a 35 build signed with the same key, but this has not been tried on a phone yet. 35 and 36 need `debloat` (so `--patch` without `debloat` also needs `--target-sdk 29`), and 36 also needs `game`. |
 | `--game-log all` | The game's own log at every level in logcat (`mono-stdout`), for bug reports; this is the default while the offline build is being tested. `--game-log fatal` keeps the game's original setting (fatal errors only). |
 | `--keystore <file.p12>` | Your signing key. Without it a key is created once in `~/.config/McvsOffline/` (Windows: `%APPDATA%\McvsOffline\`) and reused. |
@@ -164,6 +164,65 @@ What the patches do:
   single bot gets a little slower (a read, the check and a copy instead of one read). The patch also times every step of
   every bot in the log (one `bots: CloseRoom` line per match), to find out where the rest of the pause goes. The setting `embedded.bots.fastSpawn` (Settings page, Gameplay, "Faster bot spawn",
   on by default) turns the shared read off; the timing stays.
+- **botmercs** (build 36): the game lets several bots, or a bot and you, play the same operator. With the patch each bot
+  prefers an operator no other player of the match plays (yours included), then one only the other team plays, then the
+  least used one in its team. The game's own rules still decide which operators bots may use at all and how many of one
+  class a team may have, and the patch never adds an operator the game would not allow. A bot changes its operator only
+  while it is dead: if you switch to the operator a bot plays, that bot changes at its next death (the repeated operator
+  below included). Rarely, one bot per match may play the same operator as a bot of its own team (never yours), which puts that team at a slight disadvantage (the setting
+  `embedded.bots.duplicateOperatorChance`, 0.02 per bot by default: about 1 match in 8 at most, fewer when the game's class
+  rule refuses it). When a bot dies, the game puts its operator on a cooldown and would switch it to your highest-XP
+  operator it has not used; with the patch it takes a free one instead. The settings (Settings page, Gameplay): "Bots play
+  different operators" (`embedded.bots.distinctOperators`, on), "Bots avoid your operator"
+  (`embedded.bots.avoidPlayerOperator`, on) and "Chance of a repeated operator in a team"; each takes effect at the next
+  start. The log gets one `bots: operators match N` line per match (operator ids by team, yours marked `player merc`) and,
+  once per start, a `bots: data` line about the game's bot tables (Settings page, Diagnostics, "Bot data line in the log",
+  `embedded.bots.dataDiagnostics`). Not yet tried on a phone.
+- **botpersona** (build 36): in the game every bot of a match plays with the same settings, apart from its difficulty
+  (chosen from your rating). With the patch each bot gets a play style (for example a rusher who closes in, a marksman who
+  keeps its distance, a bot that plays the objective, a careful survivor, a flanker, a hot-head, or the game's own style)
+  and a temperament, so the bots of a match behave differently from one another. Aim still comes from the game's
+  difficulty for your level: it is only spread a little between the bots of a team (at most 10 % either way, the team's
+  average unchanged); the difficulty's own choices of when to take cover and which target to pick are kept, no style changes
+  how fast a bot moves while it fights, and the patch never touches health, damage, upgrades, ultimate charge or the respawn
+  delay. How much the play styles change a bot's strength is not measured yet. At most one bot per team is set to hunt (a
+  sniper counts), the others play the zones (in a mode without zones they hunt anyway). Bots also react to how
+  the match goes: more careful after two lives without a kill, bolder after three kills in a life, back to the zones when
+  their team is far behind. The settings (Settings page, Gameplay): "Bot personalities" (`embedded.bots.personalities`,
+  on), "How much bots of one style differ" (`embedded.bots.personalityJitter`, 0.15) and "A bodyguard bot in your team"
+  (`embedded.bots.bodyguard`, off; an enemy bot never follows or protects anyone); each takes effect at the next start.
+  The log gets one `bots: personas match N` line when a match's bots get their personas (style and temperament names, the
+  difficulty row, the team's aim average) and one `bots: persona results match N` line at its end (kills, deaths and
+  captures per style). Not yet tried on a phone: how much each style changes what a bot does depends on the game's data.
+- **botemotes** (build 36): in the game no bot ever uses an emote. With the patch bots use them now and then: an enemy bot
+  may wave or sometimes laugh after it killed you (rarely a voice line), ally bots may call out their ultimate (at most once
+  per bot every 4 minutes), a capture or a thank-you after you took out an enemy that was shooting them. It stays calm on
+  purpose: most events get no emote at all, a bot never emotes while it is in danger or while you are fighting (you took or
+  dealt damage in the last 4 seconds; the reaction to a bot killing you is the exception while you are dead, not once you
+  fight again after respawning), only one
+  bot reacts to an event, a reaction to a kill comes after the game's own kill voice line, and on "normal" there are at most 3
+  emotes per minute for the whole match, ally callouts included. While an emote's voice line plays, the game itself lowers its
+  other sounds a little. It needs `botpersona` (it runs in its per-bot update and uses the bots' temperaments). The settings
+  (Settings page, Gameplay): "Bot emotes" (`embedded.bots.emotes`: off, calm (at most 1 per minute), normal (the default),
+  lively (up to 5 per minute)) and "Bot emote test" (`embedded.bots.emoteProbe`, off; for a bug report: the first enemy bot
+  of each match waves when it first appears and laughs the first time it kills you); each takes effect at the next start.
+- **botloadout** (build 36): when a match with bots starts, the game used to give every bot a copy of your whole profile
+  (build 35 already read it only once per match). With the patch each bot's profile is the game's own starter profile
+  (`DefaultProfile.tx`) plus only what a bot uses of yours: your operators with their levels, upgrades, weapons, accessories,
+  gear slots and the gear in them, your rating, trophies, level, division and league. No kill signature is copied (the game
+  picks a bot's from its tables anyway). Bots stay as strong as before. Each bot wears a skin and a weapon camo picked from
+  the ones you own for its operator (on a profile with everything unlocked, any of them). The patch checks the starter
+  profile at every match start (no `@base`, not too large, the profile, League, Divisions and Gears parts present) and
+  your profile (operators and gear present); if a check fails, that match uses build 35's copy and the log says why. It
+  also unlocks the bots' operators without the game building every operator first. This shortens the pause at the start
+  of a match with bots, but a pause of a few seconds remains (each bot's game databases are still set up one by one). It
+  needs `botspawn`. The settings (Settings page, Gameplay): "Lighter bot profiles" (`embedded.bots.generatedProfile`, on),
+  "Bots wear different skins" (`embedded.bots.loadoutVariety`, on), "Bots use different weapons"
+  (`embedded.bots.weaponVariety`, off: a different weapon can make a bot a little stronger or weaker) and "Quicker bot
+  operator unlock" (`embedded.bots.cheapUnlock`, on); each takes effect at the next start. The `bots: CloseRoom` line of
+  each match start ends with `profile: generated (...)` or `profile: copied (reason)`. Not yet tried on a phone.
+  The log gets one `bots: emotes match N` line at the end of a match (counts only). Not yet tried on a phone: whether you see
+  and hear an enemy's emote is decided by the game's own data and screens; the test setting and the log line tell.
 - **inbox**: the inbox froze after the big unlock codes (`UNLOCKALL`, `UNLOCKPAID`, `UNLOCKCAMOS`, `UNLOCKACCESSORIES`
   and their parts): up to build 16 each code was one message with thousands of rewards, and the game built every one of
   them on opening the inbox and again every 10 seconds while it was open. Since build 17 the codes come through the
@@ -366,8 +425,8 @@ listeners' own faults at a stop get only a `[crash] unobserved task fault: ... n
 `bootstrap.log`, and the `[status]` lines say `exception reports written: N`); `exit-*` the system's
 record of a previous crash or freeze (the `[exit]` lines of `bootstrap.log` list how the last game processes ended, since
 build 35 with UTC times ending in `Z`, like every line's time). Since build 35 `bootstrap.log` also has one `[embedded] patch
-witnesses: ...` line that says which of the patches `botmove`, `crmtables`, `jsonnorm`, `templates`, `gsautosave`, `fastsave`
-and `botspawn` this APK has (`botmove` is not in the default set), and the `device:` parts show each CPU cluster's cap now
+witnesses: ...` line that says which of the patches `botmove`, `crmtables`, `jsonnorm`, `templates`, `gsautosave`, `fastsave`,
+`botspawn` and (since build 36) `botmercs` this APK has (`botmove` is not in the default set), and the `device:` parts show each CPU cluster's cap now
 (`cap .../.../...`: under its highest, the phone holds the cluster down) and the core the game thread last ran on. If a log
 file cannot be written, logcat says so (`[logfile] cannot write ... at stage ...`) and the file continues in the game's
 internal storage. Copying the folder over USB with a file manager on the PC can show stale sizes while the game runs;

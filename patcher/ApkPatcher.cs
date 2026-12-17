@@ -72,7 +72,7 @@ namespace McvsOffline.Patcher
             new WaitsPatch(), new GeoPatch(), new FinderPatch(), new LanPatch(), new StorePatch(), new SignaturesPatch(),
             new InboxPatch(), new AdminPagePatch(), new DebloatEnginePatch(), new AdminLinkPatch(), new ForumPatch(), new GraphicsPatch(),
             new BotMovePatch(), new CrmTablesPatch(), new JsonNormPatch(), new TemplatesPatch(), new GsAutoSavePatch(),
-            new FastSavePatch(), new BotSpawnPatch(),
+            new FastSavePatch(), new BotSpawnPatch(), new BotMercsPatch(), new BotPersonaPatch(), new BotEmotesPatch(), new BotLoadoutPatch(),
         };
 
         public static PatchReport Run(PatcherOptions options, Action<string> log)
@@ -222,6 +222,7 @@ namespace McvsOffline.Patcher
             var ids = new HashSet<string>(optional ?? new string[0], StringComparer.Ordinal);
             ids.UnionWith(headless ? PatcherOptions.MandatoryPatches : new[] { "hook" });
             if (ids.Contains("lan")) ids.Add("finder");
+            Core.PatchPlan.CheckNeeds(ids);
             return AllPatches.Where(p => ids.Contains(p.Id)).ToList();
         }
 

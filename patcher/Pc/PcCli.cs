@@ -220,7 +220,15 @@ namespace McvsOffline.Patcher.Pc
             "                        settings.json embedded.profile.fastSave false turns both off; since build 35 botspawn:\n" +
             "                        the bots of one room share one read of the human's profile text, each with its own copy,\n" +
             "                        and the room's bot spawns are timed per phase; settings.json embedded.bots.fastSpawn false\n" +
-            "                        gives every bot the game's own read)\n" +
+            "                        gives every bot the game's own read; since build 36 botmercs: every bot prefers an\n" +
+            "                        operator no other player of the match uses, with a rare same-team duplicate; settings.json\n" +
+            "                        embedded.bots.distinctOperators false gives the game's own order; botpersona: every\n" +
+            "                        bot gets a play style and a temperament, its aim at the team's average; settings.json\n" +
+            "                        embedded.bots.personalities false gives every bot the game's settings; botemotes:\n" +
+            "                        bots wave, laugh and call out now and then, calmly; settings.json\n" +
+            "                        embedded.bots.emotes off stops them; botloadout: each bot's profile is the game's\n" +
+            "                        DefaultProfile.tx plus the player's merc entries and gears, checked per room;\n" +
+            "                        settings.json embedded.bots.generatedProfile false gives build 35's copy)\n" +
             "  --dry-run             verify every patch site and print the SHA-256 of every file, write nothing\n" +
             "  --force               install on a build that is not the verified 6372049 (sites are still verified)\n" +
             "  --remove-data --yes   uninstall also deletes McvsOffline\\ (saves, settings, logs)\n\n" +

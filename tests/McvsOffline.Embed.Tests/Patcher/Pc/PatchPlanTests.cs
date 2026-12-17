@@ -18,7 +18,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         {
             PatchIds ids = PatchPlan.Ids(Pc);
             Assert.Equal(new[] { "gameload", "graphics", "headless", "headless-diag", "headless-engine", "hook-pc", "physics", "quicklaunch" }, Sorted(ids.Mandatory));
-            Assert.Equal(new[] { "adminlink", "adminpage", "botmove", "botspawn", "crmtables", "fastsave", "fpslimit", "geo", "gsautosave", "inbox", "jsonnorm", "nativeonline", "signatures", "store", "templates", "waits" }, Sorted(ids.Default));
+            Assert.Equal(new[] { "adminlink", "adminpage", "botemotes", "botloadout", "botmercs", "botmove", "botpersona", "botspawn", "crmtables", "fastsave", "fpslimit", "geo", "gsautosave", "inbox", "jsonnorm", "nativeonline", "signatures", "store", "templates", "waits" }, Sorted(ids.Default));
             Assert.Equal(new[] { "forum" }, Sorted(ids.Optional));
             Assert.Equal(new[] { "debloat", "finder", "finderport", "game", "hook", "lan", "targetsdk" }, Sorted(ids.Excluded));
         }
@@ -35,7 +35,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             {
                 "hook-pc", "headless", "store", "signatures", "inbox", "adminpage", "forum",
                 "headless-engine", "physics", "quicklaunch", "headless-diag", "nativeonline", "waits", "adminlink", "graphics", "gameload",
-                "geo", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn",
+                "geo", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes", "botloadout",
             }, full.Select(p => p.Id));
             Assert.Equal(new[] { "EngineBridge.dll", "Game.dll", "Gameloft.Engine.dll", "Gameloft.Util.dll", "Gameloft.Templates.dll", "Gameloft.OnlinePlatform.dll" },
                          full.Select(p => p.AssemblyFile).Distinct());
@@ -54,6 +54,23 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         public void AnIdThePcBuildExcludesIsRefused(string id)
         {
             Assert.Throws<ArgumentException>(() => PatchPlan.For(Pc, new[] { id }));
+        }
+
+        /// <summary>A patch whose prerequisite is not selected is refused when the selection is made, before anything is read.</summary>
+        [Theory]
+        [InlineData("botloadout", "botspawn")]
+        [InlineData("botemotes", "botpersona")]
+        public void APatchWithoutItsPrerequisiteIsRefusedWhenSelected(string id, string needs)
+        {
+            foreach (BuildProfile build in new[] { Pc, BuildProfile.Android1_17_32 })
+            {
+                var e = Assert.Throws<ArgumentException>(() => PatchPlan.For(build, new[] { id }));
+                Assert.Contains("patch '" + id + "' needs patch '" + needs + "'", e.Message);
+                Assert.Contains(PatchPlan.For(build, new[] { id, needs }), p => p.Id == id);
+            }
+            Assert.Throws<ArgumentException>(() => ApkPatcher.SelectPatches(new[] { id }));
+            Assert.Throws<ArgumentException>(() => ApkPatcher.SelectPatches(McvsOffline.Patcher.PatcherOptions.DefaultPatches.Where(p => p != needs).ToList()));
+            Assert.Contains(ApkPatcher.SelectPatches(McvsOffline.Patcher.PatcherOptions.DefaultPatches.ToList()), p => p.Id == id);
         }
 
         [Theory]

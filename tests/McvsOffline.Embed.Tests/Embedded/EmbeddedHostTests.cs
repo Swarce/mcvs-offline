@@ -76,6 +76,60 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("settings embedded.bots.fastSpawn true (the bots of one room share one read of the human's profile text, each with its own copy; " +
                                 "needs patch 'botspawn')", bootstrap);
                 Assert.Contains("; bot spawns: none timed yet (no CloseRoom yet, or no 'botspawn' patch); embedded.bots.fastSpawn true", host.DescribeState());
+                // Build 36 part 1 (patch 'botmercs'): the four switches are written with their defaults, the host says so at every start,
+                // the status line has its part, the match clock and the spawn room are wired.
+                Assert.Contains("\"distinctOperators\": true", settings);
+                Assert.Contains("\"avoidPlayerOperator\": true", settings);
+                Assert.Contains("\"duplicateOperatorChance\": 0.02", settings);
+                Assert.Contains("\"dataDiagnostics\": true", settings);
+                Assert.True(McvsOffline.BotMercHooks.DistinctOperators);
+                Assert.Equal(0.02, McvsOffline.BotMercHooks.DuplicateChance);
+                Assert.Contains("settings embedded.bots.distinctOperators true, embedded.bots.avoidPlayerOperator true, embedded.bots.duplicateOperatorChance 0.02, " +
+                                "embedded.bots.dataDiagnostics true (each bot prefers an operator no other player uses; needs patch 'botmercs')", bootstrap);
+                Assert.Contains("\nbot operators: no bot match yet (or no 'botmercs' patch); embedded.bots.distinctOperators true", host.DescribeState());
+                Assert.NotNull(McvsOffline.BotMercHooks.InSpawnRoom);
+                Assert.False(McvsOffline.BotMercHooks.InSpawnRoom());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.BotMercHooks.MatchPeriod());
+                // Build 36 part 2 (patch 'botpersona'): the three switches with their defaults, the settings line, the status part, the clock.
+                Assert.Contains("\"personalities\": true", settings);
+                Assert.Contains("\"personalityJitter\": 0.15", settings);
+                Assert.Contains("\"bodyguard\": false", settings);
+                Assert.True(McvsOffline.BotPersonaHooks.Personalities);
+                Assert.Equal(0.15, McvsOffline.BotPersonaHooks.Jitter);
+                Assert.False(McvsOffline.BotPersonaHooks.Bodyguard);
+                Assert.Contains("settings embedded.bots.personalities true, embedded.bots.personalityJitter 0.15, embedded.bots.bodyguard false (each bot gets a " +
+                                "play style and a temperament, its aim at the team's average; needs patch 'botpersona')", bootstrap);
+                Assert.Contains("\nbot personas: none drawn yet (or no 'botpersona' patch); embedded.bots.personalities true", host.DescribeState());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.BotPersonaHooks.MatchPeriod());
+                // Build 36 part 3 (patch 'botemotes'): the two switches with their defaults, the settings line, the status part, the clock,
+                // the temperaments from part 2, and the pump installed in part 2's tick (the level is not off).
+                Assert.Contains("\"emotes\": \"normal\"", settings);
+                Assert.Contains("\"emoteProbe\": false", settings);
+                Assert.Equal(McvsOffline.BotEmoteHooks.LevelNormal, McvsOffline.BotEmoteHooks.Level);
+                Assert.False(McvsOffline.BotEmoteHooks.Probe);
+                Assert.Contains("settings embedded.bots.emotes normal, embedded.bots.emoteProbe false (bots wave, laugh and call out now and then, sent from " +
+                                "patch 'botpersona''s tick; needs patch 'botemotes')", bootstrap);
+                Assert.Contains("\nbot emotes: no match yet (or no 'botemotes' patch); embedded.bots.emotes normal, embedded.bots.emoteProbe false", host.DescribeState());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.BotEmoteHooks.MatchPeriod());
+                Assert.NotNull(McvsOffline.BotEmoteHooks.TemperamentOf);
+                Assert.NotNull(McvsOffline.BotPersonaHooks.Extension);
+                Assert.NotNull(McvsOffline.BotPersonaHooks.WorldSeen);
+                // Build 36 part 4 (patch 'botloadout'): the four switches with their defaults, the settings line, the status part, the
+                // room number from botspawn's room and the room's part on its CloseRoom line.
+                Assert.Contains("\"generatedProfile\": true", settings);
+                Assert.Contains("\"loadoutVariety\": true", settings);
+                Assert.Contains("\"weaponVariety\": false", settings);
+                Assert.Contains("\"cheapUnlock\": true", settings);
+                Assert.True(McvsOffline.BotLoadoutHooks.GeneratedProfile);
+                Assert.True(McvsOffline.BotLoadoutHooks.LoadoutVariety);
+                Assert.False(McvsOffline.BotLoadoutHooks.WeaponVariety);
+                Assert.True(McvsOffline.BotLoadoutHooks.CheapUnlockOn);
+                Assert.Contains("settings embedded.bots.generatedProfile true, embedded.bots.loadoutVariety true, embedded.bots.weaponVariety false, " +
+                                "embedded.bots.cheapUnlock true (each bot's profile is DefaultProfile.tx plus the player's merc entries and gears, checked per room; " +
+                                "needs patch 'botloadout')", bootstrap);
+                Assert.Contains("\nbot loadouts: no bot room yet (or no 'botloadout' patch); embedded.bots.generatedProfile true", host.DescribeState());
+                Assert.Equal(0, McvsOffline.BotLoadoutHooks.RoomNumber());
+                Assert.NotNull(McvsOffline.GameDataHooks.BotRoomProfile);
                 Assert.False(McvsOffline.GameHooks.AllowNativeOnlineInit("mcvs"));
                 Assert.Contains("native online SDK init requested", string.Join("\n", host.Boot.Milestones()));
                 Assert.Contains("boot: ", host.DescribeState());
@@ -114,7 +168,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string witnesses = File.ReadAllLines(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"))
                                        .Single(l => l.Contains("[embedded] patch witnesses: "));
                 Assert.Contains("[embedded] patch witnesses: botmove ", witnesses);
-                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn " }) Assert.Contains(id, witnesses);
+                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn ", ", botmercs ", ", botpersona ", ", botemotes ", ", botloadout " }) Assert.Contains(id, witnesses);
             }
             finally
             {
