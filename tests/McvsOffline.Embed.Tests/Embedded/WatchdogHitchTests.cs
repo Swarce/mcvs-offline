@@ -204,7 +204,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             HitchGame12.Instance = game;
             MatchClockFakes.GameApplication app = MatchClockFakes.Attached();
             var thermal = new DeviceStateTests.FakeThermal { Statuses = { 1 }, Headrooms = { 0.62f } };
-            DeviceStateTests.FakeSysfs fs = DeviceStateTests.Phone();
+            DeviceStateTests.FakeSysfs fs = DeviceStateTests.PhoneWithCaps();
             var device = new DeviceMonitor(thermal, new CpuFreqReader(fs, CpuFreqReader.Root));
             var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, null)
             {
@@ -214,23 +214,29 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Device = device,
             };
             Assert.True(watchdog.Bind(typeof(HitchGame12)));
+            Assert.Null(device.GameThreadTid);
             game.Start();
             watchdog.Start();
             try
             {
                 Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] device: ", StringComparison.Ordinal)), 10000));
                 Assert.Equal("[watchdog] device: thermal status from FakePowerManager (API 34), headroom (1.0: severe throttling) from getThermalHeadroom(0); " +
-                             "CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most 1785/2496/3000 MHz) from cpufreq/policy*/scaling_cur_freq; " +
+                             "CPU frequencies of 3 clusters (cpu 0-3, 4-6, 7; at most 1785/2496/3000 MHz) from cpufreq/policy*/scaling_cur_freq, their caps " +
+                             "now from scaling_max_freq; the game thread's CPU from /proc/self/task/<tid>/stat (field 39); " +
                              "read every 5 s and at each hitch, by the watchdog thread only",
                              notices.Single(n => n.StartsWith("[watchdog] device: ", StringComparison.Ordinal)));
                 Assert.True(SpinWait.SpinUntil(() => watchdog.FrameSamples >= 3, 10000));
+                // Build 35: the watchdog gave the monitor the game thread's tid; its stat (synthetic) says cpu 7.
+                Assert.NotNull(device.GameThreadTid);
+                Assert.Equal(watchdog.GameTid, device.GameThreadTid());
+                fs.Files["/proc/self/task/" + watchdog.GameTid + "/stat"] = DeviceStateTests.Stat(watchdog.GameTid, "Thread-31", 7);
 
                 // The test's thread reads nothing (the status line only shows the cached reading).
                 int reads = fs.Reads;
                 Assert.False(device.Sample(Environment.TickCount + 60000, true));
                 Assert.True(device.RefusedCalls >= 1);
                 Assert.Equal(reads, fs.Reads);
-                Assert.StartsWith("device: thermal light, headroom 0.62; cpu MHz 1785/2400/2995 of 1785/2496/3000 (read ", device.Describe());
+                Assert.StartsWith("device: thermal light, headroom 0.62; cpu MHz 1785/2400/2995 of 1785/2496/3000, cap 1785/2496/3000; game thread on cpu ", device.Describe());
 
                 // A hitch more than a second after the last reading: read again, as the hitch finds the phone.
                 thermal.Statuses[0] = 2;
@@ -240,7 +246,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)), 10000),
                             string.Join("\n", notices));
                 string hitch = notices.Single(n => n.StartsWith("[watchdog] HITCH: ", StringComparison.Ordinal));
-                Assert.Contains("\n  server: server state\n  device: thermal moderate, headroom 0.62; cpu MHz 1785/2400/1209 of 1785/2496/3000 (read ", hitch);
+                // The headroom is read at most every 5 s: when older than the rest, its own age (build 35).
+                Assert.Matches(@"\n  server: server state\n  device: thermal moderate, headroom 0\.62( \(read \d+\.\d s ago\))?; cpu MHz 1785/2400/1209 of " +
+                               @"1785/2496/3000, cap 1785/2496/3000; game thread on cpu 7 \(cluster 7\) \(read ", hitch);
 
                 // The period before the first match, then match 1: each "frames:" line has its device part.
                 MatchClockFakes.World gs = app.Add(true, "gs");
@@ -250,7 +258,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.StartsWith("[watchdog] frames: before the first match: ", before);
                 Assert.Contains("; 1 hitch of 400 ms or more; device: thermal light at the start, moderate at the end, highest moderate, headroom 0.62 at the end; " +
                                 "cpu MHz mean 1785/2400/", before);
-                Assert.Contains(", lowest 1785/2400/1209 of 1785/2496/3000 (", before);
+                Assert.Contains(", lowest 1785/2400/1209 of 1785/2496/3000, lowest cap 1785/2496/3000; the game thread's CPU per read: ", before);
                 Assert.Matches(@" \(\d+ reads?\); the next histogram starts now$", before);
                 thermal.Statuses[0] = 0;
                 Thread.Sleep(1200);
@@ -377,6 +385,151 @@ namespace McvsOffline.Embed.Tests.Embedded
                 watchdog.Stop();
                 game.Stop();
                 HitchGame13.Instance = null;
+            }
+        }
+
+        /// <summary>
+        /// Build 35 (the build-34 log ended 26 s after its last status line: 2 hitches, a save and a listener fault were in no
+        /// counter): the watchdog calls <see cref="GameThreadWatchdog.Paused"/> once at the start of each pause of the game loop, on
+        /// its own thread: the game going to the background (<c>Interrupted</c>, Android's onPause; <c>suspendUpdateInBackground</c>
+        /// on PC) and a lease (the MCVS Encore page). Staying in the background calls it no more; coming back and going again does.
+        /// </summary>
+        [Fact]
+        public void EachPauseOfTheGameLoopCallsPausedOnceOnTheWatchdogThread()
+        {
+            var notices = new ConcurrentQueue<string>();
+            var paused = new ConcurrentQueue<string>();
+            var threads = new ConcurrentQueue<string>();
+            var game = new HitchGame14();
+            HitchGame14.Instance = game;
+            var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                HitchMs = 400,
+                Paused = why =>
+                {
+                    threads.Enqueue(Thread.CurrentThread.Name);
+                    paused.Enqueue(why);
+                },
+            };
+            Assert.True(watchdog.Bind(typeof(HitchGame14)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                Assert.Empty(paused);
+
+                game.Interrupted = true;
+                Assert.True(SpinWait.SpinUntil(() => paused.Count == 1, 5000));
+                Thread.Sleep(600);   // six polls more in the background: no second call
+                Assert.Equal(new[] { "the game went to the background" }, paused.ToArray());
+
+                game.Interrupted = false;
+                Thread.Sleep(400);   // back: the next pause calls again
+                Assert.Single(paused);
+                game.Interrupted = true;
+                Assert.True(SpinWait.SpinUntil(() => paused.Count == 2, 5000));
+                game.Interrupted = false;
+                Thread.Sleep(400);
+
+                // A lease (the settings page): one call however often it is renewed.
+                watchdog.PauseFor(8000, "MCVS Encore page open");
+                Assert.True(SpinWait.SpinUntil(() => paused.Count == 3, 5000));
+                watchdog.PauseFor(8000, "MCVS Encore page open");
+                Thread.Sleep(500);
+                Assert.Equal(new[] { "the game went to the background", "the game went to the background", "paused: MCVS Encore page open" }, paused.ToArray());
+                Assert.Equal(3, watchdog.Pauses);
+                Assert.Equal(new[] { "mcvs-watchdog" }, threads.Distinct().ToArray());
+                // Being in the background is no hitch.
+                Assert.DoesNotContain(notices, n => n.StartsWith("[watchdog] HITCH: ", StringComparison.Ordinal));
+                watchdog.PauseFor(0, null);
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                HitchGame14.Instance = null;
+            }
+        }
+
+        /// <summary>
+        /// Build 35 (the build-33 and build-34 logs: the first HITCH snapshot of a start always had an empty list of busiest threads,
+        /// as the snapshot had no CPU baseline): the watchdog takes one at its start and when the hitch probe is armed (a
+        /// <see cref="IThreadSnapshot.Busiest"/> call for 0 lines), so the first snapshot's list covers the time since then.
+        /// </summary>
+        [Fact]
+        public void TheBusiestThreadsGetABaselineAtTheStartAndWhenTheProbeIsArmed()
+        {
+            var notices = new ConcurrentQueue<string>();
+            var calls = new ConcurrentQueue<int>();
+            var game = new HitchGame15();
+            HitchGame15.Instance = game;
+            int armed = 0;
+            var watchdog = new GameThreadWatchdog(() => "server state", s => notices.Enqueue(s), null, 200, new[] { 5000 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                HitchMs = 400,
+                HitchArmed = () => Volatile.Read(ref armed) != 0,
+                Threads = new CountingThreads { Calls = calls },
+            };
+            Assert.True(watchdog.Bind(typeof(HitchGame15)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => calls.Count >= 1, 5000));
+                Assert.Equal(new[] { 0 }, calls.ToArray());   // the start's baseline: no line asked for
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                Volatile.Write(ref armed, 1);
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] hitch probe armed:", StringComparison.Ordinal)), 5000));
+                Assert.Equal(new[] { 0, 0 }, calls.ToArray());   // and the arming's
+                game.Block(1200);
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)), 10000),
+                            string.Join("\n", notices));
+                Assert.Equal(new[] { 0, 0, 12 }, calls.ToArray());   // the first snapshot: its lines since the arming
+                Assert.Contains("\n  busiest:\n    1 'x' state R +5 ticks\n", notices.Single(n => n.StartsWith("[watchdog] HITCH: ", StringComparison.Ordinal)));
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                HitchGame15.Instance = null;
+            }
+        }
+
+        /// <summary>
+        /// Build 35: the Linux snapshot over /proc: a first call for 0 lines (the baseline) returns nothing and reads no thread's
+        /// details; the next call lists the threads that used CPU since, as the first HITCH snapshot now does.
+        /// </summary>
+        [Fact]
+        public void TheProcSnapshotsBaselineGivesTheNextCallItsBusiestThreads()
+        {
+            if (!System.IO.Directory.Exists("/proc/self/task")) return;   // Linux only (the tests' machine; Android)
+            var snapshot = new ProcThreadSnapshot(null);
+            int stop = 0;
+            var started = new ManualResetEventSlim();
+            var busy = new Thread(() =>
+            {
+                started.Set();
+                double x = 0;
+                while (Volatile.Read(ref stop) == 0) x += Math.Sqrt(x + 1);
+                GC.KeepAlive(x);
+            }) { IsBackground = true, Name = "busy" };
+            busy.Start();
+            Assert.True(started.Wait(10000));
+            try
+            {
+                Assert.Empty(snapshot.Busiest(0, 0));   // the baseline: no line, whatever ran before
+                Thread.Sleep(500);                       // the busy thread runs on: tens of clock ticks
+                var lines = snapshot.Busiest(0, 12);
+                Assert.NotEmpty(lines);
+                Assert.Matches(@"^\d+ '.*' state \S+ \+\d+ ticks$", lines[0]);
+            }
+            finally
+            {
+                Volatile.Write(ref stop, 1);
+                busy.Join(10000);
             }
         }
 
@@ -895,6 +1048,44 @@ namespace McvsOffline.Embed.Tests.Embedded
         private sealed class HitchGame13 : GameLoop
         {
             public static HitchGame13 Instance { get; set; }
+        }
+
+        private sealed class HitchGame14 : GameLoop
+        {
+            public static HitchGame14 Instance { get; set; }
+        }
+
+        private sealed class HitchGame15 : GameLoop
+        {
+            public static HitchGame15 Instance { get; set; }
+        }
+
+        /// <summary>Build 35: records the lines each <see cref="IThreadSnapshot.Busiest"/> call asks for (0: the baseline).</summary>
+        private sealed class CountingThreads : IThreadSnapshot
+        {
+            public ConcurrentQueue<int> Calls;
+
+            public string Name(int tid)
+            {
+                return "x";
+            }
+
+            public string Describe(int tid)
+            {
+                return "'x' state R";
+            }
+
+            public string BusiestTitle { get { return "busiest"; } }
+
+            public string Source { get { return "fake"; } }
+
+            public System.Collections.Generic.List<string> Busiest(int gameTid, int max)
+            {
+                Calls.Enqueue(max);
+                var lines = new System.Collections.Generic.List<string>();
+                if (max > 0) lines.Add("1 'x' state R +5 ticks");
+                return lines;
+            }
         }
 
         /// <summary>A thermal source that says when it is read, in one queue with <see cref="OrderedThreads"/>.</summary>

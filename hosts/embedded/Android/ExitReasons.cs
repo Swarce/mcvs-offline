@@ -49,7 +49,7 @@ namespace McvsOffline.Embedded.Android
                 int count = JNIEnv.CallIntMethod(list, JNIEnv.GetMethodID(listClass, "size", "()I"));
                 IntPtr get = JNIEnv.GetMethodID(listClass, "get", "(I)Ljava/lang/Object;");
                 var sb = new StringBuilder();
-                sb.Append("[exit] how the last ").Append(count.ToString(CultureInfo.InvariantCulture)).Append(" game processes ended (newest first):");
+                sb.Append("[exit] how the last ").Append(count.ToString(CultureInfo.InvariantCulture)).Append(" game processes ended (newest first; times in UTC):");
                 for (int i = 0; i < count; i++)
                 {
                     IntPtr info = JNIEnv.CallObjectMethod(list, get, new[] { new JValue(i) });
@@ -62,7 +62,7 @@ namespace McvsOffline.Embedded.Android
                                                           JniHandleOwnership.TransferLocalRef);
                     DateTime exitUtc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(when);
                     sb.Append("\n  pid ").Append(pid.ToString(CultureInfo.InvariantCulture)).Append(' ')
-                      .Append(exitUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))
+                      .Append(LogRetention.ExitTime(exitUtc))
                       .Append(' ').Append(reason >= 0 && reason < Names.Length ? Names[reason] : reason.ToString(CultureInfo.InvariantCulture))
                       .Append(" status ").Append(status.ToString(CultureInfo.InvariantCulture)).Append(" \"").Append(description).Append('"');
                     if (traceDirectory != null && (reason == 5 || reason == 6) && !LogRetention.KeepsExit(exitUtc, keepSinceUtc))

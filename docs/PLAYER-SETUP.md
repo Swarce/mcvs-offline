@@ -324,7 +324,9 @@ in yet), the game says the code does not exist and nothing changes; the server l
 **MCVS-Offline**. Every game start writes its own copies there, named after the start time:
 `<date>-<time>-bootstrap.log.txt`, `-server.log.txt`, `-game.log.txt`, plus `crash-*.txt` when the game crashed. The
 copies are refreshed every 30 seconds while the game runs, and this start and the previous one are kept (setting
-`logging.keepStarts`, see §8); older copies are deleted at the next start. Send the files of the newest start with your
+`logging.keepStarts`, see §8); older copies are deleted at the next start. Since build 35, **put the game in the background
+(Home) before you copy the logs**: that writes one last `[status] at a pause (the game went to the background)` line, which
+counts the last minutes of the session, and writes the files to storage at once. Send the files of the newest start with your
 bug report; if the game broke and you restarted it, the previous start's files (and usually the `.1` copies) hold the
 broken start. (If the folder is missing, the start-up log says why: look for `[mirror]`.)
 
@@ -359,8 +361,13 @@ In `McvsOffline/logs/`: `bootstrap.log` covers the start-up, the boot milestones
 does not handle yet; `crash-*.txt` one file per crash (always written for the crash itself); `exception-*.txt` the
 first 5 background errors that did not stop the game (unobserved task faults, mostly harmless; the game's chat and alert
 listeners' own faults at a stop get only a `[crash] unobserved task fault: ... not reported` line, since build 34 also the
-`StreamReader.ReadBufferAsync` one); `exit-*` the system's
-record of a previous crash or freeze. If a log
+`StreamReader.ReadBufferAsync` one; since build 35 every file written gets a `[crash] report written: <file>` line in
+`bootstrap.log`, and the `[status]` lines say `exception reports written: N`); `exit-*` the system's
+record of a previous crash or freeze (the `[exit]` lines of `bootstrap.log` list how the last game processes ended, since
+build 35 with UTC times ending in `Z`, like every line's time). Since build 35 `bootstrap.log` also has one `[embedded] patch
+witnesses: ...` line that says which of the patches `botmove`, `crmtables`, `jsonnorm`, `templates`, `gsautosave`, `fastsave`
+and `botspawn` this APK has (`botmove` is not in the default set), and the `device:` parts show each CPU cluster's cap now
+(`cap .../.../...`: under its highest, the phone holds the cluster down) and the core the game thread last ran on. If a log
 file cannot be written, logcat says so (`[logfile] cannot write ... at stage ...`) and the file continues in the game's
 internal storage. Copying the folder over USB with a file manager on the PC can show stale sizes while the game runs;
 the copies in Downloads do not have that problem.

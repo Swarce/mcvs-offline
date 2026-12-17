@@ -468,6 +468,17 @@ The `[status]` line shows the cached reading (`device: ...`), each HITCH snapsho
 after the game thread's state, the busiest threads and the Java stacks, build 34 review), each `frames:` line the
 period's thermal status at its start and end, the highest, and the mean and lowest MHz; a source that is not available or
 fails is said once and not tried again. On PC the status line says `device: not measured on this platform`.
+Build 35 part 3 (both platforms unless said, no IL change): the watchdog calls the host's `Paused` once at the start of each
+pause of the game loop (`Interrupted` or `suspendUpdateInBackground` turning true: the app to the background, a minimized PC
+window; or a page lease), and the host writes a `[status] at a pause (...)` line and flushes the log files, so a session closed
+from the background has its last minutes counted (nothing runs at a normal PC exit). The busiest-threads part of the watchdog's
+snapshots gets a CPU baseline at the watchdog's start and when the hitch probe is armed (the first HITCH snapshot's list was
+always empty). The `[exit]` history prints UTC with a `Z`. `CrashReporter` names each written report in bootstrap.log and the
+status line counts them. `GamePatchProbe.LaterWitnesses` reads the classes of `botmove`, `crmtables`, `jsonnorm`, `templates`,
+`gsautosave`, `fastsave` and `botspawn` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
+and verify do not check them). Android: each CPU cluster's `scaling_max_freq` (the cap now) and the CPU the game thread last ran
+on (`/proc/self/task/<tid>/stat` field 39) are read with the frequencies, on the watchdog thread. The status line's large
+normalizes are counted by the section whose `IsModified` handed them to the game's compare.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

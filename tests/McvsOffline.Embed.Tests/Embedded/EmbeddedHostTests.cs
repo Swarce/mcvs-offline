@@ -94,6 +94,27 @@ namespace McvsOffline.Embed.Tests.Embedded
                 // Build 34: a platform without device readings (this one, PC) says so once in the status line; the watchdog reads none.
                 Assert.Contains("\n" + EmbeddedHost.DeviceNotMeasured + "\n", host.DescribeState());
                 Assert.Null(host.Watchdog.Device);
+
+                // Build 35: the status line counts the report files of this start (0 too), the watchdog's pauses get a status line in
+                // bootstrap.log (then the logs flushed), and the patch witnesses get one line once known (here, with no game loaded, at
+                // the last try, with what is loaded).
+                Assert.Contains(", exception reports written: ", host.DescribeState());
+                Assert.NotNull(host.Watchdog.Paused);
+                host.StatusAtPause("the game went to the background");
+                Assert.Equal(1, host.PauseStatusLines);
+                string paused = File.ReadAllLines(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"))
+                                    .Single(l => l.Contains("[status] at a pause ("));
+                Assert.Contains("[status] at a pause (the game went to the background): boot: ", paused);
+                Assert.Contains("; watchdog: game thread tid ", paused);
+                Assert.Contains("; matches: ", paused);
+                // The pause already tried once (and wrote the line when the suite had loaded every assembly it reads, as fixtures).
+                for (int i = 0; i < EmbeddedHost.WitnessTries; i++) host.ProbeLaterPatches();
+                Assert.Null(host.ProbeLaterPatches());   // once per start
+                Assert.True(host.FlushLogs(10000));
+                string witnesses = File.ReadAllLines(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"))
+                                       .Single(l => l.Contains("[embedded] patch witnesses: "));
+                Assert.Contains("[embedded] patch witnesses: botmove ", witnesses);
+                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn " }) Assert.Contains(id, witnesses);
             }
             finally
             {

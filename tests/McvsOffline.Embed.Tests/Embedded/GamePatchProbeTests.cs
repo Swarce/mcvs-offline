@@ -53,6 +53,74 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal("Game." + StorePatch.SafetyType, GamePatchProbe.StoreSafetyType);
         }
 
+        /// <summary>Build 35: the later witnesses are the classes the patches add, in the assemblies they patch.</summary>
+        [Fact]
+        public void TheLaterWitnessesAreTheClassesThePatchesAdd()
+        {
+            var expected = new[]
+            {
+                new[] { "botmove", new BotMovePatch().AssemblyFile, BotMovePatch.HelperNamespace + "." + BotMovePatch.HelperType },
+                new[] { "crmtables", new CrmTablesPatch().AssemblyFile, CrmTablesPatch.HelperNamespace + "." + CrmTablesPatch.HelperType },
+                new[] { "jsonnorm", new JsonNormPatch().AssemblyFile, JsonNormPatch.HelperNamespace + "." + JsonNormPatch.HelperType },
+                new[] { "templates", new TemplatesPatch().AssemblyFile, TemplatesPatch.HelperNamespace + "." + TemplatesPatch.HelperType },
+                new[] { "gsautosave", new GsAutoSavePatch().AssemblyFile, GsAutoSavePatch.HelperNamespace + "." + GsAutoSavePatch.HelperType },
+                new[] { "fastsave", new FastSavePatch().AssemblyFile, FastSavePatch.HelperNamespace + "." + FastSavePatch.HelperType },
+                new[] { "botspawn", new BotSpawnPatch().AssemblyFile, BotSpawnPatch.HelperNamespace + "." + BotSpawnPatch.HelperType },
+            };
+            Assert.Equal(expected.Length, GamePatchProbe.LaterWitnesses.Length);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                Assert.Equal(expected[i][0], GamePatchProbe.LaterWitnesses[i][0]);
+                Assert.Equal(Path.GetFileNameWithoutExtension(expected[i][1]), GamePatchProbe.LaterWitnesses[i][1]);
+                Assert.Equal(expected[i][2], GamePatchProbe.LaterWitnesses[i][2]);
+            }
+        }
+
+        /// <summary>
+        /// Build 35 (the Android probe named only 'store' and 'inbox'; the PC "patches:" line stops at 'fpslimit'): one line names the
+        /// later patches from the loaded assemblies (fixtures here: yes, no, not loaded yet), with install.json's list on PC
+        /// ("off (not applied)", "NO" for an applied one that is missing), and remembers each answer for the bots' status part.
+        /// </summary>
+        [Fact]
+        public void TheLaterWitnessesAreReadFromTheLoadedAssemblies()
+        {
+            using (var box = new FixtureCompiler.Sandbox()
+                       .With("Game", FixtureCompiler.Compile("Game", "namespace Game { public static class McvsProfileAutoSave { } public static class McvsBotSpawn { } }"))
+                       .With("Gameloft.Engine", FixtureCompiler.Compile("Gameloft.Engine", "namespace Gameloft.Engine { public static class McvsCrmTables { } }"))
+                       .With("Gameloft.Util", FixtureCompiler.Compile("Gameloft.Util", "namespace Gameloft.Util { public static class Json { } }"))
+                       .With("Gameloft.Templates", FixtureCompiler.Compile("Gameloft.Templates", "namespace Gameloft.Templates { public static class McvsTemplates { } }")))
+            {
+                var loaded = new[] { box.Get("Game"), box.Get("Gameloft.Engine"), box.Get("Gameloft.Util"), box.Get("Gameloft.Templates"), typeof(object).Assembly };
+                GamePatchProbe.ResetWitnesses();
+                try
+                {
+                    bool complete, problem;
+                    string line = GamePatchProbe.DescribeWitnesses(loaded, null, out complete, out problem);
+                    Assert.Equal("patch witnesses: botmove no, crmtables yes, jsonnorm no, templates yes, gsautosave yes, fastsave unknown " +
+                                 "(Gameloft.OnlinePlatform not loaded yet), botspawn yes", line);
+                    Assert.False(complete);
+                    Assert.False(problem);
+                    Assert.False(GamePatchProbe.WitnessOf("botmove"));
+                    Assert.True(GamePatchProbe.WitnessOf("botspawn"));
+                    Assert.Null(GamePatchProbe.WitnessOf("fastsave"));
+                    Assert.Null(GamePatchProbe.WitnessOf("store"));
+
+                    // PC: install.json applied jsonnorm but not botmove.
+                    line = GamePatchProbe.DescribeWitnesses(loaded, new HashSet<string> { "jsonnorm", "crmtables" }, out complete, out problem);
+                    Assert.StartsWith("patch witnesses: botmove " + GamePatchProbe.NotApplied + ", crmtables yes, jsonnorm NO, ", line);
+                    Assert.True(problem);
+                    Assert.Equal("patch witnesses: botmove unknown (Game not loaded yet), crmtables unknown (Gameloft.Engine not loaded yet), " +
+                                 "jsonnorm unknown (Gameloft.Util not loaded yet), templates unknown (Gameloft.Templates not loaded yet), gsautosave " +
+                                 "unknown (Game not loaded yet), fastsave unknown (Gameloft.OnlinePlatform not loaded yet), botspawn unknown (Game not loaded yet)",
+                                 GamePatchProbe.DescribeWitnesses(new Assembly[0], null, out complete, out problem));
+                }
+                finally
+                {
+                    GamePatchProbe.ResetWitnesses();
+                }
+            }
+        }
+
         [Fact]
         public void TheRealGameDllPatchedByThePatcherHasTheStorePatch()
         {

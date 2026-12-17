@@ -65,6 +65,125 @@ namespace McvsOffline.Embedded
         /// <summary>fpslimit (Game.dll, PC, build 27): settings graphics.pcFpsLimit can replace the in-game FPS LIMIT.</summary>
         public const string FrameRateType = "Game.McvsFrameRate";
 
+        /// <summary>crmtables (Gameloft.Engine.dll, build 31).</summary>
+        public const string CrmTablesType = "Gameloft.Engine.McvsCrmTables";
+
+        /// <summary>jsonnorm (Gameloft.Util.dll, build 30).</summary>
+        public const string JsonNormType = "Gameloft.Util.McvsJsonNorm";
+
+        /// <summary>templates (Gameloft.Templates.dll, build 32).</summary>
+        public const string TemplatesType = "Gameloft.Templates.McvsTemplates";
+
+        /// <summary>gsautosave (Game.dll, build 33).</summary>
+        public const string GsAutoSaveType = "Game.McvsProfileAutoSave";
+
+        /// <summary>fastsave (Gameloft.OnlinePlatform.dll, build 34).</summary>
+        public const string FastSaveType = "Gameloft.OnlinePlatform.McvsFastSave";
+
+        /// <summary>botspawn (Game.dll, build 35).</summary>
+        public const string BotSpawnType = "Game.McvsBotSpawn";
+
+        /// <summary>
+        /// Build 35: the patches whose presence no boot line named (the Android probe named only 'store' and 'inbox', the PC
+        /// "patches:" line stops at 'fpslimit'): (patch id, assembly, the class the patch adds). Read from the loaded assemblies once
+        /// they are all loaded (<see cref="DescribeWitnesses"/>, from the host's status thread), on both platforms. PcInstaller's own
+        /// witness list (install and verify) does not have them (open).
+        /// </summary>
+        public static readonly string[][] LaterWitnesses =
+        {
+            new[] { "botmove", GameAssembly, BotMoveType },
+            new[] { "crmtables", EngineAssembly, CrmTablesType },
+            new[] { "jsonnorm", UtilAssembly, JsonNormType },
+            new[] { "templates", TemplatesAssembly, TemplatesType },
+            new[] { "gsautosave", GameAssembly, GsAutoSaveType },
+            new[] { "fastsave", OnlinePlatformAssembly, FastSaveType },
+            new[] { "botspawn", GameAssembly, BotSpawnType },
+        };
+
+        private static readonly object witnessGate = new object();
+        private static readonly Dictionary<string, bool> witnessFound = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Build 35: whether a patch of <see cref="LaterWitnesses"/> was found in its loaded assembly (true), was not (false), or is
+        /// not known yet (null: not probed, or its assembly was not loaded).
+        /// </summary>
+        public static bool? WitnessOf(string id)
+        {
+            lock (witnessGate)
+            {
+                bool found;
+                return id != null && witnessFound.TryGetValue(id, out found) ? found : (bool?)null;
+            }
+        }
+
+        /// <summary>
+        /// Build 35: "patch witnesses: botmove no, crmtables yes, jsonnorm yes, templates yes, gsautosave yes, fastsave yes, botspawn
+        /// yes" from <paramref name="loaded"/> ("unknown (Gameloft.OnlinePlatform not loaded yet)" for an assembly not loaded; with
+        /// <paramref name="applied"/>, install.json's list on PC, a patch the install did not apply is <see cref="NotApplied"/>, and a
+        /// missing class of an applied one is "NO"). <paramref name="complete"/>: every assembly was loaded; <paramref name="problem"/>:
+        /// an applied patch's class is missing. Remembers each answer for <see cref="WitnessOf"/>. Never throws.
+        /// </summary>
+        public static string DescribeWitnesses(IEnumerable<Assembly> loaded, ICollection<string> applied, out bool complete, out bool problem)
+        {
+            complete = true;
+            problem = false;
+            var byName = new Dictionary<string, Assembly>(StringComparer.Ordinal);
+            try
+            {
+                if (loaded != null)
+                {
+                    foreach (Assembly assembly in loaded)
+                    {
+                        if (assembly == null) continue;
+                        string name = assembly.GetName().Name;
+                        if (name != null && !byName.ContainsKey(name)) byName[name] = assembly;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            var sb = new StringBuilder("patch witnesses: ");
+            for (int i = 0; i < LaterWitnesses.Length; i++)
+            {
+                string id = LaterWitnesses[i][0], assemblyName = LaterWitnesses[i][1], type = LaterWitnesses[i][2];
+                if (i > 0) sb.Append(", ");
+                sb.Append(id).Append(' ');
+                Assembly assembly;
+                if (!byName.TryGetValue(assemblyName, out assembly))
+                {
+                    complete = false;
+                    sb.Append("unknown (").Append(assemblyName).Append(" not loaded yet)");
+                    continue;
+                }
+                bool found;
+                try
+                {
+                    found = assembly.GetType(type, false, false) != null;
+                }
+                catch (Exception ex)
+                {
+                    sb.Append("unknown (").Append(ex.GetType().Name).Append(')');
+                    continue;
+                }
+                lock (witnessGate) witnessFound[id] = found;
+                if (found) sb.Append("yes");
+                else if (applied != null && !applied.Contains(id)) sb.Append(NotApplied);
+                else
+                {
+                    sb.Append(applied != null ? "NO" : "no");
+                    if (applied != null) problem = true;
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Tests: forget the answers of <see cref="DescribeWitnesses"/>.</summary>
+        internal static void ResetWitnesses()
+        {
+            lock (witnessGate) witnessFound.Clear();
+        }
+
         /// <summary>The assemblies the "[boot] assemblies:" lines report.</summary>
         public static readonly string[] WatchedAssemblies =
         {

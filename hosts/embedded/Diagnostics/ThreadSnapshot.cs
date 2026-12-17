@@ -28,7 +28,8 @@ namespace McvsOffline.Embedded.Diagnostics
         /// <summary>
         /// The busiest threads since the previous call (and the ones the platform flags as blocked), at most
         /// <paramref name="max"/> lines, the most interesting first. May throw when the thread list cannot be read; the
-        /// watchdog reports the message.
+        /// watchdog reports the message. Build 35: <paramref name="max"/> 0 only takes the CPU baseline for the next call (the
+        /// watchdog does that at its start and when the hitch probe is armed: the first snapshot of a start had no list).
         /// </summary>
         List<string> Busiest(int gameTid, int max);
     }
@@ -77,6 +78,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 long ticks = NativeThreads.CpuTicks(f);
                 if (ticks < 0) continue;
                 cpu[id] = ticks;
+                if (max <= 0) continue;   // build 35: the baseline only
                 long previous;
                 long delta = lastCpu.TryGetValue(id, out previous) ? ticks - previous : 0;
                 bool blocked = f[0] == "D";

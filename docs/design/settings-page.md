@@ -1750,6 +1750,10 @@ loop is paused anyway; the first `PageAlive` after the player returns brings the
 ends the lease. When the browser closes by itself the pings stop and the lease ends ≤ 45 s later; the game thread beats
 again immediately, so normal detection resumes. The MediaStore URI handed to the share target stays readable through
 MediaProvider even while the game is frozen (an advantage over a FileProvider, which would run in the game process).
+Build 35: the start of a lease is also a pause for the host's status line: one `[status] at a pause (paused: MCVS Encore page
+open): ...` line (INFO) and the log files flushed, once per lease however often it is renewed (the activity going to the
+background under it counts as the same pause); the game going to the background without a lease gives `[status] at a pause
+(the game went to the background): ...`.
 
 ### 8.6 Share sheet, clipboard, toast over JNI, and the JNI table (`AndroidShare.cs`, `AndroidJni.cs`, WP5)
 

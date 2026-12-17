@@ -38,7 +38,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.True(MatchClock.IsMatch(MatchClock.Period));
             Assert.Equal("match 1", MatchClock.Name(1));
             Assert.StartsWith("matches: 1, now match 1 (its GS World created ", MatchClock.Describe());
-            Assert.Equal("match 1 began: a GS World was created (headless World 2 of this start, server type gs); the per-match lines and counters start again",
+            Assert.Equal("match 1 began: a GS World was created (World #3 of this start, its headless World 2, server type gs); the per-match lines and counters start again",
                          lines.Single());
             Assert.Equal(1, gs.Server.Subscribers);
 

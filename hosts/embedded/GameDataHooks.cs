@@ -173,6 +173,15 @@ namespace McvsOffline
         private static long normClock;
         private static int normHits, normMisses, normHitsSinceLine;
         private static long normMissTicks;
+
+        // Build 35 (the build-34 log's "3 large ones computed" could not be told apart): the section type whose IsModified handed its
+        // two texts to the game's compare on this thread (ProfileModified's answer 2), so the large normalizes of those very strings
+        // count for it. Under gate: per section name, {computed, from the cache}; normOther the large ones of other strings.
+        [ThreadStatic] private static string pendingSection;
+        [ThreadStatic] private static string pendingSaved;
+        [ThreadStatic] private static string pendingCurrent;
+        private static readonly Dictionary<string, int[]> normBySection = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        private static readonly int[] normOther = new int[2];
         [ThreadStatic] private static long normStarted;
         [ThreadStatic] private static int normGen0;      // GC counts when this thread's normalize started (build 33)
         [ThreadStatic] private static int normGenMax;
@@ -556,6 +565,7 @@ namespace McvsOffline
                         normUsed[i] = ++normClock;
                         normHits++;
                         normHitsSinceLine++;
+                        CountNormalize(json, 1);
                         return normOutput[i];
                     }
                 }
@@ -593,6 +603,7 @@ namespace McvsOffline
                     normUsed[slot] = ++normClock;
                     normMisses++;
                     normMissTicks += ticks;
+                    CountNormalize(json, 0);
                     hits = normHitsSinceLine;
                     normHitsSinceLine = 0;
                 }
@@ -608,6 +619,57 @@ namespace McvsOffline
             {
                 return normalized;
             }
+        }
+
+        /// <summary>
+        /// Build 35, under gate: counts a large normalize (<paramref name="kind"/> 0 computed, 1 from the cache) for the section whose
+        /// <c>IsModified</c> handed <paramref name="json"/> (that very string) to the game's compare on this thread, else as "other".
+        /// </summary>
+        private static void CountNormalize(string json, int kind)
+        {
+            string section = pendingSection;
+            int[] counts = normOther;
+            if (section != null && (ReferenceEquals(json, pendingSaved) || ReferenceEquals(json, pendingCurrent)))
+            {
+                if (ReferenceEquals(json, pendingSaved)) pendingSaved = null;
+                else pendingCurrent = null;
+                if (pendingSaved == null && pendingCurrent == null) pendingSection = null;
+                if (!normBySection.TryGetValue(section, out counts))
+                {
+                    if (normBySection.Count >= 16) counts = normOther;
+                    else normBySection[section] = counts = new int[2];
+                }
+            }
+            counts[kind]++;
+        }
+
+        /// <summary>
+        /// Build 35: the status part's split of the large normalizes: " (texts of 16 K chars or more, only those of 64 K or more get a
+        /// line; by the section whose ProfileSection.IsModified asked: MatchersSection 2 computed, 3 from the cache; other strings 0
+        /// computed, 0 from the cache)", or "" when there was none.
+        /// </summary>
+        private static string DescribeNormalizeSections()
+        {
+            var parts = new List<string>();
+            int otherComputed, otherCached;
+            lock (gate)
+            {
+                var names = new List<string>(normBySection.Keys);
+                names.Sort(StringComparer.Ordinal);
+                foreach (string name in names)
+                {
+                    int[] c = normBySection[name];
+                    parts.Add(name + " " + c[0].ToString(CultureInfo.InvariantCulture) + " computed, " + c[1].ToString(CultureInfo.InvariantCulture) + " from the cache");
+                }
+                otherComputed = normOther[0];
+                otherCached = normOther[1];
+            }
+            if (parts.Count == 0 && otherComputed == 0 && otherCached == 0) return "";
+            return " (texts of " + (NormalizeCacheMinChars / 1024).ToString(CultureInfo.InvariantCulture) + " K chars or more, only those of " +
+                   (NormalizeLogMinChars / 1024).ToString(CultureInfo.InvariantCulture) + " K or more get a line; by the section whose " +
+                   "ProfileSection.IsModified asked: " + (parts.Count == 0 ? "none" : string.Join(", ", parts.ToArray())) + "; other strings " +
+                   otherComputed.ToString(CultureInfo.InvariantCulture) + " computed, " + otherCached.ToString(CultureInfo.InvariantCulture) +
+                   " from the cache (no 'fastsave' patch, or not from IsModified))";
         }
 
         /// <summary>
@@ -764,6 +826,18 @@ namespace McvsOffline
                          Chars(currentLength) + " now: " + why + NormalizeContext(0));
                 }
                 if (large) RepeatedText(section, saved, current);
+                // Build 35: the game's compare normalizes these two strings next, on this thread: name their section in the status.
+                if (answer == 2 && section != null)
+                {
+                    pendingSection = section.GetType().Name;
+                    pendingSaved = saved;
+                    pendingCurrent = current;
+                }
+                else
+                {
+                    pendingSection = null;
+                    pendingSaved = pendingCurrent = null;
+                }
                 return answer;
             }
             catch (Exception)
@@ -1180,8 +1254,9 @@ namespace McvsOffline
                 if (Interlocked.Increment(ref profileLines) <= ProfileLineLimit)
                 {
                     string callers = Callers();
-                    Info("profile: TObject.FromObject(GameObject) in the " + world + " World, for " + (callers.Length > 0 ? callers : "?") + "; FromObject " +
-                         Ms(ticks) + "; not a profile save (GameObject's default template, built once per process), not counted as one");
+                    // Build 35: the "templates:" prefix (it was "profile:", the prefix of the per-match closing lines).
+                    Info("templates: GameObject's default template, not a profile save: TObject.FromObject(GameObject) in the " + world + " World, for " +
+                         (callers.Length > 0 ? callers : "?") + "; FromObject " + Ms(ticks) + "; built once per process, not counted as a save");
                 }
                 return;
             }
@@ -1652,7 +1727,7 @@ namespace McvsOffline
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
                    "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
-                   DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns();
+                   DescribeNormalizeSections() + DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns();
         }
 
         /// <summary>"; templates: none read (no 'templates' patch)" or "; templates: 412 read (...)".</summary>
@@ -1687,6 +1762,10 @@ namespace McvsOffline
                 normClock = 0;
                 normHits = normMisses = normHitsSinceLine = 0;
                 normMissTicks = 0;
+                normBySection.Clear();
+                normOther[0] = normOther[1] = 0;
+                pendingSection = null;
+                pendingSaved = pendingCurrent = null;
             }
             crmSkipped = crmChanged = crmLines = 0;
             crmCompareTicks = 0;

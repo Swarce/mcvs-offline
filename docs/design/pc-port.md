@@ -445,7 +445,11 @@ works): the listing records its size and time without hashing it, and `collect` 
 | `[crash] hooks: AppDomain ok, unobserved-tasks ok (event), native filter ok (previous filter 0x…)` | host | once at start (PC: the native filter of §6.4) |
 | `[crash] unobserved task fault: a listener's … , not reported (<n> this start)` | `CrashReporter` (both platforms) | the first 10 filtered listener faults (build 30 kind, build 34 kind); the `[status]` line's `listener reads filtered: <n>` |
 | `device: not measured on this platform` (the `[status]` line's part after `watchdog:`) | host (build 34) | on PC in every status line: the thermal status and CPU frequencies (`[watchdog] device: ...`, the HITCH snapshots' `device:` line, the `frames:` lines' `device:` part) are read on Android only (`IDevicePlatform`, `DeviceMonitor`) |
-| `[game] match <n> began: a GS World was created (headless World <w> of this start, server type gs) …`, `[game] match <n> ended: the player left its GS World …` / `its GS World was removed …` | `MatchClock` (build 34, both platforms, no IL change) | at each GS World's creation and end; then the closing `[watchdog] frames: match <n> (…): …`, `[game] physics: match <n> (…): …` and `[game] profile: match <n> (…): profile saves by World …` lines; the `[status]` part `matches: <n>, now match <n> …` / `now after match <n> …` |
+| `[game] match <n> began: a GS World was created (World #<w> of this start, its headless World <h>, server type gs) …` (build 35; build 34: `headless World <h> of this start`), `[game] match <n> ended: the player left its GS World …` / `its GS World was removed …` | `MatchClock` (build 34, both platforms, no IL change) | at each GS World's creation and end; then the closing `[watchdog] frames: match <n> (…): …`, `[game] physics: match <n> (…): …` and `[game] profile: match <n> (…): profile saves by World …` lines; the `[status]` part `matches: <n>, now match <n> …` / `now after match <n> …` |
+
+| `[status] at a pause (the game went to the background): boot: …` / `[status] at a pause (paused: MCVS Encore page open): …` | host (`EmbeddedHost.StatusAtPause`, from the watchdog's `Paused`; build 35, both platforms) | once at the start of each pause: on PC a minimized window (`suspendUpdateInBackground`) or the settings page's lease; the same parts as every status line, then the log files flushed (at most 1 s); at most 100 per process. Nothing runs at a normal exit of the PC game (§6.6), so there is no exit line |
+| `[embedded] patch witnesses: botmove yes, crmtables yes, jsonnorm yes, templates yes, gsautosave yes, fastsave yes, botspawn yes` | host (`GamePatchProbe.DescribeWitnesses`, build 35, both platforms) | once, before a status line, when Game, Gameloft.Engine, Gameloft.Util, Gameloft.Templates and Gameloft.OnlinePlatform are loaded (else with what is loaded at the 10th try: `unknown (… not loaded yet)`); install.json's list applies as for `patches:` (`off (not applied)`); a WARN when an applied patch's class is missing. It does not change the `patches:` line or its NOT ACTIVE check |
+| `[crash] report written: <crash-\|exception-…>.txt in the logs folder (fatal\|not fatal; <n> this start)` / `[crash] cannot write a report file in the logs folder: <type>`; the `[status]` part `, exception reports written: <n> (the last <file>)` | `CrashReporter` (build 35, both platforms) | each report file (it went to logcat only); the status part is always there (0 too) |
 
 ### 3.9 Patch witnesses
 
@@ -469,6 +473,14 @@ The constants live in the patch classes (WP4) and are duplicated as string liter
 `PcHookContractTests.TheWitnessNamesAreTheDesignsAndTheirCopiesAgree`), so the kit's `verify`/`status` re-read it like
 `store`; `PcInstallerTests.RealFolderEndToEnd` checks every recorded witness in the installed copies (the default PC set,
 `inbox` included) and ILVerifies them.
+
+Build 35: the patches added since build 30 have no witness in this table, `PcInstaller.Witnesses` or the `patches:` line. The host
+reads their classes from the loaded assemblies for one `[embedded] patch witnesses:` line (§3.8): `crmtables`
+(`Gameloft.Engine.McvsCrmTables`), `jsonnorm` (`Gameloft.Util.McvsJsonNorm`), `templates` (`Gameloft.Templates.McvsTemplates`),
+`gsautosave` (`Game.McvsProfileAutoSave`), `fastsave` (`Gameloft.OnlinePlatform.McvsFastSave`), `botspawn` (`Game.McvsBotSpawn`),
+with `botmove` again (`GamePatchProbe.LaterWitnesses`, checked against the patch classes' constants by
+`GamePatchProbeTests.TheLaterWitnessesAreTheClassesThePatchesAdd`). Adding them to `PcInstaller.Witnesses` (so the kit's
+`install`/`verify` re-read them) is open.
 
 ### 3.10 `install.json` (format 1)
 

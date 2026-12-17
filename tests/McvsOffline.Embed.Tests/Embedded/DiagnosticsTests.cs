@@ -65,6 +65,53 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 35 (the build-33 log had an exception file and no line for it in bootstrap.log: the report went to logcat only):
+        /// a written report gets a "[crash] report written: ..." line through <see cref="CrashReporter.InfoLine"/> (before the logs are
+        /// flushed), and the status line always says how many were written this start (0 too), the last one's name and failed writes.
+        /// </summary>
+        [Fact]
+        public void AWrittenReportGetsALineInBootstrapLogAndACountInTheStatus()
+        {
+            string dir = TestEnvironment.NewTempDir("crash-line");
+            CrashReporter.Install();
+            CrashReporter.ResetForTests();
+            var info = new List<string>();
+            var order = new List<string>();
+            CrashReporter.SetCrashDirectory(dir);
+            CrashReporter.InfoLine = l => { lock (info) info.Add(l); order.Add("line"); };
+            CrashReporter.FlushLogs = budget => order.Add("flush");
+            try
+            {
+                Assert.Equal(", exception reports written: 0", CrashReporter.DescribeReports());
+                CrashReporter.Report("AppDomain.UnhandledException", new InvalidOperationException("probe 1"), true);
+                string file = Path.GetFileName(Directory.GetFiles(dir, "crash-*.txt").Single());
+                string line;
+                // The hook is live: a real unobserved fault of another test may add a report of its own, so the counts are read back.
+                lock (info) line = info.Single(l => l.Contains(file));
+                Assert.Matches("^report written: " + System.Text.RegularExpressions.Regex.Escape(file) + @" in the logs folder \(fatal; [1-9]\d* this start\)$", line);
+                Assert.Equal(new[] { "line", "flush" }, order.Take(2).ToArray());
+                int written = CrashReporter.ReportsWritten;
+                Assert.True(written >= 1);
+                Assert.StartsWith(", exception reports written: " + written + " (the last ", CrashReporter.DescribeReports());
+
+                // A folder that cannot be written: a line and a count of the failure.
+                string blocked = Path.Combine(dir, "a-file");
+                File.WriteAllText(blocked, "x");
+                CrashReporter.SetCrashDirectory(blocked);
+                CrashReporter.Report("AppDomain.UnhandledException", new InvalidOperationException("probe 2"), true);
+                lock (info) Assert.Contains(info, l => l.StartsWith("cannot write a report file in the logs folder: ", StringComparison.Ordinal));
+                Assert.EndsWith("), 1 could not be written", CrashReporter.DescribeReports());
+            }
+            finally
+            {
+                CrashReporter.InfoLine = null;
+                CrashReporter.FlushLogs = null;
+                CrashReporter.SetCrashDirectory(null);
+                CrashReporter.ResetForTests();
+            }
+        }
+
         /// <summary>A stream whose every read fails as the game's chunked HTTP stream did after StopListening.</summary>
         private sealed class AbortedStream : Stream
         {

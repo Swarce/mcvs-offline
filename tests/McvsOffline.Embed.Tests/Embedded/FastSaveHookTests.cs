@@ -170,6 +170,52 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
 
         /// <summary>
+        /// Build 35 (the build-34 log's status said "json normalize 3 large ones computed (59.4 ms)", and nothing said which sections:
+        /// texts of 16 K to 64 K characters get no line): a large normalize of the very strings an <c>IsModified</c> handed to the game's
+        /// compare (answer 2, on the same thread) counts for that section's type in the status line, computed or from the cache; other
+        /// strings count apart.
+        /// </summary>
+        [Fact]
+        public void TheLargeNormalizesAreCountedBySectionInTheStatusLine()
+        {
+            Fresh();
+            try
+            {
+                var section = new MatchersSection();
+                string saved = "{\"a\":\"" + Text(20000) + "\"}", current = "{\"a\":\"" + Text(20000, 'b') + "\"}";
+                Assert.DoesNotContain("by the section whose", GameDataHooks.Describe());
+
+                // The game's compare: both texts normalized (computed), then the same pair again (from the cache).
+                for (int round = 0; round < 2; round++)
+                {
+                    Assert.Equal(2, GameDataHooks.ProfileModified(section, saved, current));
+                    foreach (string text in new[] { saved, current })
+                    {
+                        string cached = GameDataHooks.CachedNormalizedJson(text);
+                        if (cached == null) GameDataHooks.RememberNormalizedJson("n" + text, text);
+                    }
+                }
+                // A large normalize of another string (not from IsModified): counted apart.
+                string other = Text(17000, 'c');
+                Assert.Null(GameDataHooks.CachedNormalizedJson(other));
+                GameDataHooks.RememberNormalizedJson("n", other);
+                // The same characters in a new string after an answer that is not the game's compare: not the section's either.
+                Assert.Equal(0, GameDataHooks.ProfileModified(section, saved, saved));
+                Assert.NotNull(GameDataHooks.CachedNormalizedJson(new string(saved.ToCharArray())));
+
+                string status = GameDataHooks.Describe();
+                Assert.Contains("; json normalize 3 large ones computed (", status);
+                Assert.Contains("), 3 from the cache (texts of 16 K chars or more, only those of 64 K or more get a line; by the section whose " +
+                                "ProfileSection.IsModified asked: MatchersSection 2 computed, 2 from the cache; other strings 1 computed, 1 from the cache " +
+                                "(no 'fastsave' patch, or not from IsModified)); templates: ", status);
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+            }
+        }
+
+        /// <summary>
         /// Build 34 review: only the gameProfile is answered "modified" by the lengths. The other sections of a save (the standard,
         /// snapshot and matchers sections of <c>SaveSections</c>; on the owner's unlock-all profile some were 16 K to 64 K characters)
         /// keep the game's compare whatever their length, and the status counters count the gameProfile only. The same text is

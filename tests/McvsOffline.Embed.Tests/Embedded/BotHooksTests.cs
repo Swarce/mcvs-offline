@@ -92,10 +92,24 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(float.NaN, GameHooks.BotMoveRamp(float.NaN, 0f, PcFrame));   // never raised
         }
 
+        /// <summary>
+        /// Build 35 (the build-34 status lines said "no bot match, or no 'botmove' patch" all through a 7-bot match): the bots part
+        /// says which case applies, by the 'botmove' witness of the loaded Game.dll.
+        /// </summary>
+        [Fact]
+        public void TheBotsPartSaysWhetherTheBotMovePatchIsIn()
+        {
+            Assert.Equal("no MoveTo ramp calls: no 'botmove' patch in this build (optional, not in the default APK)", GameHooks.NoRampCallReason(false));
+            Assert.Equal("no MoveTo ramp call yet (the 'botmove' patch is in; no bot has started from rest yet)", GameHooks.NoRampCallReason(true));
+            Assert.Equal("no MoveTo ramp call yet (no bot match yet, or no 'botmove' patch: its witness is not read yet)", GameHooks.NoRampCallReason(null));
+        }
+
         [Fact]
         public void TheLinesCountTheBlockedStartsAndTheFramePeriod()
         {
-            Assert.StartsWith("bots: no MoveTo ramp call yet (no bot match, or no 'botmove' patch); settings embedded.bots.moveFromRest true", GameHooks.DescribeBots());
+            // Build 35: the reason follows the 'botmove' witness (read in parallel by other tests: only the start is fixed here).
+            Assert.StartsWith("bots: no MoveTo ramp call", GameHooks.DescribeBots());
+            Assert.Contains("; settings embedded.bots.moveFromRest true", GameHooks.DescribeBots());
             for (int i = 0; i < 97; i++) GameHooks.BotMoveRamp(PcFrame * 3f, 0f, PcFrame);
             for (int i = 0; i < 3; i++) GameHooks.BotMoveRamp(0.5f + 0.06f, 0.25f, 0.02f);
             string described = GameHooks.DescribeBots();

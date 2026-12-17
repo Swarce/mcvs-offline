@@ -192,8 +192,16 @@ new `embedded.physics.stepGateMode` (`always` by default, unchanged) is for test
 single-threaded, so `auto` never turns the gate on there.
 
 **Device readings (build 34).** On Android the `[status]`, HITCH and `frames:` lines also show the phone's thermal status
-and CPU frequencies. The PC reads neither: the `[status]` lines say `device: not measured on this platform`, and the other
-lines are unchanged.
+and CPU frequencies (since build 35 also each cluster's cap and the core the game thread ran on). The PC reads none of them:
+the `[status]` lines say `device: not measured on this platform`, and the other lines are unchanged.
+
+**More log lines (build 35).** Minimizing the game (or opening the MCVS Encore page) writes one `[status] at a pause (...)`
+line and writes the log files out, so minimize the game before you copy `McvsOffline\logs\` (closing the game writes
+nothing: no code runs at its exit). One `[embedded] patch witnesses: botmove yes, crmtables yes, jsonnorm yes, templates yes,
+gsautosave yes, fastsave yes, botspawn yes` line names the patches the `[boot] patches:` line does not (a patch your install
+did not apply says `off (not applied)`); the kit's `verify` does not check these seven yet. Every error report written to
+`McvsOffline\logs\` gets a `[crash] report written: <file>` line, and the `[status]` lines count them (`exception reports
+written: N`).
 
 **Firewall.** Windows may ask about network access for the game: the game's own physics debug listeners
 (`0.0.0.0:25001` and up) and the match's UDP socket. Allow or decline, both work for single-player.
