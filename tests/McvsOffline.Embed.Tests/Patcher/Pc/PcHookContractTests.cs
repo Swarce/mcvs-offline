@@ -70,6 +70,10 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             "System.Object McvsOffline.BotMercHooks::BotMercsOrder(System.Object,System.Object)",
             "System.Boolean McvsOffline.BotMercHooks::BotMercsClash(System.Boolean,System.Object)",
             "System.Int32 McvsOffline.BotMercHooks::BotMercsNext(System.Int32,System.Object)",
+            "System.Void McvsOffline.BotPersonaHooks::BotPersonaBefore(System.Object,System.Int32)",
+            "System.Void McvsOffline.BotPersonaHooks::BotPersonaAfter(System.Object,System.Int32,System.Int32)",
+            "System.Void McvsOffline.BotPersonaHooks::BotPersonaTick(System.Object)",
+            "System.Void McvsOffline.BotPersonaHooks::BotPersonaCaptured(System.Object)",
         };
 
         [Fact]

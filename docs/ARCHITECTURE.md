@@ -322,6 +322,31 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   `LoadExcel` table's columns, `DefaultProfile.tx`'s node count, text size, declared base and component types; plain
   reflection, each part on its own, timed). Fingerprints: the three methods and `RefreshMercIdChoice` are the same IL on both
   builds. `RealBotMercsPatchTests` checks every member the host reads on both builds' real assemblies.
+- `botpersona` (default, build 36 part 2, Android and PC, `patcher/Patches/BotPersonaPatch.cs`, host
+  `hosts/embedded/BotPersonaHooks.cs`; the owner asked for bots that feel different, at the same average strength). The game's
+  only per-bot AI input is its `BotDifficulty` row (`BlackBoardComponent.ApplyBotDifficulty`; BalanceTeams re-applies the top
+  row to an all-bot team, the "Terminator" rule, kept); `LoadExcel` writes the blackboard table's columns as keep-on-respawn
+  floats on a character change, a merc level change and a table refresh. Four methods change: `ApplyBotDifficulty` and
+  `LoadExcel` call `Game.McvsBotPersona.Before(bb, site)` first and `After(bb, site, difficulty)` before every ret (5 and 1),
+  `OnRespawn` (a reused character's respawn, after `ClearForRespawn`) calls `After(bb, 3, 0)`, and `BT_Root.OnUpdate` calls
+  `Tick(root)` first. `Before` puts the game's own values back into the knobs the persona wrote, so the game's method writes
+  over them; `After` reads every knob again as the base (a column the row does not have, such as the optional
+  `TargetStrategy` or `StrafeDelay`, keeps the value put back: nothing compounds) and applies the persona: live = base ×
+  factor × mood. The persona knobs: position behaviour (the `PositionBehavior` setter with the enum's values 1 Hunter, 2
+  FollowHuman, 3 CaptureZone, 4 CaptureZoneThenHunt, never 0 Undefined; `SetBehavior`'s strings map to the same values, checked
+  in its IL on both builds), danger/threat/proximity weights, sprint, sprint distance, path courage, panic threshold, target
+  choice, strafe style and delay, cover on reload and heal, protect time, and the keep-on-respawn floats `CombatMoveSpeedCoef`
+  (factor at most 1.0) and the three aim keys (written with `SetFloatValueKeepOnRespawn`). Personas are drawn once per match
+  when the first bot with a team has a character (after BalanceTeams): styles without replacement inside each team,
+  temperaments with replacement, a per-bot jitter, an aim deviation within ±10 % whose team mean is exactly zero; at most one
+  Hunter-behaviour bot per team of up to 7 bots (a sniper counts: the game forces it to Hunter); the mood (cautious, confident,
+  push) is decided once per life from the game's death count. Never touched: health, damage, mod tier, AiModPower, elixir,
+  ability use, respawn delay; no CannotStrafe; FollowHuman and Protect only for an ally Bodyguard with
+  `embedded.bots.bodyguard`. The patch also emits 55 typed accessors (bound once as delegates, as `botmercs`) and a static
+  handler of `ZoneBasedMatchComponent.ZoneCapturedEvent` that the host subscribes for the GS World's match and unsubscribes at
+  its end (captures per style). Per-bot state is keyed weakly by the blackboard; the tick caches per BT_Root whether it is on
+  the GS World and otherwise samples a bot at most once per second (a new character, the kills), with no allocation per
+  frame. Logs: `bots: personas match N` at the draw, `bots: persona results match N` at the match end, a status part.
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
   `World.OnLoadedScene` raises no `WorkItemAdded`, and the `NativeTaskAdded` accessors install and remove the native
@@ -522,7 +547,7 @@ from the background has its last minutes counted (nothing runs at a normal PC ex
 snapshots gets a CPU baseline at the watchdog's start and when the hitch probe is armed (the first HITCH snapshot's list was
 always empty). The `[exit]` history prints UTC with a `Z`. `CrashReporter` names each written report in bootstrap.log and the
 status line counts them. `GamePatchProbe.LaterWitnesses` reads the classes of `botmove`, `crmtables`, `jsonnorm`, `templates`,
-`gsautosave`, `fastsave`, `botspawn` and (build 36) `botmercs` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
+`gsautosave`, `fastsave`, `botspawn` and (build 36) `botmercs` and `botpersona` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
 and verify do not check them). Android: each CPU cluster's `scaling_max_freq` (the cap now) and the CPU the game thread last ran
 on (`/proc/self/task/<tid>/stat` field 39) are read with the frequencies, on the watchdog thread. The status line's large
 normalizes are counted by the section whose `IsModified` handed them to the game's compare.

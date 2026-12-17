@@ -86,6 +86,9 @@ namespace McvsOffline.Embedded
         /// <summary>botmercs (Game.dll, build 36).</summary>
         public const string BotMercsType = "Game.McvsBotMercs";
 
+        /// <summary>botpersona (Game.dll, build 36 part 2).</summary>
+        public const string BotPersonaType = "Game.McvsBotPersona";
+
         /// <summary>
         /// Build 35: the patches whose presence no boot line named (the Android probe named only 'store' and 'inbox', the PC
         /// "patches:" line stops at 'fpslimit'): (patch id, assembly, the class the patch adds). Read from the loaded assemblies once
@@ -102,6 +105,7 @@ namespace McvsOffline.Embedded
             new[] { "fastsave", OnlinePlatformAssembly, FastSaveType },
             new[] { "botspawn", GameAssembly, BotSpawnType },
             new[] { "botmercs", GameAssembly, BotMercsType },
+            new[] { "botpersona", GameAssembly, BotPersonaType },
         };
 
         private static readonly object witnessGate = new object();

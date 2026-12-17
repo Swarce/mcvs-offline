@@ -56,12 +56,14 @@ namespace McvsOffline.Patcher
         /// text, each with its own copy, and times the room's bot spawns per phase (Patches.BotSpawnPatch: the 5.7 s CloseRoom stall;
         /// settings embedded.bots.fastSpawn). Build 36: "botmercs" lets every bot prefer an operator no other player of the match uses,
         /// with a rare budgeted same-team duplicate (Patches.BotMercsPatch; settings embedded.bots.distinctOperators,
-        /// avoidPlayerOperator, duplicateOperatorChance, dataDiagnostics).
+        /// avoidPlayerOperator, duplicateOperatorChance, dataDiagnostics). Build 36 part 2: "botpersona" gives every bot a play style
+        /// and a temperament at the same average strength (Patches.BotPersonaPatch; settings embedded.bots.personalities,
+        /// personalityJitter, bodyguard).
         /// </summary>
         public static readonly string[] DefaultPatches =
         {
             "nativeonline", "waits", "geo", "finder", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "graphics", "targetsdk", "game",
-            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs",
+            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona",
         };
 
         /// <summary>
@@ -73,7 +75,7 @@ namespace McvsOffline.Patcher
         public static readonly string[] OptionalPatches =
         {
             "nativeonline", "waits", "geo", "finder", "lan", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "targetsdk", "forum",
-            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs",
+            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona",
         };
 
         /// <summary>

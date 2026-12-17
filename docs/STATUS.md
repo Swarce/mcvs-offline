@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 36 part 1 (December 2026, on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), gives every bot an operator no other player of the match plays (the player's included), within the game's own filters and class cap, with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 36 part 2 (December 2026, on `wip/b36`): a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament at the same average strength (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team in zone modes; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), gives every bot an operator no other player of the match plays (the player's included), within the game's own filters and class cap, with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
 the build-34 log found wanting: a `[status]` line (and the logs flushed) at each pause (the app going to the background, the MCVS
 Encore page), the first HITCH snapshot's busiest threads (a CPU baseline), the `[exit]` times in UTC with a `Z`, a bootstrap.log
 line and a status count for every exception report written, one `patch witnesses:` line naming `botmove`, `crmtables`, `jsonnorm`,
@@ -78,13 +78,13 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 36 (December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`)
+## Build 36 (December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`); bot personalities (part 2, patch `botpersona`)
 
 On `wip/b36` (`McvsVersion.Build` is `36`; it starts from `wip/b35` = build 35 at `a6c180d`, open as PR #25, stacked on #24 and
 #23). Build 36 is planned in four parts (agreed with the owner; the plan and its two reviews are kept outside the repository):
 (1) every bot a different operator, with a rare same-team duplicate, and one-time diagnostics of the data the later parts need,
-(2) personalities, (3) emotes, (4) generated bot profiles instead of a copy of the player's. This section covers part 1. Nothing
-here is tried on a phone or on Windows yet; no effect on how the bots feel is claimed before a device log.
+(2) personalities, (3) emotes, (4) generated bot profiles instead of a copy of the player's. This section covers parts 1 and 2.
+Nothing here is tried on a phone or on Windows yet; no effect on how the bots feel is claimed before a device log.
 
 ### Part 1: every bot prefers an operator no other player uses (patch `botmercs`), and the `bots: data` line
 
@@ -242,6 +242,191 @@ different operators" off (restart) for the A/B: its operators line says `false: 
 
 **Open (part 1):** the data line's answers (parts 2-4 wait on them); a `PcInstaller.Witnesses` entry for the later patches
 (as build 35); parts 2 to 4.
+
+### Part 2: bot personalities (patch `botpersona`)
+
+**What the game does (decompiled Game.dll of the APK 1.17.32 and of Steam 1.17.30; the IL of the four changed methods was read
+on both builds).**
+
+- The only per-bot AI input is one `BotDifficulty` row: `BlackBoardComponent.ApplyBotDifficulty(difficulty, changeMercTier)`
+  (5 `ret`s: three early returns, and the end) writes the three aim keys (`ImprecisionRatio`, `AdditiveError`, `RotationSpeed`,
+  keep-on-respawn floats), `ZoomWhenShooting`, the headshot strategy, `CanUseAbility`, the cover on reload and heal,
+  `BT_Root.TimeBeforeRespawning`, and only when the table has the column: `TargetStrategy`, `StrafeDelay` and `ModTier`. It runs
+  at `InitBotPlayer` (from the bot's MMR) and again for an all-bot team in `GameServerComponent.BalanceTeams` when the other team
+  averages `TerminatorThreshold` (2400) MMR or more ("Terminator": the top row). The other caller (`MultiplayerComponent` near
+  1538) turns a leaving human into a bot.
+- `BlackBoardComponent.LoadExcel()` (one `ret`) writes every column of the blackboard's table as a keep-on-respawn float. It runs
+  from `LoadCharacterComponents` (a new character, and once at the BB's creation, before the bot has a team), from
+  `OnMercLevelChanged` and from `OnTableRefreshed` (a table reload).
+- A respawn on the same merc reuses the character (`CharacterComponent.Respawn`): it raises `Respawned`, and the BB's handler
+  `OnRespawn` runs `ClearForRespawn`, which drops every blackboard key that is not keep-on-respawn. A new character goes through
+  `LoadCharacterComponents`.
+- Every bot starts as `FirstCaptureZoneThenHunt` (enum value 4). The enum is `Undefined 0, Hunter 1, FollowHuman 2,
+  CaptureZone 3, FirstCaptureZoneThenHunt 4`; `SetBehavior(string)` maps "CaptureZone" 3, "FollowHuman" 2, "Hunter" 1,
+  "CaptureZoneThenHunt" 4 and anything else (also "FirstCaptureZoneThenHunt") to 0 (read in its IL on both builds; the Android
+  C# decompile of that method is empty, a decompiler artefact). A sniper is forced to Hunter when its behaviour is a zone one,
+  and `FirstCaptureZoneThenHunt` hunts when its team holds an uncontested zone (or there is none) and captures otherwise;
+  `Hunter` never captures.
+- `BT_Root.OnUpdate` runs every frame on the GS World for every bot, and once on the client World before it disables itself.
+
+**The change.** New default patch `botpersona` (Game.dll, Android and PC, `patcher/Patches/BotPersonaPatch.cs`; host
+`hosts/embedded/BotPersonaHooks.cs`). Four methods change, each with stack-neutral calls into `Game.McvsBotPersona` (one
+`hooksMissing` latch over four [NoInlining] forwarders; without the server DLL, or after a failing call, the game runs as
+shipped):
+
+1. `ApplyBotDifficulty`: `ldarg.0; ldc.i4.1; call Before(object, int)` as the first instructions, and `ldarg.0; ldc.i4.1;
+   ldarg.1; call After(object, int, int)` before each of the 5 `ret`s.
+2. `LoadExcel`: the same pair with site 2 (`ldc.i4.2`, and 0 as the value).
+3. `OnRespawn`: `ldarg.0; ldc.i4.3; ldc.i4.0; call After` before its `ret` (after `ClearForRespawn`).
+4. `BT_Root.OnUpdate`: `ldarg.0; call Tick(object)` as the first instructions.
+
+How the base is kept (no compounding): `Before` puts the base back into every knob the persona wrote; the game's method then
+writes what it writes over the game's own values; `After` reads every knob again as the new base and re-applies the persona.
+So a column the row does not have (`TargetStrategy`, `StrafeDelay`) keeps the value put back, the aim keys follow the new row,
+and the live value is always base × factor × mood, recomputed. The first contact for a bot (the BB's first table load) reads
+the class defaults and whatever the game set before. The difficulty row is recorded per bot. `ModTier`, `ZoomWhenShooting`,
+the headshot strategy, `CanUseAbility` and the respawn delay are not persona knobs, so they stay exactly the game's.
+
+The persona knobs: the position behaviour (the `PositionBehavior` setter, values 1, 3 or 4; 2 only for a Bodyguard; never 0),
+`DangerWeightMultiplier`, `ThreatWeightMultiplier`, `ProximityWeightMultiplier`, `CanSprint`, `SprintMinDistanceFromClosestEnemy`,
+`Awareness.PathFindingCourage`, `PanicHealDamageThresholdSec` (kept within 1-6 s), `TargetChoiceStrategy`,
+`StrafeCombatExperience` (never `CannotStrafe`), `StrafeDelay`, `StrafeReloadExperience`, `StrafeHealingExperience`,
+`ProtectAllyIfDeadInLessThanXsec` (Bodyguard only), and the blackboard floats `CombatMoveSpeedCoef` (factor 0.9-1.0; when the
+game never wrote the key its reader's default 1 is the base) and the three aim keys, written with
+`SetFloatValueKeepOnRespawn` (so `ClearForRespawn` keeps them).
+
+When it applies: after every `ApplyBotDifficulty` and `LoadExcel` (all three callers) when the bot has a character, at every
+reused character's respawn (`OnRespawn`), and from the tick when it sees a life it has not applied yet (a new character, or a
+respawn count it has not seen). Re-applying is idempotent (tested over 10 rounds of respawns and table reloads).
+
+The draw (once per match, `BotPersonaHooks.Draw`): when the first bot with a team (`Squad`) has a character, so after
+`BalanceTeams` and its Terminator row, every AI player of `ActivePlayers` with a team gets a persona. Play styles are drawn
+without replacement inside each team (weights: Steady 1, Rusher 1, Objective 1.2, Marksman 1, Survivor 0.8, Flanker 0.9, Hot-head
+0.8; Bodyguard 0.25 only in the player's team and only with `embedded.bots.bodyguard`, at most one), temperaments (Stoic 30 %,
+Friendly, Joker, Hype, Trash-talker; for part 3) with replacement, a 15 % "quirk" that takes a style's second choice of target
+or strafe style, and every factor the style sets times U(1 - jitter, 1 + jitter) (`embedded.bots.personalityJitter`, 0.15).
+Aim: each bot gets a deviation d drawn in ±0.1 (a Hot-head +0.08), centred on its team (mean exactly 0) and scaled back into
+±0.1 when needed; the two error keys × (1 - d), the rotation speed × (1 + d), so each aim key's team mean is exactly 1 and no
+bot's aim moves more than 10 % from the row. A team of one bot gets d = 0. A bot that joins later (a player replaced by a bot)
+gets a style its team does not use yet and d = 0. The match's seed is in the personas line.
+
+The styles (factors on the base before jitter; a blank keeps the game's value):
+
+| Style | Behaviour | Target | Other |
+|---|---|---|---|
+| Rusher | Hunter | closest | proximity 1.3, danger 0.7, courage 1.5, sprint distance 0.5, panic 0.67, no cover on reload, strafe by closest |
+| Objective | CaptureZone (defends a held zone; falls through when there is none) | | threat 0.8, sprint on, strafe by main threat |
+| Marksman | Hunter | most dangerous | proximity 0.7, danger 1.3, courage 0.7, cover on reload, strafe by main threat, strafe speed 0.97 |
+| Survivor | | most dangerous | danger 1.5, courage 0.6, panic 1.5, cover on reload and heal, strafe delay 0.7 |
+| Flanker | Hunter | | threat 0.6, proximity 0.8, danger 1.3, courage 0.8, sprint distance 1.33, strafe by main threat |
+| Hot-head | | closest | proximity 1.2, courage 1.3, no cover on reload or heal, aim +0.08 inside the zero sum |
+| Steady | | | the game's settings (a control group) |
+| Bodyguard (ally, off by default) | FollowHuman | protect | protect time 1.4 |
+
+Zone modes stay playable: at most one Hunter-behaviour bot per team of up to 7 bots (`HunterCap`); a sniper counts, since the
+game forces it to Hunter; a Hunter style beyond the cap plays `CaptureZoneThenHunt` that life (the cap is re-checked at each
+apply, and a dead bot keeps its slot until it applies again). With one Objective at most per team, most bots stay on the
+game's `CaptureZoneThenHunt`. In a mode without zones every behaviour hunts, as before.
+
+The mood (decided once per life, from the game's death count `PlayerMatchStats.nbDeaths` and kills `NbKills`; governed by
+`embedded.bots.personalities`): cautious after 2 or more lives in a row without a kill (danger × 1.2, courage × 0.8), confident
+after 3 or more kills in the last life (courage × 1.2), push when the bot's team is far behind (its score at most 60 % of the
+other's, the other at 5 or more: a Hunter plays `CaptureZoneThenHunt` that life). It lasts for that life (the plan said 60 s;
+a life is simpler and needs no timer). The results line counts the lives with each mood.
+
+The tick (`BotPersonaTick`): its first call per `BT_Root` caches whether the root is on the GS World (a `ConditionalWeakTable`);
+off the GS it returns after that one lookup. On the GS it samples the bot at most once per second (a `Stopwatch` timestamp):
+the kills, a death, and a life not applied yet. No reflection, LINQ or allocation per frame (`TheTickNotices...AllocatesNothingPerFrame`:
+0 bytes over 40,000 calls). Part 3 will use this tick.
+
+Never touched: health, damage, mod tier, `AiModPower`, elixir, `CanUseAbility`, `AiModulo`, the respawn delay, the headshot
+strategy; nothing is saved or sent to the server (the knobs live on the GS World's bot components; `DisableSave` is unchanged).
+
+How the host reads the game: as `botmercs`, the patch emits 55 typed accessors into `Game.McvsBotPersona` (getters and setters
+of the knobs above, `World`, `IsServer`, `ActivePlayers`, `CurrentMatch`, `Squad`, `IsAI`, `BtRoot.BB`, the match stats, the
+character's `IsDead`, `RespawnCount` and current weapon's `WeaponType`, the team scores, the capture event args) and the host
+binds them once per process with `Delegate.CreateDelegate` over `Func`/`Action` of `object`, `int`, `float`, `bool` and `string`.
+It also emits a static handler for `ZoneBasedMatchComponent.ZoneCapturedEvent` (an `EventHandler<ZoneCapturedEventArgs>` built in
+IL, so no generic type is made at run time); the host subscribes it for the GS World's match at the draw when the match is
+zone-based and unsubscribes it when the match ends. A capture counts for every bot among the zone's capturers whose team now
+controls it. Per-bot state is weakly keyed by the blackboard; the match is its GS World (a `WeakReference`), closed at the match
+clock's period change or when a new GS World appears; the World of an ended match is never reopened (its teardown). Off the GS
+World every hook returns at once. A missing accessor makes every hook inert (one `bots: personas: the game's members were not
+found (...)` line).
+
+- **Settings** (both platforms, applied at the next start; written into settings.json; `settings embedded.bots.personalities
+  true, embedded.bots.personalityJitter 0.15, embedded.bots.bodyguard false (each bot gets a play style and a temperament at the
+  same average strength; needs patch 'botpersona')` at every start): Settings › Gameplay "Bot personalities"
+  (`embedded.bots.personalities`, true; false = every bot keeps the game's settings, no line), "How much bots of one style
+  differ" (`embedded.bots.personalityJitter`, 0.15, 0 to 0.3), "A bodyguard bot in your team" (`embedded.bots.bodyguard`, false),
+  after the operator keys.
+- **Log lines** (`[game]`, bootstrap.log; style names, rows and counts only; at most 200 of each per process): at the draw,
+  `bots: personas match 1: Arc (player's team) [Rusher/Stoic, Steady/Stoic, Objective/Stoic], Korp [Rusher/TrashTalker,
+  Flanker/Joker, HotHead/Stoic, Survivor/Hype]; difficulty row Arc 2 (terminator no), Korp 9 (terminator yes); aim team mean
+  (errors/rotation) Arc 1.00/1.00, Korp 1.00/1.00; Hunter cap 1 per team of up to 7 bots (snipers count); jitter 0.15;
+  embedded.bots.bodyguard false; mood on (counts in the results line); seed 3636 (patch 'botpersona')` (from a test; "terminator
+  yes" means every bot of that all-bot team got a second, identical row, which is BalanceTeams' signature: inferred, not read);
+  at the match end, `bots: persona results match 2: Steady (1 bot) kills 3, deaths 4, captures 1; Rusher (2 bots) ...; mood
+  lives: cautious 2, confident 1, push 0; persona applied after rows 9, tables 16, respawns 21 (patch 'botpersona'; captures
+  count zone modes only)` (made-up numbers; a bot dead at the end counts that death); the status part `bot personas: 3 matches
+  drawn (21 bots), applied after rows ..., tables ..., respawns ...; mood lives cautious ..., confident ..., push ...;
+  embedded.bots.personalities true, ...` (`none drawn yet (or no 'botpersona' patch)` before the first);
+  `[embedded] patch witnesses: ..., botmercs yes, botpersona yes`.
+- **PC.** Game.dll is already redirected, so the install still writes six game DLLs; the PC plan has 26 patches, `botpersona`
+  last. `BT_Root.OnUpdate` has a PC fingerprint of its own (only the source line number passed to `FireAndForgetTask` differs);
+  the three blackboard methods are the same IL on both builds.
+
+**Evidence (tests).** `RealBotPersonaPatchTests` (real assemblies, both builds): the four fingerprints; the exact IL (each
+changed body is the shipped one plus exactly the calls above and their argument loads, nothing branching to the entry hooks or
+past a ret hook; the helper's fields, forwarders, latch read first, capture handler and every accessor); an already patched
+Game.dll, a server without each of the four hooks and the Steam file on Android are refused; both default sets end with it (26
+on PC), and it applies together with `botmercs`; ILVerify on Android (`Methods verified: 4` before and after; the whole Game.dll
+keeps its 237 shipped findings; the helper's 63 methods verify) and on PC (`Methods verified: 4`; 1 shipped finding before and
+after; the helper's 63 methods verify); the helpers executed on net8 with the real `BotPersonaHooks` and without the server DLL
+(no exception, the latch set); the reflection contract on both builds: the host and the patch name the same 55 accessors and
+the same site numbers, the host binds all of them, a wrong object is an InvalidCastException, the enum names and values the host
+writes (`AiPositionBehavior`, `TargetChoiceStrategyEnum`, `StrafeExperienceEnum`, the two cover enums, `WeaponCategory.Sniper` 4,
+`Team.TeamA` 0 and `TeamB` 1), the four blackboard key names, `SetBehavior`'s string mapping read from its IL (above), and our
+handler subscribed to and removed from a real `ControlPointMatchComponent`'s `ZoneCapturedEvent`. `BotPersonaHookTests` (a fake
+game behind the same bindings): every persona of 3,000 random draws inside the guards; each aim key's team mean exactly 1 over
+2,000 draws (a Hot-head above its team on average); styles distinct inside a team and the draw identical under a seed; no enemy
+Bodyguard ever, at most one ally one and only with the switch; the Hunter cap over 20 rounds of spawns with random snipers; the
+mood rules and `Compose` (cautious, confident, the absent strafe key, panic clamped); the persona drawn only when a bot with a
+team has a character (after a Terminator row), the personas line, the live values equal to base × factor after 10 rounds of
+respawns and table reloads; a row without the optional columns applied three times leaves the target and strafe delay alone and
+the aim follows the new row × the same factor, a row with them makes them the base; nothing written off the GS World or with the
+switch off; the tick applies a life the blackboard was not told about, reads the game at most once per second per bot and
+allocates nothing per frame; the mood applied at the right respawns (the push behaviour); captures, kills and deaths per style
+in the results line, the capture handler subscribed at the draw and removed at the match end, the ended match's World not
+reopened. `EmbeddedDllResolutionTests`: no stub or missing member in the embedded DLL (the trimmed BCL has no `float.NaN`,
+`int.MaxValue` or `long.MinValue` fields: constants instead). `AndroidOutputUnchangedTests` pins part 2's Game.dll
+(`Build36Persona`; the older pins leave `botpersona` out); the patch lists (`PatchTests`, `ZipAndSigningTests`,
+`PatchPlanTests`, `RemovedPatchTests`, `PcBuild20UpgradeTests`, `RealFpsLimitPatchTests`, `RealFastSavePatchTests`,
+`RealBotSpawnPatchTests`, `RealBotMercsPatchTests`, `RealGameTests`' note counts: 132 and 137); `PcHookContractTests` (the four
+hooks); `GamePatchProbeTests` (the witness); `SettingsSchemaTests`/`SettingsSchemaPlatformTests` (the three keys, both
+platforms); `EmbeddedHostTests` and `PcHostWiringTests` (the keys written, the settings line, the status part, the clock).
+
+**Tests (part 2).** Tests 1676 (1660 passed), Embed 1611 (1608 passed; three foreground runs: Patcher.Pc 196, the other Patcher tests 343, the rest 1072), PcKit 64 (all passed), PcSpike 62 (61 passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built with no error. The 20 failures are the known environmental ones (as on `a6c180d` and part 1): 13 need the Android data pack, 2 real-client end-to-end tests fall back to the synthetic dump, and 5 read Steam files this partial copy lacks (Tests `RealPcDataPackDecodes`; Embed `TheDepotTopLevelIsTheRealInstalls`, `TheDepotNamesAreTheRealOnes`, `RealPcGameLoadTests`; PcSpike the data view). ILVerify ran (not skipped): `botpersona`'s `Methods verified: 4` on Android (237 shipped findings before and after) and on PC (1 before and after), the helper's 63 methods on both, and the whole default sets in `RealPcPatchTests`. No APK or PC kit was built for this part, and no PC end to end was run.
+
+**Defaults after this part:** part 1's, plus `embedded.bots.personalities` true, `embedded.bots.personalityJitter` 0.15,
+`embedded.bots.bodyguard` false and `botpersona` in the default patch sets of the APK and of the PC install (26 patches on PC).
+
+**Not checked:** on a phone or on Windows (the game was not run): how much each knob changes what a bot does (the behaviour-tree
+data that reads them is not here), whether the bots feel different or harder or easier than in build 35 (no claim before a
+device log), the `LoadExcel` table's columns (part 1's data line says; if the table has aim columns, a table reload now resets
+the base from them, which is the game's behaviour), whether "terminator yes" in the line matches the real Terminator rule (it is
+inferred from a second identical row), and Uphold's captures (its token event is not counted).
+
+**Checklist (S22, part 2):** one session with the default settings, 3-5 bot matches, each with its two lines: `bots: personas
+match N` (every bot named, styles different inside a team, `aim team mean ... 1.00/1.00`, the difficulty row and whether the
+Terminator row applied) and `bots: persona results match N` (kills, deaths and captures per style; the mood counts). In play:
+do bots visibly differ (one rushing, one keeping its distance, one sitting on a zone)? Do zone matches still see both teams
+capture? Did the matches feel harder or easier than build 35 (the owner's impression)? Optionally one match with "Bot
+personalities" off (restart) for the A/B, and one with "A bodyguard bot in your team" on (an ally should follow you). Send the
+lines whole, and the part-1 `bots: data` line of the same start.
+
+**Open (part 2):** tuning the styles from the results lines; the "hold the ultimate" gate of the plan is not done (ability use
+stays the game's); Uphold captures; parts 3 and 4.
 
 ## Build 35 (December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1); the match-end saves: no change could be proven safe, a diagnostic line instead (part 2); the diagnostics and docs fixes of the build-34 log (part 3)
 

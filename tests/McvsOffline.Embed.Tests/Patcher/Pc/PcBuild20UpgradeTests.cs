@@ -117,7 +117,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
                 // Build 20's default set: today's without 'botmove' and 'fpslimit' (build 27) and 'crmtables' and 'jsonnorm' (build 30), 'templates' (build 32), 'gsautosave' (build 33), 'fastsave' (build 34), 'botspawn' (build 35) and 'botmercs' (build 36),
                 // which an explicit build-20 list cannot name.
                 List<string> build20Ids = PatchPlan.Ids(BuildProfile.PcSteam6372049).Default
-                    .Where(id => id != "botmove" && id != "fpslimit" && id != "crmtables" && id != "jsonnorm" && id != "templates" && id != "gsautosave" && id != "fastsave" && id != "botspawn" && id != "botmercs").ToList();
+                    .Where(id => id != "botmove" && id != "fpslimit" && id != "crmtables" && id != "jsonnorm" && id != "templates" && id != "gsautosave" && id != "fastsave" && id != "botspawn" && id != "botmercs" && id != "botpersona").ToList();
                 Assert.Equal(build20Ids.OrderBy(id => id, StringComparer.Ordinal),
                              PcReportText.ParsePatchList(Build20Defaults.Replace("bottile,", "")).OrderBy(id => id, StringComparer.Ordinal));
 

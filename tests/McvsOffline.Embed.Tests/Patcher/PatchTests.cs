@@ -293,14 +293,14 @@ namespace McvsOffline.Embed.Tests.Patcher
             Assert.Equal(new[]
                          {
                              "hook", "headless", "headless-engine", "physics", "finderport", "nativeonline", "waits", "geo", "finder", "store", "signatures", "inbox", "adminpage",
-                             "debloat", "adminlink", "graphics", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs",
+                             "debloat", "adminlink", "graphics", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona",
                          },
                          ApkPatcher.SelectPatches(PatcherOptions.ParsePatchList("default")).Select(p => p.Id));
             Assert.Equal(new[] { "finder", "lan" }, PatcherOptions.ParsePatchList("lan"));
             Assert.Empty(PatcherOptions.ParsePatchList("none"));
-            Assert.Equal(new[] { "adminlink", "adminpage", "botmercs", "botmove", "botspawn", "crmtables", "debloat", "fastsave", "finder", "forum", "game", "geo", "graphics", "gsautosave", "inbox", "jsonnorm", "lan", "nativeonline", "signatures", "store", "targetsdk", "templates", "waits" },
+            Assert.Equal(new[] { "adminlink", "adminpage", "botmercs", "botmove", "botpersona", "botspawn", "crmtables", "debloat", "fastsave", "finder", "forum", "game", "geo", "graphics", "gsautosave", "inbox", "jsonnorm", "lan", "nativeonline", "signatures", "store", "targetsdk", "templates", "waits" },
                          PatcherOptions.ParsePatchList("all"));
-            Assert.Equal(new[] { "adminlink", "adminpage", "botmercs", "botspawn", "crmtables", "debloat", "fastsave", "finder", "game", "geo", "graphics", "gsautosave", "inbox", "jsonnorm", "nativeonline", "signatures", "store", "targetsdk", "templates", "waits" },
+            Assert.Equal(new[] { "adminlink", "adminpage", "botmercs", "botpersona", "botspawn", "crmtables", "debloat", "fastsave", "finder", "game", "geo", "graphics", "gsautosave", "inbox", "jsonnorm", "nativeonline", "signatures", "store", "targetsdk", "templates", "waits" },
                          PatcherOptions.ParsePatchList("default"));
             Assert.Equal(new[] { "targetsdk" }, PatcherOptions.ParsePatchList("targetsdk"));
             Assert.Equal(new[] { "game" }, PatcherOptions.ParsePatchList("game"));
@@ -310,7 +310,7 @@ namespace McvsOffline.Embed.Tests.Patcher
             Assert.Throws<ArgumentException>(() => PatcherOptions.ParsePatchList("geo,unlockall"));
 
             // The settings-page triggers: adminpage and adminlink by default, forum only on request (--patch default,forum).
-            Assert.Equal(new[] { "adminlink", "adminpage", "botmercs", "botspawn", "crmtables", "debloat", "fastsave", "finder", "forum", "game", "geo", "graphics", "gsautosave", "inbox", "jsonnorm", "nativeonline", "signatures", "store", "targetsdk", "templates", "waits" },
+            Assert.Equal(new[] { "adminlink", "adminpage", "botmercs", "botpersona", "botspawn", "crmtables", "debloat", "fastsave", "finder", "forum", "game", "geo", "graphics", "gsautosave", "inbox", "jsonnorm", "nativeonline", "signatures", "store", "targetsdk", "templates", "waits" },
                          PatcherOptions.ParsePatchList("default,forum"));
             Assert.Equal(new[] { "graphics" }, PatcherOptions.ParsePatchList("graphics"));
             Assert.Equal(new[] { "hook", "headless", "headless-engine", "physics", "finderport", "graphics" }, ApkPatcher.SelectPatches(new[] { "graphics" }).Select(p => p.Id));

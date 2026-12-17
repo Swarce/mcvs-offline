@@ -18,7 +18,7 @@ namespace McvsOffline.Tests.Admin
         /// <summary>§3.1, in page order.</summary>
         private static readonly string[] EditableKeys =
         {
-            "instantBots", "embedded.bots.moveFromRest", "embedded.profile.gsMatchAutoSave", "embedded.profile.fastSave", "embedded.bots.fastSpawn", "embedded.bots.distinctOperators", "embedded.bots.avoidPlayerOperator", "embedded.bots.duplicateOperatorChance", "admin.settingsMenu.trim", "admin.settingsMenu.sameFrame", "admin.settingsMenu.aboutCentre", "admin.settingsMenu.performance", "devMenu",
+            "instantBots", "embedded.bots.moveFromRest", "embedded.profile.gsMatchAutoSave", "embedded.profile.fastSave", "embedded.bots.fastSpawn", "embedded.bots.distinctOperators", "embedded.bots.avoidPlayerOperator", "embedded.bots.duplicateOperatorChance", "embedded.bots.personalities", "embedded.bots.personalityJitter", "embedded.bots.bodyguard", "admin.settingsMenu.trim", "admin.settingsMenu.sameFrame", "admin.settingsMenu.aboutCentre", "admin.settingsMenu.performance", "devMenu",
             "leaderboards.virtualPlayers", "crm.botNames", "geo.country",
             "graphics.profile", "graphics.fullProfile", "graphics.pcFpsLimit", "graphics.msaa", "graphics.renderScale", "graphics.lowResMaps", "hd.enabled",
             "economy.versusCoinsMultiplier", "economy.creditsMultiplier", "economy.xpMultiplier", "economy.priceMultiplier", "crm.dailyCapMultiplier",

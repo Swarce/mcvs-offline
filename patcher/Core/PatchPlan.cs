@@ -42,12 +42,12 @@ namespace McvsOffline.Patcher.Core
             "hook-pc",
             "headless", "store", "signatures", "inbox", "adminpage", "forum",
             "headless-engine", "physics", "quicklaunch", "headless-diag", "nativeonline", "waits", "adminlink", "graphics", "gameload",
-            "geo", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs",
+            "geo", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona",
         };
 
         private static readonly PatchIds PcIds = new PatchIds(
             new[] { "hook-pc", "headless", "headless-engine", "physics", "quicklaunch", "headless-diag", "graphics", "gameload" },
-            new[] { "nativeonline", "waits", "adminlink", "geo", "store", "signatures", "inbox", "adminpage", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs" },
+            new[] { "nativeonline", "waits", "adminlink", "geo", "store", "signatures", "inbox", "adminpage", "botmove", "fpslimit", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona" },
             new[] { "forum" },
             new[] { "hook", "finder", "finderport", "lan", "debloat", "targetsdk", "game" });
 
@@ -129,6 +129,7 @@ namespace McvsOffline.Patcher.Core
                 case "fastsave": return new FastSavePatch();
                 case "botspawn": return new BotSpawnPatch();
                 case "botmercs": return new BotMercsPatch();
+                case "botpersona": return new BotPersonaPatch();
                 default: throw new ArgumentException("unknown PC patch '" + id + "'");
             }
         }

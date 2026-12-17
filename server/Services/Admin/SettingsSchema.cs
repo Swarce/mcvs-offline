@@ -204,6 +204,25 @@ namespace McvsOffline.Server.Services.Admin
         public const string BotDataDiagnosticsKey = "embedded.bots.dataDiagnostics";
 
         /// <summary>
+        /// Build 36 part 2 (patch 'botpersona'): true (the default) gives every bot a play style and a temperament (per-bot tactical
+        /// settings around the game's own, the team's average aim unchanged); false gives every bot the game's settings. Read by the
+        /// embedded host at start (McvsOffline.BotPersonaHooks). Both platforms.
+        /// </summary>
+        public const string BotPersonalitiesKey = "embedded.bots.personalities";
+
+        /// <summary>
+        /// Build 36 part 2 (patch 'botpersona'): how much each bot's play-style settings vary around the style (0 to 0.3, default 0.15:
+        /// each factor times a draw between 0.85 and 1.15). The aim spread is fixed (±10 %, team mean unchanged). Both platforms.
+        /// </summary>
+        public const string BotPersonalityJitterKey = "embedded.bots.personalityJitter";
+
+        /// <summary>
+        /// Build 36 part 2 (patch 'botpersona'): true lets one ally bot (in your team only) be a Bodyguard that follows you and
+        /// protects you; false (the default) never. Enemy bots never get it. Both platforms.
+        /// </summary>
+        public const string BotBodyguardKey = "embedded.bots.bodyguard";
+
+        /// <summary>
         /// Read by the embedded host (AdminHost.SettingsMenuTrim) each time the game's Settings menu opens: SOCIAL MEDIA, FORUM,
         /// CUSTOMER CARE (and MORE GAMES) hidden and the tiles left centred (docs/design/settings-menu.md §3.2). Both platforms.
         /// </summary>
@@ -844,6 +863,21 @@ namespace McvsOffline.Server.Services.Admin
                        "The chance for each bot that it may play the same operator as a bot of its own team, which puts that team at a "
                        + "slight disadvantage. At most one such bot per match. 0.02 (the default) gives about 1 match in 8; 0 never; 1 in "
                        + "nearly every match. The game's class rule can still refuse it."), 0.02),
+                // Read by the embedded host at start (BotPersonaHooks.ConfigureBotPersona; patch 'botpersona', build 36).
+                Bool("gameplay", BotPersonalitiesKey, "Bot personalities", true, Restart,
+                     "On (the default): each bot gets its own play style (for example a rusher, a marksman who keeps its distance, a "
+                     + "bot that plays the objective, a careful survivor) and a temperament, so bots behave differently from one another. "
+                     + "Their average strength stays the same: aim is still set by the game's difficulty for your level, only spread a "
+                     + "little between the bots of a team. Bots also react to how their match goes (more careful after dying twice, bolder "
+                     + "after a kill streak, back to the objective when their team is far behind). Off: every bot plays with the game's "
+                     + "own settings. Needs a build with the 'botpersona' patch (build 36 or later)."),
+                Chance(Number("gameplay", BotPersonalityJitterKey, "How much bots of one style differ", 0, 0.3, 0.01, Restart,
+                       "How much two bots of the same play style differ from each other: 0.15 (the default) varies each setting of the "
+                       + "style by up to 15 % either way; 0 makes them identical; 0.3 is the most. Aim is not affected. Needs 'Bot "
+                       + "personalities' on."), 0.15),
+                Bool("gameplay", BotBodyguardKey, "A bodyguard bot in your team", false, Restart,
+                     "On: one bot of your own team may be a bodyguard that follows you and protects you. Off (the default): no "
+                     + "bodyguard. Enemy bots never follow or protect anyone. Needs 'Bot personalities' on."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "

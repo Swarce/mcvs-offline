@@ -209,6 +209,38 @@ namespace McvsOffline.Tests.Admin
         }
 
         /// <summary>
+        /// Build 36 part 2 (patch 'botpersona'): personalities on, a 0.15 jitter (0 to 0.3), no bodyguard, right after the operator
+        /// keys, both platforms.
+        /// </summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheBotPersonaKeysAreOnBothPlatformsWithTheirDefaults(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            Assert.Equal(order.IndexOf(SettingsSchema.DuplicateOperatorChanceKey) + 1, order.IndexOf(SettingsSchema.BotPersonalitiesKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.BotPersonalitiesKey) + 1, order.IndexOf(SettingsSchema.BotPersonalityJitterKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.BotPersonalityJitterKey) + 1, order.IndexOf(SettingsSchema.BotBodyguardKey));
+            SettingDefinition personalities = gameplay.Keys.Single(k => k.Key == "embedded.bots.personalities");
+            Assert.Equal(SettingsSchema.TypeBool, personalities.Type);
+            Assert.Equal(true, personalities.Default);
+            Assert.Equal(SettingsSchema.Restart, personalities.Apply);
+            Assert.Contains("'botpersona' patch", personalities.Help);
+            Assert.Contains("average strength stays the same", personalities.Help);
+            SettingDefinition jitter = gameplay.Keys.Single(k => k.Key == "embedded.bots.personalityJitter");
+            Assert.Equal(SettingsSchema.TypeNumber, jitter.Type);
+            Assert.Equal(0.15, jitter.Default);
+            Assert.Equal(0.0, jitter.Min);
+            Assert.Equal(0.3, jitter.Max);
+            SettingDefinition guard = gameplay.Keys.Single(k => k.Key == "embedded.bots.bodyguard");
+            Assert.Equal(false, guard.Default);
+            Assert.Contains("Enemy bots never follow or protect anyone", guard.Help);
+            foreach (string key in new[] { SettingsSchema.BotPersonalitiesKey, SettingsSchema.BotPersonalityJitterKey, SettingsSchema.BotBodyguardKey })
+                Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key);
+        }
+
+        /// <summary>
         /// Build 27 (patch 'fpslimit'): the PC page's frame rate limit, right after the graphics profile keys; editable, applied at
         /// once, "game" by default, the choices of PcFrameRate.Options; never shown on another platform.
         /// </summary>

@@ -195,6 +195,17 @@ operators match N: ...` line per match (operator ids only, yours marked `player 
 data ...` line about the game's bot tables (Settings › Diagnostics, **Bot data line in the log**). The patch edits
 `Game.dll`, which the install already redirects, so the install still writes six game DLLs. Not tried on Windows yet.
 
+**Bot personalities (build 36).** The `botpersona` patch (in the default set, the 26th) gives each bot of a match a play style
+(rusher, marksman, objective player, survivor, flanker, hot-head, or the game's own) and a temperament, at the same average
+strength: aim still follows the game's difficulty for your level and is only spread a little between the bots of a team
+(the team's average unchanged); health, damage, upgrades, ultimate charge and the respawn delay are never touched. In modes
+with zones at most one bot per team is set to hunt. Bots get more careful after two lives without a kill, bolder after three
+kills in a life, and go back to the zones when their team is far behind. Settings › Gameplay: **Bot personalities**
+(`embedded.bots.personalities`, on), **How much bots of one style differ** (`embedded.bots.personalityJitter`, 0.15) and **A
+bodyguard bot in your team** (`embedded.bots.bodyguard`, off); each applies at the next start. The log gets one `[game] bots:
+personas match N: ...` line per match and one `[game] bots: persona results match N: ...` line at its end (style names and
+counts only). The patch edits `Game.dll`, which the install already redirects. Not tried on Windows yet.
+
 **Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
 thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and
 the current match, and each match ends with one `[game] physics: match N (...)` line (since build 34 when the match ends,
@@ -209,7 +220,7 @@ the `[status]` lines say `device: not measured on this platform`, and the other 
 **More log lines (build 35).** Minimizing the game (or opening the MCVS Encore page) writes one `[status] at a pause (...)`
 line and writes the log files out, so minimize the game before you copy `McvsOffline\logs\` (closing the game writes
 nothing: no code runs at its exit). One `[embedded] patch witnesses: botmove yes, crmtables yes, jsonnorm yes, templates yes,
-gsautosave yes, fastsave yes, botspawn yes` line (since build 36 also `botmercs yes`) names the patches the `[boot] patches:`
+gsautosave yes, fastsave yes, botspawn yes` line (since build 36 also `botmercs yes, botpersona yes`) names the patches the `[boot] patches:`
 line does not (a patch your install did not apply says `off (not applied)`); the kit's `verify` does not check these yet. Every error report written to
 `McvsOffline\logs\` gets a `[crash] report written: <file>` line, and the `[status]` lines count them (`exception reports
 written: N`).

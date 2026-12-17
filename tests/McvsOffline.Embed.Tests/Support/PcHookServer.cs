@@ -226,7 +226,9 @@ namespace McvsOffline
             var data = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "GameDataHooks.cs"), parse);
             // And the build-36 bot operator hooks ('botmercs').
             var mercs = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotMercHooks.cs"), parse);
-            var compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, ports, data, mercs }, references,
+            // And the build-36 bot persona hooks ('botpersona').
+            var persona = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotPersonaHooks.cs"), parse);
+            var compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, ports, data, mercs, persona }, references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, deterministic: true));
             using (var stream = new MemoryStream())
             {

@@ -78,7 +78,7 @@ The patcher prints every change it makes and finishes with a signature check. Us
 
 | Option | Meaning |
 |---|---|
-| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn,botmercs` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
+| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn,botmercs,botpersona` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
 | `--target-sdk 29` | The Android version the app declares it was built for (`targetsdk` patch). The default, 35, avoids Play Protect's "built for an older version of Android" warning up to Android 17; 36 also covers Android 18. For both the patcher also fixes the game's own Java code (`classes.dex`) where a newer target would make Android refuse it. `--target-sdk 29` keeps the game's own value and files, exactly as builds 9 and earlier: the fallback if something misbehaves on 35. By Android's rules a 29 build installs over a 35 build signed with the same key, but this has not been tried on a phone yet. 35 and 36 need `debloat` (so `--patch` without `debloat` also needs `--target-sdk 29`), and 36 also needs `game`. |
 | `--game-log all` | The game's own log at every level in logcat (`mono-stdout`), for bug reports; this is the default while the offline build is being tested. `--game-log fatal` keeps the game's original setting (fatal errors only). |
 | `--keystore <file.p12>` | Your signing key. Without it a key is created once in `~/.config/McvsOffline/` (Windows: `%APPDATA%\McvsOffline\`) and reused. |
@@ -178,6 +178,20 @@ What the patches do:
   start. The log gets one `bots: operators match N` line per match (operator ids by team, yours marked `player merc`) and,
   once per start, a `bots: data` line about the game's bot tables (Settings page, Diagnostics, "Bot data line in the log",
   `embedded.bots.dataDiagnostics`). Not yet tried on a phone.
+- **botpersona** (build 36): in the game every bot of a match plays with the same settings, apart from its difficulty
+  (chosen from your rating). With the patch each bot gets a play style (for example a rusher who closes in, a marksman who
+  keeps its distance, a bot that plays the objective, a careful survivor, a flanker, a hot-head, or the game's own style)
+  and a temperament, so the bots of a match behave differently from one another. Aim still comes from the game's
+  difficulty for your level: it is only spread a little between the bots of a team (at most 10 % either way, the team's
+  average unchanged), and the patch never touches health, damage, upgrades, ultimate charge or the respawn delay. In modes
+  with zones at most one bot per team is set to hunt (a sniper counts), the others play the zones. Bots also react to how
+  the match goes: more careful after two lives without a kill, bolder after three kills in a life, back to the zones when
+  their team is far behind. The settings (Settings page, Gameplay): "Bot personalities" (`embedded.bots.personalities`,
+  on), "How much bots of one style differ" (`embedded.bots.personalityJitter`, 0.15) and "A bodyguard bot in your team"
+  (`embedded.bots.bodyguard`, off; an enemy bot never follows or protects anyone); each takes effect at the next start.
+  The log gets one `bots: personas match N` line when a match's bots get their personas (style and temperament names, the
+  difficulty row, the team's aim average) and one `bots: persona results match N` line at its end (kills, deaths and
+  captures per style). Not yet tried on a phone: how much each style changes what a bot does depends on the game's data.
 - **inbox**: the inbox froze after the big unlock codes (`UNLOCKALL`, `UNLOCKPAID`, `UNLOCKCAMOS`, `UNLOCKACCESSORIES`
   and their parts): up to build 16 each code was one message with thousands of rewards, and the game built every one of
   them on opening the inbox and again every 10 seconds while it was open. Since build 17 the codes come through the

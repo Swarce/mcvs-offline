@@ -222,7 +222,9 @@ namespace McvsOffline.Patcher.Pc
             "                        and the room's bot spawns are timed per phase; settings.json embedded.bots.fastSpawn false\n" +
             "                        gives every bot the game's own read; since build 36 botmercs: every bot prefers an\n" +
             "                        operator no other player of the match uses, with a rare same-team duplicate; settings.json\n" +
-            "                        embedded.bots.distinctOperators false gives the game's own order)\n" +
+            "                        embedded.bots.distinctOperators false gives the game's own order; botpersona: every\n" +
+            "                        bot gets a play style and a temperament at the same average strength; settings.json\n" +
+            "                        embedded.bots.personalities false gives every bot the game's settings)\n" +
             "  --dry-run             verify every patch site and print the SHA-256 of every file, write nothing\n" +
             "  --force               install on a build that is not the verified 6372049 (sites are still verified)\n" +
             "  --remove-data --yes   uninstall also deletes McvsOffline\\ (saves, settings, logs)\n\n" +

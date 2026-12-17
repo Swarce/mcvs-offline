@@ -269,6 +269,7 @@ namespace McvsOffline.Embedded
                 sb.Append('\n').Append(GameHooks.DescribeBots());
                 sb.Append('\n').Append(GameDataHooks.Describe());
                 sb.Append('\n').Append(BotMercHooks.Describe());
+                sb.Append('\n').Append(BotPersonaHooks.Describe());
                 sb.Append('\n').Append(GraphicsHooks.Describe());
                 string args = argsWarning;
                 if (args != null) sb.Append('\n').Append(args);
@@ -438,6 +439,9 @@ namespace McvsOffline.Embedded
             BotMercHooks.Configure(line => dataLog.Info(line));
             BotMercHooks.InSpawnRoom = () => GameDataHooks.InBotSpawnRoom;
             BotMercHooks.MatchPeriod = () => MatchClock.Period;
+            // Build 36 part 2 (patch 'botpersona'): the personas line when a match's personas are drawn, the results line when it ends.
+            BotPersonaHooks.Configure(line => dataLog.Info(line));
+            BotPersonaHooks.MatchPeriod = () => MatchClock.Period;
             // Build 33 (issue #21): the json normalize line names the thread and the status line counts the saves per match.
             // Build 34: the matches are the GS Worlds' (MatchClock: from a GS World's creation until the player left it; a volatile
             // read), not the GS lobbyconfigs requests (two per automatch); a match's closing lines are written when it ends.
@@ -447,6 +451,7 @@ namespace McvsOffline.Embedded
                 GameDataHooks.MatchPeriodChanged(before, now);
                 GameHooks.MatchPeriodChanged(before, now);
                 BotMercHooks.MatchPeriodChanged(before, now);
+                BotPersonaHooks.MatchPeriodChanged(before, now);
             };
             GameDataHooks.MatchPeriod = () => MatchClock.Period;
             GameDataHooks.PeriodSpan = MatchClock.Span;
@@ -781,6 +786,14 @@ namespace McvsOffline.Embedded
                      BotMercHooks.DuplicateChance.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ", " + BotMercHooks.DiagnosticsKey + " " +
                      (dataDiagnostics ? "true" : "false") + (distinctOperators ? " (each bot prefers an operator no other player uses; needs patch 'botmercs')"
                                                                               : " (the game's own operator choice; the operators line is still written)"));
+            bool personalities = Settings.GetBool(BotPersonaHooks.PersonalitiesKey, true);
+            double jitter = Settings.GetDouble(BotPersonaHooks.JitterKey, BotPersonaHooks.DefaultJitter);
+            bool bodyguardOn = Settings.GetBool(BotPersonaHooks.BodyguardKey, false);
+            BotPersonaHooks.ConfigureBotPersona(personalities, jitter, bodyguardOn);
+            Log.Info("settings " + BotPersonaHooks.PersonalitiesKey + " " + (personalities ? "true" : "false") + ", " + BotPersonaHooks.JitterKey + " " +
+                     BotPersonaHooks.Jitter.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + ", " + BotPersonaHooks.BodyguardKey + " " +
+                     (bodyguardOn ? "true" : "false") + (personalities ? " (each bot gets a play style and a temperament at the same average strength; needs patch 'botpersona')"
+                                                                       : " (every bot keeps the game's settings)"));
         }
 
         /// <summary>
@@ -1338,6 +1351,10 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(BotMercHooks.AvoidPlayerKey, true);
             changed |= AddDefault(BotMercHooks.DuplicateChanceKey, BotMercHooks.DefaultDuplicateChance);
             changed |= AddDefault(BotMercHooks.DiagnosticsKey, true);
+            // Build 36 part 2 (patch 'botpersona'): both platforms; personalities at the same average strength, no bodyguard.
+            changed |= AddDefault(BotPersonaHooks.PersonalitiesKey, true);
+            changed |= AddDefault(BotPersonaHooks.JitterKey, BotPersonaHooks.DefaultJitter);
+            changed |= AddDefault(BotPersonaHooks.BodyguardKey, false);
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS

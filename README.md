@@ -309,7 +309,10 @@ yours included, within the game's own rules (settings "Bots play different opera
 by default): a bot changes its operator only while it is dead, and rarely one bot of a match repeats an operator of its own
 team (setting "Chance of a repeated operator in a team", 0.02 per bot). The log gets one line per match with the bots'
 operators, and once per start a line about the game's bot data, which the next parts (personalities, emotes, cheaper bot
-profiles) depend on. Not tried on a phone or on Windows yet.
+profiles) depend on. Its second part gives every bot a play style and a temperament (setting "Bot personalities", on by
+default): bots of one match behave differently from one another, at the same average strength (aim still follows the game's
+difficulty for your level, only spread a little inside each team), and react to how the match goes. Not tried on a phone or
+on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

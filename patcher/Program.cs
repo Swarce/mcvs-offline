@@ -206,6 +206,9 @@ namespace McvsOffline.Patcher
                 "                          botmercs  every bot prefers an operator no other player of the match uses, with a\n" +
                 "                                   rare same-team duplicate (settings.json embedded.bots.distinctOperators,\n" +
                 "                                   avoidPlayerOperator, duplicateOperatorChance; Game.dll)\n" +
+                "                          botpersona  every bot gets a play style and a temperament at the same\n" +
+                "                                   average strength (settings.json embedded.bots.personalities,\n" +
+                "                                   personalityJitter, bodyguard; Game.dll)\n" +
                 "                        'none' = only the mandatory patches (server hook, headless TS/GS fixes, server physics),\n" +
                 "                        'all' = everything (the default set plus lan, forum and botmove), 'default' = the\n" +
                 "                        default set,\n" +

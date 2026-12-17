@@ -90,6 +90,17 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.NotNull(McvsOffline.BotMercHooks.InSpawnRoom);
                 Assert.False(McvsOffline.BotMercHooks.InSpawnRoom());
                 Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.BotMercHooks.MatchPeriod());
+                // Build 36 part 2 (patch 'botpersona'): the three switches with their defaults, the settings line, the status part, the clock.
+                Assert.Contains("\"personalities\": true", settings);
+                Assert.Contains("\"personalityJitter\": 0.15", settings);
+                Assert.Contains("\"bodyguard\": false", settings);
+                Assert.True(McvsOffline.BotPersonaHooks.Personalities);
+                Assert.Equal(0.15, McvsOffline.BotPersonaHooks.Jitter);
+                Assert.False(McvsOffline.BotPersonaHooks.Bodyguard);
+                Assert.Contains("settings embedded.bots.personalities true, embedded.bots.personalityJitter 0.15, embedded.bots.bodyguard false (each bot gets a " +
+                                "play style and a temperament at the same average strength; needs patch 'botpersona')", bootstrap);
+                Assert.Contains("\nbot personas: none drawn yet (or no 'botpersona' patch); embedded.bots.personalities true", host.DescribeState());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.BotPersonaHooks.MatchPeriod());
                 Assert.False(McvsOffline.GameHooks.AllowNativeOnlineInit("mcvs"));
                 Assert.Contains("native online SDK init requested", string.Join("\n", host.Boot.Milestones()));
                 Assert.Contains("boot: ", host.DescribeState());
@@ -128,7 +139,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string witnesses = File.ReadAllLines(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"))
                                        .Single(l => l.Contains("[embedded] patch witnesses: "));
                 Assert.Contains("[embedded] patch witnesses: botmove ", witnesses);
-                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn ", ", botmercs " }) Assert.Contains(id, witnesses);
+                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn ", ", botmercs ", ", botpersona " }) Assert.Contains(id, witnesses);
             }
             finally
             {
