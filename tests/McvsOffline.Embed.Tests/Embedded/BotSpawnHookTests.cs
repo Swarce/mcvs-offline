@@ -107,12 +107,12 @@ namespace McvsOffline.Embed.Tests.Embedded
                                               .ToDictionary(f => f.Name.Substring(4), f => (int)f.GetRawConstantValue());
             var hooks = typeof(GameDataHooks).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral && f.Name.StartsWith("BotMark", StringComparison.Ordinal) && f.Name != "BotMarkCount")
                                              .ToDictionary(f => f.Name.Substring(7), f => (int)f.GetRawConstantValue());
-            Assert.Equal(21, patch.Count);
+            Assert.Equal(22, patch.Count);
             Assert.Equal(patch.Count, hooks.Count);
-            Assert.Equal(21, GameDataHooks.BotMarkCount);
+            Assert.Equal(22, GameDataHooks.BotMarkCount);
             // The same numbers under the same names (the hooks say InitBot where the patch says InitBot, and so on).
             foreach (var kv in patch) Assert.True(hooks.ContainsKey(kv.Key) && hooks[kv.Key] == kv.Value, "Mark" + kv.Key + " = " + kv.Value);
-            Assert.Equal(Enumerable.Range(0, 21), patch.Values.OrderBy(v => v));
+            Assert.Equal(Enumerable.Range(0, 22), patch.Values.OrderBy(v => v));
         }
 
         [Fact]
@@ -189,6 +189,35 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.StartsWith("bots: CloseRoom 2 spawned 1 bot in ", second);
             Assert.DoesNotContain("no end seen", second);
             Assert.Contains("; bot spawns: 2 CloseRooms, 2 bots, ", GameDataHooks.Describe());   // a bot that never ended is not timed
+        }
+
+        /// <summary>
+        /// Review fix: CloseRoom's catch (RoomFailed) ends the room at once with a line that says so; later marks and keys of that
+        /// thread are outside a room (a FillWithBots bot is neither timed into it nor given a key), and a catch without a room
+        /// (an exception before the bot spawns, or after the room ended) does nothing.
+        /// </summary>
+        [Fact]
+        public void CloseRoomsCatchEndsTheRoomThatThrew()
+        {
+            var section = new GameProfileSection("{\"$default\":{}}");
+            Mark(BotSpawnPatch.MarkRoomFailed);                // no room: ignored
+            Assert.Empty(lines);
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkLoop);
+            Bot(true);
+            Mark(BotSpawnPatch.MarkBotBegin);                  // the second bot threw: CloseRoom's catch runs
+            Assert.NotNull(GameDataHooks.BotProfileKey(section));
+            Mark(BotSpawnPatch.MarkRoomFailed);
+            string line = RoomLine();
+            Assert.StartsWith("bots: CloseRoom 1 spawned 2 bots in ", line);
+            Assert.Contains(" up to an exception the game caught in CloseRoom (its catch ran before the room's end: the loop or BalanceTeams threw)", line);
+            Assert.DoesNotContain("no end seen", line);
+            Assert.Null(GameDataHooks.BotProfileKey(section));  // no room any more
+            Bot(true);                                         // FillWithBots later: not timed
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            Mark(BotSpawnPatch.MarkRoomFailed);
+            RoomLine();                                        // still one line
+            Assert.Contains("; bot spawns: 1 CloseRoom, 1 bots, ", GameDataHooks.Describe());   // the bot that threw is not timed
         }
 
         [Fact]
@@ -289,6 +318,9 @@ namespace McvsOffline.Embed.Tests.Embedded
         [InlineData("{\"$default\":{\"Name\":\"@layers\"}}", true)]
         [InlineData("{\"$default\":{\"Name\":\"me@home \\\"x\\\"\"}}", true)]
         [InlineData("{\"$default\":{\"@layersX\":1,\"@Layers\":2}}", false)]
+        [InlineData("{'@version':'0.1','@layers':['x'],'$default':{}}", true)]      // review fix: single-quoted names (JsonTextReader takes them)
+        [InlineData("{'@lay\\u0065rs':[],'$default':{}}", true)]
+        [InlineData("{\"$default\":{\"Name\":\"it's @home\",\"@Mail\":'a'}}", false)]
         [InlineData("@", false)]
         [InlineData("", false)]
         public void LayersAreFoundInEverySpellingTheJsonReaderAccepts(string text, bool layers)

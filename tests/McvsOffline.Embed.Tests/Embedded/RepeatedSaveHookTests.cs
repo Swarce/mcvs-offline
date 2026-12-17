@@ -126,6 +126,40 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
 
         /// <summary>
+        /// Review fix: a save's own check (SaveImplementation) can come after the next save's first check (A1, B1, A2, B2: the
+        /// section's NonConcurrentTask queues A's while B's DoSaveProfile runs). A2 is a recheck of the text before the last, not a new
+        /// text: no line, no count, and the answers stay the game's.
+        /// </summary>
+        [Fact]
+        public void ARecheckOfTheTextBeforeTheLastIsNeitherNewNorCounted()
+        {
+            List<string> lines = Fresh();
+            try
+            {
+                var section = new GameProfileSection();
+                string saved = Profile(70000, "100");
+                string a = Profile(70100, "250");
+                string b = Profile(70200, "300");
+                Assert.Equal(1, GameDataHooks.ProfileModified(section, saved, a));    // A1
+                Assert.Equal(1, GameDataHooks.ProfileModified(section, saved, b));    // B1: another change, compared too early
+                string line = Assert.Single(Repeats(lines));
+                Assert.Contains("is not the same as the previous save's (70200 chars, the previous 70100 chars, first difference at char ", line);
+                Assert.Equal(1, GameDataHooks.ProfileModified(section, saved, a));    // A2: A's own check, after B1
+                Assert.Equal(1, FreshAnswer(saved, a));
+                Assert.Single(Repeats(lines));                                         // no spurious "not the same" line for A
+                Assert.Equal(1, GameDataHooks.ProfileModified(section, a, b));        // B2, after A's POST was answered: B is sent
+                Assert.Single(Repeats(lines));
+                Assert.Contains("; repeated saves: 1 new gameProfile text after an earlier one of the same section: 0 the same as the previous (0.0 ms of FromObject " +
+                                "and ToString), 1 other; 1 checked before the previous save's text was the saved one (then 0 found it saved, 1 sent again)",
+                                GameDataHooks.Describe());
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+            }
+        }
+
+        /// <summary>
         /// The failure path: the match-over POST failed (its SaveImplementation threw before setting SavedProfileString), so the saved
         /// text is still the one from before the match. The CloseConnection save's own check answers "modified" and its text is sent:
         /// the game's retry, unchanged. The status says "sent again".

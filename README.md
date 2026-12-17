@@ -297,7 +297,8 @@ its own copy, instead of reading it again for every bot (setting "Faster bot spa
 tenths of a second of the 5.7 s pause in the owner's log, not measured on a phone yet), and times every step of the bot
 spawn in the log to find where the rest of that pause goes. Its second part looked for a cheaper save at the end of a
 match (the match server saves the whole profile twice there) and found no change that is safe for every match: the second
-save is the game's retry when the first one fails, and it also saves the play time since the first; so both saves stay,
+save is an independent save that acts as the retry when the first one fails, and it also saves the play time since the
+first; so both saves stay,
 and a new log line says at each match end whether the second save's profile was the same as the first's. Its third part
 fixes the logs the owner's build-34 log found wanting: a status line when the game goes to the background (so the end of a
 session is counted), thread lists in the first hitch report, UTC times with their zone in the exit history, a log line for

@@ -113,11 +113,13 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
 
         /// <summary>
         /// Build 35: Game.dll also patched by 'botspawn' (the bot spawn's timing marks, GetProfileTemplate's read through the
-        /// McvsBotSpawn helper, references to GameDataHooks.BotSpawnMark and BotProfileKey); every other file is build 34's.
+        /// McvsBotSpawn helper, references to GameDataHooks.BotSpawnMark and BotProfileKey); every other file is build 34's. The review
+        /// fixes changed it (CloseRoom's catch marks RoomFailed, Mark clears on it, ProfileTemplate loads the kept read once): the
+        /// file and the method fingerprints moved, the reference tables did not.
         /// </summary>
         private static readonly Dictionary<string, string[]> Build35 = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Game.dll"] = new[] { "ed4cc0f8c2f5c561a96d7180e5e9c88cda14fd0bc2435ef573ea4e5bf1a4c1f5", "e31af54dd104e5779ac4eba88c5b200a0a6d586d9697d9a50e11a6330f9d0074", "2e8ce39343ed6a0f4e2094c2759b73ed3e2f2861756c20062e4b35decb09edcd" },
+            ["Game.dll"] = new[] { "1f896640121e4da683413b1a3fcd45768ddb9cd2b2d2a1bb584c0a20bac5d029", "9e15926484e111971e74519dab9314fa7ef30834af16461daafdce1bb919df86", "2e8ce39343ed6a0f4e2094c2759b73ed3e2f2861756c20062e4b35decb09edcd" },
         };
 
         private readonly ITestOutputHelper output;

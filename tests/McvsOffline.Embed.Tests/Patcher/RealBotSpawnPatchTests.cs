@@ -181,7 +181,7 @@ namespace McvsOffline.Embed.Tests.Patcher
         private static void AssertTheVerifiedChange(ModuleDefinition patched, ModuleDefinition original)
         {
             // The marks, in order.
-            Assert.Equal(new[] { 0, 1, 2, 3 }, Marks(CloseRoom(patched)));
+            Assert.Equal(new[] { 0, 1, 2, 3, 21 }, Marks(CloseRoom(patched)));
             Assert.Equal(new[] { 4, 5 }, Marks(SpawnBot(patched)));
             Assert.Equal(new[] { 6, 7, 8, 9, 8, 14, 8, 15, 8, 16, 8, 17, 18, 19, 20, 8 }, Marks(CreateBot(patched)));
             // Apart from them, the three bodies are the shipped ones (branches, handlers and all).
@@ -198,6 +198,16 @@ namespace McvsOffline.Embed.Tests.Patcher
             Assert.True(IsMark(balance.Next.Next) && (sbyte)balance.Next.Operand == 3);
             Assert.True(IsMark(balance.Previous.Previous.Previous) && (sbyte)balance.Previous.Previous.Previous.Previous.Operand == 2);
             Assert.Equal(OpCodes.Pop, spawn.Next.OpCode);   // the loop body is untouched
+            // Review fix: RoomFailed at the start of CloseRoom's own catch (Exception) around the loop: "pop; Mark(21); leave".
+            ExceptionHandler roomCatch = CloseRoom(patched).Body.ExceptionHandlers
+                .Where(h => h.HandlerType == ExceptionHandlerType.Catch && h.CatchType.FullName == "System.Exception" &&
+                            close.IndexOf(h.TryStart) <= close.IndexOf(spawn) && close.IndexOf(spawn) < close.IndexOf(h.TryEnd))
+                .OrderBy(h => close.IndexOf(h.TryEnd) - close.IndexOf(h.TryStart)).First();
+            Assert.Equal(OpCodes.Pop, roomCatch.HandlerStart.OpCode);
+            Assert.True(IsMark(roomCatch.HandlerStart.Next.Next) && (sbyte)roomCatch.HandlerStart.Next.Operand == 21);
+            Assert.True(roomCatch.HandlerStart.Next.Next.Next.OpCode.Code == Code.Leave || roomCatch.HandlerStart.Next.Next.Next.OpCode.Code == Code.Leave_S);
+            Assert.Equal(1, CloseRoom(patched).Body.ExceptionHandlers.Count(h => h.HandlerType == ExceptionHandlerType.Catch && h.CatchType.FullName == "System.Exception" &&
+                                                                                 IsMark(h.HandlerStart.Next?.Next ?? h.HandlerStart)));
             // CreateBotWithProfile: the branch of "humanPlayerComponent?.Profile" (null: ldnull; br) now runs the template mark too.
             var create = CreateBot(patched).Body.Instructions;
             Instruction template = create.Single(i => i.Operand is MethodReference m && m.Name == "GetProfileTemplate");
@@ -245,6 +255,14 @@ namespace McvsOffline.Embed.Tests.Patcher
             Assert.Single(read.Body.Instructions, i => i.Operand is MethodReference m && m.FullName == "Gameloft.Templates.TObject Game.GameProfileSection::GetTemplate()");
             Assert.Single(read.Body.Instructions, i => i.Operand is MethodReference m && m.Name == "AnyBase");
             Assert.Equal(new[] { 12, 10, 11, 13, 12 }, read.Body.Instructions.Where(IsMark).Select(i => (int)(sbyte)i.Previous.Operand));
+            // Review fix: the kept read is loaded once into a local, tested and copied from there (Mark may clear the field meanwhile).
+            Instruction load = Assert.Single(read.Body.Instructions, i => i.OpCode == OpCodes.Ldsfld && i.Operand is FieldReference f && f.Name == "master");
+            Assert.Equal(OpCodes.Stloc_2, load.Next.OpCode);
+            Assert.Equal(3, read.Body.Variables.Count);
+            // Mark clears the cache on RoomBegin, RoomEnd and RoomFailed: three compares that branch to the clearing code.
+            MethodDefinition markHelper = helper.Methods.Single(m => m.Name == "Mark");
+            Assert.Equal(3, markHelper.Body.Instructions.Count(i => i.OpCode == OpCodes.Stsfld && i.Operand is FieldReference f && f.Name != "hooksMissing"));
+            Assert.Contains(markHelper.Body.Instructions, i => i.OpCode == OpCodes.Ldc_I4_S && (sbyte)i.Operand == BotSpawnPatch.MarkRoomFailed);
         }
 
         [Fact]
@@ -321,6 +339,67 @@ namespace McvsOffline.Embed.Tests.Patcher
                 new[] { @"\]<CloseRoom>d__86\.MoveNext$", @"\]Game\.GameMatchmakingComponent\.SpawnBot$", @"\]Game\.MultiplayerComponent\.(CreateBotWithProfile|GetProfileTemplate)$" }, 4,
                 "d__86::MoveNext", "GameMatchmakingComponent::SpawnBot", "MultiplayerComponent::CreateBotWithProfile", "MultiplayerComponent::GetProfileTemplate",
                 "McvsBotSpawn::Mark", "McvsBotSpawn::ProfileTemplate", "McvsBotSpawn::AnyBase", "McvsBotSpawn::ForwardMark", "McvsBotSpawn::ForwardKey");
+        }
+
+        /// <summary>
+        /// Review fix (build 35): ILVerify of the Steam Game.dll patched with 'botspawn' alone, as the Android test above: the four
+        /// changed methods verify before and after (the helper too: no finding names it), and the whole assembly has the shipped
+        /// findings afterwards (RealPcPatchTests checks the whole default set the same way).
+        /// </summary>
+        [Fact]
+        public void IlVerifyAcceptsThePatchedMethodsOnPc()
+        {
+            if (Refs() == null) return;
+            string pc = RealPc.Folder(output);
+            if (pc == null) return;
+            string tool = RealAdminPagePatchTests.IlVerifyTool();
+            if (tool == null)
+            {
+                Assert.False(TestEnvironment.RequirePc || Environment.GetEnvironmentVariable("MCVS_REQUIRE_REAL_CLIENT") == "1",
+                             "ilverify was not found (MCVS_ILVERIFY or ~/.dotnet/tools/ilverify)");
+                output.WriteLine("ilverify not found: skipped");
+                return;
+            }
+            byte[] server = PcHookServer.Compile();
+            Dictionary<string, byte[]> images = RealPc.Patch(pc, server, null, BuildProfile.PcSteam6372049, new BotSpawnPatch());
+            string dir = TestEnvironment.NewTempDir("pc-botspawn-ilverify");
+            try
+            {
+                string patchedFile = Path.Combine(dir, "Game.dll"), serverFile = Path.Combine(dir, "McvsOffline.Server.dll");
+                File.WriteAllBytes(patchedFile, images["Game.dll"]);
+                File.WriteAllBytes(serverFile, server);
+                string shipped = Path.Combine(pc, "Game.dll");
+                string[] net452 = { "mscorlib", "System", "System.Core", "System.Net.Http", "System.Xml", "System.Xml.Linq", "System.IO.Compression",
+                                    "System.Windows.Forms", "System.Drawing", "System.Runtime.Serialization", "System.Data", "System.Numerics" };
+                var references = net452.Select(n => Path.Combine(TestEnvironment.Net452Refs, n + ".dll"))
+                    .Concat(RealPc.ManagedAssemblies(pc).Where(f => Path.GetFileName(f) != "Game.dll"))
+                    .Concat(new[] { serverFile }).ToList();
+                var system = new[] { "--system-module", "mscorlib" };
+                var arguments = system.Concat(new[]
+                {
+                    "-i", @"\]<CloseRoom>d__\d+\.MoveNext$",   // ILVerify names a nested type without its declaring one
+                    "-i", @"\]Game\.GameMatchmakingComponent\.SpawnBot$",
+                    "-i", @"\]Game\.MultiplayerComponent\.(CreateBotWithProfile|GetProfileTemplate)$",
+                    "--statistics",
+                }).ToList();
+                foreach (string file in new[] { shipped, patchedFile })
+                {
+                    var (exit, text) = RealAdminPagePatchTests.IlVerify(tool, file, references, arguments);
+                    output.WriteLine((file == patchedFile ? "patched: " : "original: ") + text.Trim());
+                    Assert.True(exit == 0, "ilverify exit code " + exit + ":\n" + text);
+                    Assert.Contains("Methods verified: 4", text);
+                }
+                List<string> before = RealAdminPagePatchTests.Findings(RealAdminPagePatchTests.IlVerify(tool, shipped, references, system).Text);
+                List<string> after = RealAdminPagePatchTests.Findings(RealAdminPagePatchTests.IlVerify(tool, patchedFile, references, system).Text);
+                output.WriteLine("whole assembly: " + before.Count + " shipped findings, " + after.Count + " after patching");
+                Assert.Equal(before, after);
+                Assert.DoesNotContain(after, l => l.Contains("McvsBotSpawn") || l.Contains("CloseRoom") || l.Contains("SpawnBot") ||
+                                                  l.Contains("CreateBotWithProfile") || l.Contains("GetProfileTemplate"));
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
         }
 
         // ------------------------------------------------------------------------------------------------ execution
@@ -525,6 +604,8 @@ namespace McvsOffline.Embed.Tests.Patcher
             if (refs == null) return;
             List<KeyValuePair<string, string>> cases = RealTemplatesPatchTests.EdgeCases().Concat(RealTemplatesPatchTests.RandomCases(200, 35)).ToList();
             cases.Add(new KeyValuePair<string, string>("empty layers", "{\"@version\":\"0.1\",\"@layers\":[],\"$default\":{\"a\":1}}"));
+            // Review fix: Newtonsoft's JsonTextReader also takes single-quoted names; the hook's scan finds them too.
+            cases.Add(new KeyValuePair<string, string>("single-quoted layers", "{'@version':'0.1','@layers':[],'$default':{'a':1}}"));
             cases.Add(new KeyValuePair<string, string>("not a template", "null"));
             cases.Add(new KeyValuePair<string, string>("empty object", "{}"));
             cases.Add(new KeyValuePair<string, string>("blank", "  "));
@@ -558,6 +639,7 @@ namespace McvsOffline.Embed.Tests.Patcher
                         }
                         Assert.True(shipped[c] == outcome, cases[c].Key + ", bot " + bot + ": " + cases[c].Value + "\nshipped:\n" + shipped[c] + "\nin a room:\n" + outcome);
                     }
+                    if (cases[c].Key.EndsWith("layers", StringComparison.Ordinal)) Assert.Null(bots.Master);   // @layers: never kept
                     if (bots.Master != null) kept++;
                     else if (trees.Count > 0) notKept++;
                     AssertNothingShared(bots.Reader, bots.Master == null ? trees : trees.Concat(new[] { bots.Master }).ToList());
@@ -566,7 +648,7 @@ namespace McvsOffline.Embed.Tests.Patcher
             }
             output.WriteLine(cases.Count + " documents: " + kept + " kept for the room, " + notKept + " read by every bot (a declared base or @layers), the rest throw or are no template");
             Assert.True(kept > cases.Count / 2, kept + " kept");
-            Assert.True(notKept >= 2, notKept + " not kept");   // the local @base edge case, the empty @layers
+            Assert.True(notKept >= 3, notKept + " not kept");   // the local @base edge case, the empty @layers in both quotes
         }
 
         [Fact]
@@ -624,6 +706,50 @@ namespace McvsOffline.Embed.Tests.Patcher
                 Assert.Equal(shipped, bots.Reader.Describe(bots.Template(other2)));
                 Assert.Equal(9, bots.TemplateReads);
                 bots.Mark(BotSpawnPatch.MarkRoomEnd);
+            }
+        }
+
+        /// <summary>
+        /// Review fixes: a room that never ended (no RoomEnd: an exception in the loop) does not keep its read into the next room
+        /// (RoomBegin alone empties the cache), and CloseRoom's catch (RoomFailed) ends the room and empties it too.
+        /// </summary>
+        [Fact]
+        public void ARoomBeginAloneOrCloseRoomsCatchEmptiesTheKeptRead()
+        {
+            string refs = Refs();
+            if (refs == null) return;
+            string text = RealTemplatesPatchTests.UnlockAllProfile(RealTemplatesPatchTests.UnlockKeys(), 120000);
+            string shipped = ShippedTree(refs, text);
+            byte[] server = Server();
+            using (var bots = new Bots(refs, Patched(refs, server), server))
+            {
+                object profile = bots.Profile(bots.Section(text));
+                bots.Mark(BotSpawnPatch.MarkRoomBegin);
+                bots.Template(profile);
+                object first = bots.Master;
+                Assert.NotNull(first);
+                Assert.Equal(1, bots.TemplateReads);
+                bots.Mark(BotSpawnPatch.MarkRoomBegin);              // the next room, the first never ended
+                Assert.Null(bots.Master);
+                Assert.Equal(shipped, bots.Reader.Describe(bots.Template(profile)));
+                Assert.Equal(2, bots.TemplateReads);                 // read again, not copied from the old room's read
+                object second = bots.Master;
+                Assert.NotNull(second);
+                Assert.NotSame(first, second);
+                Assert.Contains(bots.Lines, l => l.StartsWith("bots: CloseRoom 1 spawned ", StringComparison.Ordinal) && l.Contains("no end seen"));
+
+                bots.Mark(BotSpawnPatch.MarkBotBegin);
+                bots.Mark(BotSpawnPatch.MarkRoomFailed);             // CloseRoom's catch: the loop threw
+                Assert.Null(bots.Master);
+                string failed = Assert.Single(bots.Lines, l => l.StartsWith("bots: CloseRoom 2 spawned ", StringComparison.Ordinal));
+                output.WriteLine(failed);
+                Assert.Contains(" up to an exception the game caught in CloseRoom", failed);
+                // After it, this thread has no room: a later bot (FillWithBots) gets the game's read and nothing is kept.
+                Assert.Equal(shipped, bots.Reader.Describe(bots.Template(profile)));
+                Assert.Equal(3, bots.TemplateReads);
+                Assert.Null(bots.Master);
+                bots.Mark(BotSpawnPatch.MarkRoomFailed);             // a catch without a room: nothing
+                Assert.Equal(2, bots.Lines.Count(l => l.StartsWith("bots: CloseRoom ", StringComparison.Ordinal) && l.Contains(" spawned ")));
             }
         }
 

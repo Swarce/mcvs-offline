@@ -876,6 +876,9 @@ namespace McvsOffline
         private sealed class SaveTrack
         {
             public string Text;
+            // Review fix: the text before Text (weak: only its identity matters). A save's own check (SaveImplementation) can come
+            // after the next save's first check (A1, B1, A2): A's text then is a recheck, not a new text.
+            public WeakReference Before;
             public WeakReference Saved;
             public bool SavedNull;
             public bool Changed;
@@ -898,7 +901,8 @@ namespace McvsOffline
         /// Build 35 part 2, a diagnostic only: nothing is skipped and no answer changes. Called by <see cref="ProfileModified"/> for every
         /// check of a large gameProfile text (<see cref="FastSaveMinChars"/> or more), with or without the switch. A save's first check
         /// (<c>PlayerProfileComponent.DoSaveProfile</c>, right after <c>FromGameObject</c>) brings a new text object; its second
-        /// (<c>ProfileSection.SaveImplementation</c>) the same object again. For a new text this compares it with the section's
+        /// (<c>ProfileSection.SaveImplementation</c>) the same object again (also after the next save's first check: a recheck of
+        /// the text before the last one is neither new nor counted). For a new text this compares it with the section's
         /// previous new text (ordinal) and says whether the saved text it is compared with is still the one the previous text was
         /// compared with although that one was a change (the previous save's text not yet the saved one: its POST not answered yet,
         /// or it failed). The owner's build-34 log: at the match end the GS World's CloseConnection save made the same 622,242
@@ -933,8 +937,15 @@ namespace McvsOffline
                         }
                         return;
                     }
+                    if (track.Before != null && ReferenceEquals(current, track.Before.Target))
+                    {
+                        // The text before the last one checked again: an earlier save's own check, after a later save's first
+                        // check. Neither new nor counted (its stale state, if any, belonged to the text it was checked as).
+                        return;
+                    }
                     previous = track.Text;
                     previousStamp = track.Stamp;
+                    track.Before = previous == null ? null : new WeakReference(previous);
                     // The saved text is still the very object the previous text was compared with, and that one was a change.
                     stale = previous != null && track.Changed &&
                             (saved == null ? track.SavedNull : !track.SavedNull && track.Saved != null && ReferenceEquals(saved, track.Saved.Target));
@@ -1891,8 +1902,14 @@ namespace McvsOffline
         public const int BotMarkInitBot = 19;
         /// <summary>CreateBotWithProfile: before <c>OnPlayerListChanged</c>.</summary>
         public const int BotMarkListChanged = 20;
+        /// <summary>
+        /// CloseRoom: the start of its own <c>catch (Exception) {}</c> (review fix): an exception the game catches ended the room
+        /// before its end mark (the room's line says so; the cache of the patched IL is emptied). Without a room on this thread (an
+        /// exception before the bot spawns, or after the room ended) it is ignored.
+        /// </summary>
+        public const int BotMarkRoomFailed = 21;
         /// <summary>One more than the highest mark.</summary>
-        public const int BotMarkCount = 21;
+        public const int BotMarkCount = 22;
 
         // The phases the marks start (index into the tick arrays); a bot's phases are PhasePick and up.
         private const int PhaseIdle = 0, PhaseSetup = 1, PhaseLoop = 2, PhaseBalance = 3, PhasePick = 4, PhaseName = 5, PhasePlayerObject = 6,
@@ -1948,7 +1965,8 @@ namespace McvsOffline
         /// bot spawns (the <c>BotMark*</c> constants): <see cref="BotMarkRoomBegin"/> starts a room on this thread, every later mark
         /// on the same thread charges the time since the previous one to the phase that was running and starts its own phase, and
         /// <see cref="BotMarkRoomEnd"/> writes the room's line (the bot count, the total, the time per phase for all bots together,
-        /// the CRM table restores and the GCs inside it, the slowest bot). A bot of <see cref="SlowBotMs"/> or more gets a line of its
+        /// the CRM table restores and the GCs inside it, the slowest bot); <see cref="BotMarkRoomFailed"/> (CloseRoom's catch) writes
+        /// it too, saying an exception ended the room. A bot of <see cref="SlowBotMs"/> or more gets a line of its
         /// own. Marks on another thread, or without a room (a bot spawned outside CloseRoom), are ignored. Two
         /// <see cref="Stopwatch.GetTimestamp"/> reads and a few array writes per mark, no allocation; never throws.
         /// </summary>
@@ -1960,7 +1978,7 @@ namespace McvsOffline
                 int thread = Thread.CurrentThread.ManagedThreadId;
                 if (point == BotMarkRoomBegin)
                 {
-                    if (roomActive && roomThread == thread) FinishRoom(roomLast, false);
+                    if (roomActive && roomThread == thread) FinishRoom(roomLast, RoomNotEnded);
                     StartRoom(now, thread);
                     return;
                 }
@@ -1972,7 +1990,10 @@ namespace McvsOffline
                 switch (point)
                 {
                     case BotMarkRoomEnd:
-                        FinishRoom(now, true);
+                        FinishRoom(now, null);
+                        return;
+                    case BotMarkRoomFailed:
+                        FinishRoom(now, RoomFailed);
                         return;
                     case BotMarkBotBegin:
                         if (roomBotDepth++ == 0)
@@ -2080,10 +2101,15 @@ namespace McvsOffline
                  " took " + Ms(ticks) + " (" + SlowBotThresholdMs.ToString("0", CultureInfo.InvariantCulture) + " ms or more): " + Phases(botTicks, null, PhasePick, 1.0));
         }
 
+        private const string RoomNotEnded = " up to its last mark (no end seen: the next CloseRoom began first; an exception in the loop?)";
+        private const string RoomFailed = " up to an exception the game caught in CloseRoom (its catch ran before the room's end: the loop or BalanceTeams threw)";
+
         /// <summary>
-        /// The room's line (once per room: at its RoomEnd; at the next RoomBegin when it never ended, then up to its last mark).
+        /// The room's line (once per room: at its RoomEnd; at CloseRoom's catch when an exception ended it; at the next RoomBegin
+        /// when it never ended, then up to its last mark). <paramref name="unended"/> is null for a room that ended normally, else
+        /// the words that say how it ended.
         /// </summary>
-        private static void FinishRoom(long end, bool ended)
+        private static void FinishRoom(long end, string unended)
         {
             roomActive = false;
             long total = end - roomStart;
@@ -2097,7 +2123,7 @@ namespace McvsOffline
             var sb = new System.Text.StringBuilder(1024);
             sb.Append("bots: CloseRoom ").Append(roomNumber.ToString(CultureInfo.InvariantCulture)).Append(" spawned ")
               .Append(roomBots.ToString(CultureInfo.InvariantCulture)).Append(roomBots == 1 ? " bot in " : " bots in ").Append(Ms(total));
-            if (!ended) sb.Append(" up to its last mark (no end seen: the next CloseRoom began first; an exception in the loop?)");
+            if (unended != null) sb.Append(unended);
             sb.Append(" on thread ").Append(RoomThreadLabel()).Append("; profile template: ").Append(TemplateSummary())
               .Append("; per phase, all bots together (").Append(Ms(botsTotal)).Append("): ").Append(Phases(roomTicks, roomEntries, PhasePick, 0.05))
               .Append("; outside the bots: ").Append(PhaseNames[PhaseSetup]).Append(' ').Append(Ms(roomTicks[PhaseSetup]))
@@ -2230,6 +2256,9 @@ namespace McvsOffline
             }
         }
 
+        // The quotes a JSON name may have for Newtonsoft's JsonTextReader (DeclaresLayers).
+        private static readonly char[] Quotes = { '"', '\'' };
+
         /// <summary>The section's <c>ProfileString</c> (protected, virtual: the getter of its own type), or null.</summary>
         private static string ProfileStringOf(object section)
         {
@@ -2251,16 +2280,18 @@ namespace McvsOffline
         /// <summary>
         /// True when the JSON text may have a property named <c>@layers</c> (the reader's directive: its layer files are merged into
         /// the templates that follow it and released from the TemplateManager again, so each read has its own effects): a literal
-        /// <c>@</c> followed by <c>layers"</c>, a backslash between an <c>@</c> and the next quote (an escape: not decided here), or a
-        /// <c>\u0040</c> anywhere (an escaped <c>@</c>). Conservative: a value that contains such text answers true too (the game's
-        /// read for every bot). The game's writer (<c>TObject.ToString("j")</c>) writes no <c>@layers</c>.
+        /// <c>@</c> followed by <c>layers</c> and a quote (<c>"</c>, or <c>'</c>: Newtonsoft's <c>JsonTextReader</c>, the reader of
+        /// a <c>.tx</c> text, also takes single-quoted names; an unquoted name cannot start with <c>@</c>), a backslash between an
+        /// <c>@</c> and the next quote of either kind (an escape: not decided here), or a <c>\u0040</c> anywhere (an escaped
+        /// <c>@</c>). Conservative: a value that contains such text answers true too (the game's read for every bot). The game's
+        /// writer (<c>TObject.ToString("j")</c>) writes no <c>@layers</c>.
         /// </summary>
         internal static bool DeclaresLayers(string text)
         {
             if (text == null) return false;
             for (int at = text.IndexOf('@'); at >= 0; at = text.IndexOf('@', at + 1))
             {
-                int quote = text.IndexOf('"', at + 1);
+                int quote = text.IndexOfAny(Quotes, at + 1);
                 if (quote < 0) break;
                 if (quote - at - 1 == 6 && string.CompareOrdinal(text, at + 1, "layers", 0, 6) == 0) return true;
                 if (text.IndexOf('\\', at + 1, quote - at - 1) >= 0) return true;

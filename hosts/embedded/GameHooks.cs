@@ -967,22 +967,23 @@ namespace McvsOffline
         }
 
         /// <summary>
-        /// One status-line part: the current (or last) match's "bots:" lines, or "bots: no MoveTo ramp call yet" before the first
-        /// one (no bot match yet, or no 'botmove' patch).
-        /// </summary>
-        /// <summary>
         /// Build 35: why the status line has no bot ramp lines, by the 'botmove' witness (<see cref="McvsOffline.Embedded.GamePatchProbe.WitnessOf"/>):
-        /// "no MoveTo ramp calls: no 'botmove' patch in this build (optional, not in the default APK)", "no MoveTo ramp call yet
+        /// "no MoveTo ramp calls: no 'botmove' patch in this install (it is optional in the APK; on PC it is a default the install
+        /// can leave out)", "no MoveTo ramp call yet
         /// (the 'botmove' patch is in; no bot has started from rest yet)", or, before the witnesses are read, "no MoveTo ramp call yet
         /// (no bot match yet, or no 'botmove' patch: its witness is not read yet)".
         /// </summary>
         internal static string NoRampCallReason(bool? botMovePatch)
         {
-            if (botMovePatch == false) return "no MoveTo ramp calls: no 'botmove' patch in this build (optional, not in the default APK)";
+            if (botMovePatch == false) return "no MoveTo ramp calls: no 'botmove' patch in this install (optional in the APK, a default on PC)";
             if (botMovePatch == true) return "no MoveTo ramp call yet (the 'botmove' patch is in; no bot has started from rest yet)";
             return "no MoveTo ramp call yet (no bot match yet, or no 'botmove' patch: its witness is not read yet)";
         }
 
+        /// <summary>
+        /// One status-line part: the current (or last) match's "bots:" lines, or "bots: " and <see cref="NoRampCallReason"/> before
+        /// the first one.
+        /// </summary>
         public static string DescribeBots()
         {
             try

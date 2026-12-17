@@ -159,9 +159,10 @@ What the patches do:
   bot (each bot starts as a copy of it) in one long pause while the match loads (5.7 s for 7 bots in the owner's build-34
   log, 1.3 s of it in those reads). With the patch the bots of one match share one read: the game reads the profile once
   and every bot gets its own copy of that read, the same profile a read of its own would give. A copy is cheaper than a
-  read but not free (about 60 to 75 % of a read on a development PC), so the gain is estimated at 0.3 to 0.5 s of the pause; the log
-  will say. The patch also times every step of every bot in the log (one `bots: CloseRoom` line per match), to find out
-  where the rest of the pause goes. The setting `embedded.bots.fastSpawn` (Settings page, Gameplay, "Faster bot spawn",
+  read but not free (about 57 to 74 % of a read on a development PC), so the gain is estimated at 0.2 to 0.4 s of the pause
+  (an estimate; the check of each read for a declared base is not counted in it); the log will say. A match that spawns a
+  single bot gets a little slower (a read, the check and a copy instead of one read). The patch also times every step of
+  every bot in the log (one `bots: CloseRoom` line per match), to find out where the rest of the pause goes. The setting `embedded.bots.fastSpawn` (Settings page, Gameplay, "Faster bot spawn",
   on by default) turns the shared read off; the timing stays.
 - **inbox**: the inbox froze after the big unlock codes (`UNLOCKALL`, `UNLOCKPAID`, `UNLOCKCAMOS`, `UNLOCKACCESSORIES`
   and their parts): up to build 16 each code was one message with thousands of rewards, and the game built every one of

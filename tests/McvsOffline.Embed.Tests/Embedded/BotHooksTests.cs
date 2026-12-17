@@ -99,7 +99,7 @@ namespace McvsOffline.Embed.Tests.Embedded
         [Fact]
         public void TheBotsPartSaysWhetherTheBotMovePatchIsIn()
         {
-            Assert.Equal("no MoveTo ramp calls: no 'botmove' patch in this build (optional, not in the default APK)", GameHooks.NoRampCallReason(false));
+            Assert.Equal("no MoveTo ramp calls: no 'botmove' patch in this install (optional in the APK, a default on PC)", GameHooks.NoRampCallReason(false));
             Assert.Equal("no MoveTo ramp call yet (the 'botmove' patch is in; no bot has started from rest yet)", GameHooks.NoRampCallReason(true));
             Assert.Equal("no MoveTo ramp call yet (no bot match yet, or no 'botmove' patch: its witness is not read yet)", GameHooks.NoRampCallReason(null));
         }
