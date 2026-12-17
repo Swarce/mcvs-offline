@@ -70,6 +70,12 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("settings embedded.profile.fastSave true (a profile save skips the normalize when the texts are the same or differ in length, " +
                                 "and request log lines skip the URL encoding of long parameters; needs patch 'fastsave')", bootstrap);
                 Assert.Contains("; fastsave: no IsModified of a large gameProfile text yet (or no 'fastsave' patch)", host.DescribeState());
+                // Build 35 (patch 'botspawn'): the switch is written on, the host says so at every start, the status line has its part.
+                Assert.Contains("\"fastSpawn\": true", settings);
+                Assert.True(McvsOffline.GameDataHooks.FastSpawn);
+                Assert.Contains("settings embedded.bots.fastSpawn true (the bots of one room share one read of the human's profile text, each with its own copy; " +
+                                "needs patch 'botspawn')", bootstrap);
+                Assert.Contains("; bot spawns: none timed yet (no CloseRoom yet, or no 'botspawn' patch); embedded.bots.fastSpawn true", host.DescribeState());
                 Assert.False(McvsOffline.GameHooks.AllowNativeOnlineInit("mcvs"));
                 Assert.Contains("native online SDK init requested", string.Join("\n", host.Boot.Milestones()));
                 Assert.Contains("boot: ", host.DescribeState());

@@ -200,6 +200,9 @@ namespace McvsOffline.Patcher
                 "                                   text are the same or differ in length, and the game's request log lines get a\n" +
                 "                                   summary of long parameters instead of their URL encoding (settings.json\n" +
                 "                                   embedded.profile.fastSave, default true; Gameloft.OnlinePlatform.dll)\n" +
+                "                          botspawn  the bots of one room share one read of the human's profile text, each\n" +
+                "                                   with its own copy, and the room's bot spawns are timed per phase in the log\n" +
+                "                                   (settings.json embedded.bots.fastSpawn, default true; Game.dll)\n" +
                 "                        'none' = only the mandatory patches (server hook, headless TS/GS fixes, server physics),\n" +
                 "                        'all' = everything (the default set plus lan, forum and botmove), 'default' = the\n" +
                 "                        default set,\n" +

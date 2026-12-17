@@ -217,7 +217,10 @@ namespace McvsOffline.Patcher.Pc
             "                        during a match, the default; the match end still saves; since build 34 fastsave: a\n" +
             "                        profile save skips the normalize of the profile when the texts are the same or differ in\n" +
             "                        length, and the game's request log lines skip the URL encoding of long parameters;\n" +
-            "                        settings.json embedded.profile.fastSave false turns both off)\n" +
+            "                        settings.json embedded.profile.fastSave false turns both off; since build 35 botspawn:\n" +
+            "                        the bots of one room share one read of the human's profile text, each with its own copy,\n" +
+            "                        and the room's bot spawns are timed per phase; settings.json embedded.bots.fastSpawn false\n" +
+            "                        gives every bot the game's own read)\n" +
             "  --dry-run             verify every patch site and print the SHA-256 of every file, write nothing\n" +
             "  --force               install on a build that is not the verified 6372049 (sites are still verified)\n" +
             "  --remove-data --yes   uninstall also deletes McvsOffline\\ (saves, settings, logs)\n\n" +

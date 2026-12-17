@@ -172,6 +172,13 @@ namespace McvsOffline.Server.Services.Admin
         public const string FastSaveKey = "embedded.profile.fastSave";
 
         /// <summary>
+        /// Build 35 (patch 'botspawn'): true (the default) lets the bots one room spawns share one read of the human's profile text,
+        /// each bot getting its own copy of it; false is the game's read for every bot. The per-phase timing of the bot spawns does not
+        /// depend on it. Read by the embedded host at start (McvsOffline.GameDataHooks). Both platforms.
+        /// </summary>
+        public const string FastSpawnKey = "embedded.bots.fastSpawn";
+
+        /// <summary>
         /// Read by the embedded host (AdminHost.SettingsMenuTrim) each time the game's Settings menu opens: SOCIAL MEDIA, FORUM,
         /// CUSTOMER CARE (and MORE GAMES) hidden and the tiles left centred (docs/design/settings-menu.md §3.2). Both platforms.
         /// </summary>
@@ -793,6 +800,12 @@ namespace McvsOffline.Server.Services.Admin
                      + "a change), and the encoding of the whole profile only for the game's own log lines. A save the game would make is "
                      + "never left out. Off: the game's own code, for a "
                      + "comparison or if a save ever misbehaves. Needs a build with the 'fastsave' patch (build 34 or later)."),
+                Bool("gameplay", FastSpawnKey, "Faster bot spawn", true, Restart,
+                     "On (the default): when a match fills its empty slots with bots, the game reads your whole profile once for all "
+                     + "of them and gives each bot its own copy of that read, instead of reading it again for every bot (each read of a "
+                     + "large profile takes a moment while the match loads). The bots and their profiles are the same either way. Off: "
+                     + "the game's own read for every bot, for a comparison. The log times every bot spawn either way. Needs a build "
+                     + "with the 'botspawn' patch (build 35 or later)."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "

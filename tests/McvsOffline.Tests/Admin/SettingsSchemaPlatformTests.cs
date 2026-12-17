@@ -150,6 +150,28 @@ namespace McvsOffline.Tests.Admin
             Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key.Key);
         }
 
+        /// <summary>Build 35 (patch 'botspawn'): one read of the profile for the bots of a match, on by default, on both platforms, right after the save switches.</summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheFastSpawnSwitchIsAGameplayKeyOnBothPlatformsAndOnByDefault(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            SettingDefinition key = gameplay.Keys.Single(k => k.Key == "embedded.bots.fastSpawn");
+            Assert.Same(SettingsSchema.Find(SettingsSchema.FastSpawnKey), key);
+            Assert.Equal("Faster bot spawn", key.Label);
+            Assert.Equal(SettingsSchema.TypeBool, key.Type);
+            Assert.Equal(true, key.Default);
+            Assert.Equal(SettingsSchema.Restart, key.Apply);
+            Assert.True(key.Editable);
+            Assert.Contains("gives each bot its own copy of that read", key.Help);
+            Assert.Contains("The bots and their profiles are the same either way", key.Help);
+            Assert.Contains("'botspawn' patch", key.Help);
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            Assert.Equal(order.IndexOf(SettingsSchema.FastSaveKey) + 1, order.IndexOf(SettingsSchema.FastSpawnKey));
+            Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key.Key);
+        }
+
         /// <summary>
         /// Build 27 (patch 'fpslimit'): the PC page's frame rate limit, right after the graphics profile keys; editable, applied at
         /// once, "game" by default, the choices of PcFrameRate.Options; never shown on another platform.

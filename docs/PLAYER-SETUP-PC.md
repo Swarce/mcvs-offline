@@ -174,6 +174,15 @@ code (restart). The patch edits `Gameloft.OnlinePlatform.dll`, so from build 34 
 of five: an install of an older kit shows `DAMAGED: McvsOffline/bin/Gameloft.OnlinePlatform.dll is not in install.json: run
 install again` until you run `install` with the new kit. Not tried on Windows yet.
 
+**Faster bot spawn (build 35).** When a match fills its empty slots with bots, the game read your whole profile again for
+every bot, in one pause while the match loads. Since build 35 the `botspawn` patch (in the default set) reads it once for
+the bots of a match and gives every bot its own copy of that read (the same profile a read of its own would give; a copy
+costs about 60 to 75 % of a read on a development PC, so the pause gets only somewhat shorter). It also writes one `[game] bots:
+CloseRoom N spawned 7 bots in … ms` line per match into `McvsOffline\logs\bootstrap.log`, with the time of every step of
+the bot spawn. **Faster bot spawn** (Settings › Gameplay, `embedded.bots.fastSpawn`, on by default) turns the shared read
+off (restart); the timing line stays. The patch edits `Game.dll`, which the install already redirects, so the install
+still writes six game DLLs. Not tried on Windows yet.
+
 **Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
 thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and
 the current match, and each match ends with one `[game] physics: match N (...)` line (since build 34 when the match ends,

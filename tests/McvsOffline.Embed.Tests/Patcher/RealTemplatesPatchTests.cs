@@ -312,7 +312,7 @@ namespace McvsOffline.Embed.Tests.Patcher
         }
 
         /// <summary>Documents for the edge cases; most objects have 8+ properties, so the patched reader indexes them.</summary>
-        private static IEnumerable<KeyValuePair<string, string>> EdgeCases()
+        internal static IEnumerable<KeyValuePair<string, string>> EdgeCases()
         {
             string p = Pad(9);
             yield return Case("one TName three ways", "{\"$default\":{\"a\":{\"x\":1},\".a\":{\"y\":2},\"'a'\":{\"z\":3}" + p + "}}");
@@ -359,7 +359,7 @@ namespace McvsOffline.Embed.Tests.Patcher
         /// mostly name the same TName several times. Each simple name has one kind (object, value or array), so most documents
         /// are valid and their objects merge; a few (a value against an object through a path) throw.
         /// </summary>
-        private static IEnumerable<KeyValuePair<string, string>> RandomCases(int count, int seed)
+        internal static IEnumerable<KeyValuePair<string, string>> RandomCases(int count, int seed)
         {
             var random = new Random(seed);
             for (int n = 0; n < count; n++)

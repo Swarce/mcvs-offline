@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 34 (December 2026, parts 1 to 3 and the review fixes on `wip/b34`): build 34's first part fixes the log bugs the owner's build-33 log on the Galaxy S22 showed (each automatch was counted as two matches, the last match never got its closing `frames:`/`physics:` lines, the game thread's name printed as `''`/`?`, the game definition's `FromObject` counted as a profile save) by counting one match per GS World, and filters the game's listener fault that left a false exception file (a NullReferenceException in `StreamReader.ReadBufferAsync`), with a line in bootstrap.log; its second part puts the phone's thermal status (Android's PowerManager, through JNI) and the CPU frequency of each cluster (sysfs) in the `[status]` lines, the HITCH snapshots and each match's `frames:` line, read by the watchdog thread only (Android only; PC says `device: not measured on this platform`); its third part makes every profile save cheaper with a new default patch, `fastsave` (Gameloft.OnlinePlatform.dll, Android and PC): `ProfileSection.IsModified` answers without a normalize when the saved and the new text are the same (not modified) or, for the gameProfile, differ in length (treated as modified), and the game's request log lines get a summary of long parameters instead of the URL encoding of the whole profile (the body is unchanged), with a switch `embedded.profile.fastSave` (default true); the review fixes keep every other profile section on the game's compare, count a match's autosaves only during it, read the device after the game thread in a HITCH snapshot, close a thread-name race, filter a mix of the two listener faults, read a CPU cluster offline at the start again, and correct docs that claimed more than the evidence (the JIT cost of the dropped AOT image is an inference); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 34". Build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 35 (December 2026, part 1 on `wip/b35`): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at 0.3-0.5 s), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; nothing of it is confirmed on a device yet; see "Build 35". Build 34 (December 2026, parts 1 to 3 and the review fixes on `wip/b34`, open as PR #24): build 34's first part fixes the log bugs the owner's build-33 log on the Galaxy S22 showed (each automatch was counted as two matches, the last match never got its closing `frames:`/`physics:` lines, the game thread's name printed as `''`/`?`, the game definition's `FromObject` counted as a profile save) by counting one match per GS World, and filters the game's listener fault that left a false exception file (a NullReferenceException in `StreamReader.ReadBufferAsync`), with a line in bootstrap.log; its second part puts the phone's thermal status (Android's PowerManager, through JNI) and the CPU frequency of each cluster (sysfs) in the `[status]` lines, the HITCH snapshots and each match's `frames:` line, read by the watchdog thread only (Android only; PC says `device: not measured on this platform`); its third part makes every profile save cheaper with a new default patch, `fastsave` (Gameloft.OnlinePlatform.dll, Android and PC): `ProfileSection.IsModified` answers without a normalize when the saved and the new text are the same (not modified) or, for the gameProfile, differ in length (treated as modified), and the game's request log lines get a summary of long parameters instead of the URL encoding of the whole profile (the body is unchanged), with a switch `embedded.profile.fastSave` (default true); the review fixes keep every other profile section on the game's compare, count a match's autosaves only during it, read the device after the game thread in a HITCH snapshot, close a thread-name race, filter a mix of the two listener faults, read a CPU cluster offline at the start again, and correct docs that claimed more than the evidence (the JIT cost of the dropped AOT image is an inference); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 34". Build 33 (December 2026): build 33 answers issue #21 (FPS dips in combat on a 120 Hz phone): in its first part the thread dumps at hitches become opt-in (`diagnostics.hitchDumps`, default 0), server.log records at `info` instead of `debug` (a stored `debug` is changed once), a "Diagnostics mode (for bug reports)" switch turns both on for 3 starts, and the watchdog logs a frame-time summary per match and the `json normalize` lines say where they ran; in its second part a new default patch, `gsautosave`, leaves out the GS World's periodic profile autosave during a match (`embedded.profile.gsMatchAutoSave`, default false; the match end still saves); in its third part the `[status]` lines and one line per match count the physics steps on the game thread and on other threads (their time, the step gate's waits, the overlaps), and a test-only `embedded.physics.stepGateMode` is added (`always` by default, the gate unchanged; `auto`, `off`); the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed; nothing of it is confirmed on a device yet; see "Build 33". Build 32 (November 2026): build 32 removes the quadratic name scan of the game's template reader, which froze agent selection for 27.7 s in the owner's build-31 log (each of the 7 bots read the human's unlock-all profile again, about 4 s each; profile loads and reloads use the same reader; to be confirmed on a device), takes the same kind of scan out of the profile saves' writer and the profile loads' merge with the default profile (the
 same text and tree; their gain on a phone is not measured yet), answers a profile lock left by a start that was killed as
 released (the 7.4 s ownership loop at boot; to be confirmed on a device), names the World and callers of every profile
 save in the log, and takes managed thread dumps at the first hitches of a start; see "Build 32". Build 31 removes the main cost of the stutter every 5 s during agent selection (each bot the match adds made the game parse `MCVS_Meta.xlsx` three times; a file read before is now restored from memory; to be confirmed on a device, see "Build 31" for the per-bot work that is left) and says in the log when the watchdog is off by the settings; see "Build 31". Build 30 removes two hitches of ours (the game no longer reloads `MCVS_Meta.xlsx` at every match, and a profile save normalizes its JSON once instead of four times), adds a hitch probe for the rest, and ships the in-match bot names off; see "Build 30". Build 29 is **the 1.0 release** (players already use it; the owner approved every open device check of builds 22-29, the Cosmetic crate included): build 29 replaces the generic gamer tags with about 2,000 hand-written names; see "Build 29". Build 28 gives the leaderboard rivals gamer-tag names and their own emblems, and the in-match bots thousands of names; see "Build 28". The owner confirmed build 27's bot fix on Steam. Build 27 fixes the Steam bots (a resting bot could not start on frames shorter than 1/60 s) and adds a Steam frame rate setting up to unlimited; see "Build 27". Build 26 starts normally when another program holds the server's port (it moves to a free one and everything follows); see "Build 26". Build 25 brings the project's own launcher icon (the owner's art), a dark red launch screen and a new background for the game's data installer (kept outside the repository); see "Build 25". Build 24 keeps ABOUT centred on the return from a tab (the owner's build-23 log: the tile just tapped was still in its pressed animation and our width check refused it); see "Build 24". Build 23 fixes what the owner saw on the phone in build 22 (the PERFORMANCE title drawn over its icon, ABOUT right of centre, a small stutter on the gear tap) and adds timings to the `settings menu:` log lines; Steam is unchanged apart from log text; not yet tested on a phone or on Windows; see "Build 23". The Steam bots' report (they idle at spawn and sometimes stop moving) is open: its investigation was stopped before any result, see "Build 23". Build 22: on the owner's phone build 21 still flashed
@@ -68,6 +68,181 @@ HD texture probe and a Windows test kit for the Steam version. Build 11 installs
 version into the game's own data. Build 12 accepts a full ASTC data pack with 2,215 PC textures in it: **device test 9:
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
+
+## Build 35 (December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1)
+
+On `wip/b35` (`McvsVersion.Build` is `35`; it starts from `wip/b34`, open as PR #24, which is stacked on build 33's PR #23).
+Build 35 is planned in three parts (agreed with the owner after the build-34 log of the Galaxy S22): (1) a cheaper bot spawn,
+timed so that the next log explains the whole stall (below), (2) a cheaper match-end save that never loses progress, (3) the
+diagnostics and docs fixes of the build-34 log. Out of scope: the speed of `FromObject` itself, the step gate (still
+`always`), the frame rate, LAN, and any change to what is saved or when the game decides to save (part 2 changes a save only
+where it proves the result the same). Nothing here is claimed to fix a stall or a hitch before a device log.
+
+### Part 1: the bot spawn reads the human's profile once per room, and every phase of it is timed (patch `botspawn`)
+
+**Why (the owner's build-34 log, Galaxy S22, one bot match; the analysis is kept outside the repository, it holds player
+names).** The GS World spawned its 7 bots in one stall of the game thread: a 5716 ms hitch (the STALL line: no game-thread
+work item for 5096 ms, the frame clock stood for 4260 ms; the game thread was running in user space at about 97 % of a CPU,
+so it was computing, not waiting). From the hitch's start to the first request after it: 5694 ms (build 33: 4602 ms; why it
+got slower is not known, see build 34's open items). Logged inside: 7 template reads of `DefaultProfile.tx` (163.6-274.3
+ms each, 1336.4 ms in all; their JSON parts 632.4 ms), every one for `GameProfileSection.GetTemplate <- MultiplayerComponent.
+GetProfileTemplate <- MultiplayerComponent.CreateBotWithProfile <- GameMatchmakingComponent.SpawnBot <- GameServerComponent.
+CloseRoom`, and 28 restores of `MCVS_Meta.xlsx` from memory (4 per bot, 7.4-154.2 ms each, 481.7 ms in all), plus one
+`MCVS_Gameplay.xlsx` and one `MCVS_AI.xlsx` restore per bot. About 3.8 s is not logged, and it is spread through every bot,
+not one block: one bot of the log, from the end of its template read: 241 ms to its first Meta restore, the 4 restores and
+2 "other CRM cells" reloads in 84 ms, 185 ms to the Gameplay restore, 131 ms to the AI restore, 58 ms to the start of the
+next bot's read (about 810 ms per bot in all).
+
+**What the decompiled code shows** (Game, Gameloft.Engine and Gameloft.Templates of the APK 1.17.32 and of Steam 1.17.30,
+read in a scratch folder, nothing of it in the repository; the four changed methods and `GameProfileSection.GetTemplate` are
+the same IL on both builds, fingerprints equal):
+
+- `GameServerComponent.CloseRoom` is an async method; after its `GetRoomInfo` its continuation (on the game thread) runs
+  `RemoveExtraHumans(); n = UpdateBotsWithRoomInfo(); while (multiplayer.Bots.Count() < max - members + n)
+  gameMatchmakingComponent.SpawnBot(); BalanceTeams();` with no await in between: one synchronous loop.
+- `SpawnBot` picks a random connected human, reads its mods power (`ModsMetaComponent.GetBestPowerValue`) and calls
+  `CreateBotWithProfile(human, ...)`, which builds the bot's Player object from its template file (`AddGameObjectFromFile`),
+  then its profile object `BotProfilesRoot.AddGameObject(GetProfileTemplate(human.Profile), ...)`, then `InitPlayer`, the name,
+  `CheatsComponent.AllSignatures`, the three signature lists, the MMR and trophies, `DisableSave`, two `AddCommander`, the two
+  `FinishCreate`, `InitBotPlayer` and `OnPlayerListChanged`.
+- `GetProfileTemplate(profile)` is `profile.GameProfileSection.GetTemplate()` = `TemplateReader.FromStream(new
+  MemoryStream(UTF8.GetBytes(ProfileString)), "DefaultProfile.tx").ReadDefaultTemplate()` (null for an empty, `null` or `{}`
+  text): a fresh read of the human's whole profile text for every bot. "DefaultProfile.tx" in the log is only the reader's
+  source name; the text is the human's ~620,000-character gameProfile.
+- The new `TObject` becomes the bot's profile object: `GameObject.Create` → `template.ToObject<GameObject>(context)`, and the
+  object keeps it as its `Template` (and its components their nodes). So every bot needs a tree of its own; sharing one is
+  not safe.
+- What a read depends on besides the text (`JsonTemplateReader.Load`): a property `@base` binds a node's `DeclaredBase` to a
+  template of the TemplateManager (cached, shared; no reference count) or to the read's own local template, and with hot
+  reloading (`TemplateManager.SupportsHotReloading` = the engine's `SupportsDataChanged`, a development setting) subscribes
+  to its events; a root `@layers` directive makes the read load layer files, merge them into the templates after it and
+  release them from the TemplateManager. Everything else in the tree is new nodes, interned names and immutable values.
+- The 4 Meta restores per bot are not a bot's own work: `PerUserDatabase.GetDatabase(MCVS_Meta, bot)` creates the bot's
+  database (a load), then raises `DatabaseLoaded`, whose handlers in our single process are those of all three Worlds
+  (`CRMComponent` and `GameplayCRMComponent` of the client, TS and GS Worlds), each setting a new changer (the "other CRM
+  cells (tables 26 -> 25)" and "25 -> 26" lines) and so a reload with `TablesLoaded`. Which changer object the database keeps
+  and what the listeners (the typed tables, `ScheduleDataTableController`) did depend on every one of them, so they are not
+  provably no-ops: not changed, only timed.
+
+**The change.** New default patch `botspawn` (Game.dll, Android and PC, `patcher/Patches/BotSpawnPatch.cs`):
+
+1. **One read per room.** In `GetProfileTemplate` the `callvirt GameProfileSection::GetTemplate()` becomes `call
+   McvsBotSpawn.ProfileTemplate(section)` (the same stack shape). The helper asks `GameDataHooks.BotProfileKey(section)`,
+   which returns the section's `ProfileString` (by reflection: the very string object `GetTemplate` reads) only inside a room's
+   spawns on the room's thread, with `embedded.bots.fastSpawn` true and a text that cannot declare `@layers` (a scan: a
+   literal `@layers"`, an escape inside a name after an `@`, or a `\u0040`; conservative); else null. With a key it reads once
+   with the game's own `GetTemplate()`, walks the tree (an IL walk over `DeclaredBase` and the children), keeps the read when
+   no node has a declared base, and hands every bot, the first included, `TNode.Copy()` of it, the game's own deep copy (a
+   `MemberwiseClone` per node with a new child list and a new annotations dictionary; 'templates' makes it linear for
+   objects). The next bot with the same key and section gets a copy without a read. The kept read is never handed out, and
+   it is dropped at the start and at the end of every room, so a later room (a new match, a profile saved or loaded since:
+   a new string) reads again. A read with a declared base is not kept (every bot of that room reads, and the hook remembers
+   the text), as is anything without a key: the switch off, no room (a bot spawned outside `CloseRoom`'s loop:
+   `FillWithBots`, a training room), another thread, a text with `@layers`, an empty text, and a missing server DLL (the
+   `hooksMissing` latch).
+   Why a copy is the same as a read of its own: with no declared base and no layers, a read is a function of its text alone
+   (new nodes; names and values are immutable strings, most of them interned by the game's own table, and boxed
+   primitives), and `Copy` gives the same nodes, names, types, values, order, parents and annotations; no node is shared
+   with another bot or with the kept read (a copy may share an immutable string a read would have made anew). The only other differences are our own log lines: one `templates:
+   DefaultProfile.tx read` line per room instead of one per bot.
+2. **Timing.** `ldc.i4.s point; call McvsBotSpawn.Mark(int32)` (stack-neutral) in `CloseRoom`'s state machine before
+   `RemoveExtraHumans` (the room begins), before the spawn loop, before `BalanceTeams` and after it (the room ends); at
+   `SpawnBot`'s first instruction and after its `CreateBotWithProfile` call; in `CreateBotWithProfile` at its first
+   instruction and around its calls. `GameDataHooks.BotSpawnMark` charges the time from one mark of the room's thread to the
+   next to the phase the first one started (two `Stopwatch` reads and a few array writes per mark, no allocation; marks of
+   another thread or without a room are ignored), counts the CRM table restores and parses that ran inside the room, and
+   writes one line per room (made-up numbers):
+   `[game] bots: CloseRoom 1 spawned 7 bots in 5694.3 ms on thread 'Thread-30' #23 (the game thread); profile template: 1 read
+   of a 621276-char text (175.2 ms), 1 check (4.1 ms), 7 copies (810.3 ms); embedded.bots.fastSpawn: the bots share one read,
+   each gets its own copy; per phase, all bots together (5690.0 ms): the profile object (AddGameObject from the template)
+   2100.4 ms (7), ..., InitBotPlayer 600.0 ms (7), ... (longest first); outside the bots: before the loop (RemoveExtraHumans,
+   UpdateBotsWithRoomInfo) 2.1 ms, the loop itself (Bots.Count) 0.3 ms, BalanceTeams 1.0 ms; inside these: CRM table restores
+   28 (481.7 ms), CRM file parses 1 (17.5 ms); GC gen0 +12, gen1 +1 during it; a bot 812.9 ms on average, the slowest bot 3
+   (920.4 ms) (patch 'botspawn')`. The bot phases: SpawnBot's player pick and mods power, the bot's name and credential, the
+   Player object (AddGameObjectFromFile), GetProfileTemplate's own work, the game's reads of the profile text, the checks of a
+   read for a declared base, copies of the kept read, the profile object (AddGameObject from the template), InitPlayer,
+   AllSignatures, the Player object's FinishCreate, the profile object's FinishCreate, InitBotPlayer, OnPlayerListChanged,
+   the rest of CreateBotWithProfile. At most 50 room lines per process; a room that never ended (an exception in the loop)
+   gets its line at the next room, up to its last mark. A bot of 1.5 s or more gets its own line with its phases (at most 3
+   per room, 20 per process). The `[status]` data-hooks part ends with `; bot spawns: 1 CloseRoom, 7 bots, 5694.3 ms (the
+   longest room 5694.3 ms); profile template reads 1, copies 7; embedded.bots.fastSpawn true` (`none timed yet (no CloseRoom
+   yet, or no 'botspawn' patch)` before the first).
+
+- **Setting** `embedded.bots.fastSpawn` (default true, both platforms, Settings › Gameplay, "Faster bot spawn", after "Faster
+  profile saves", applied at the next start; the host writes it into settings.json and logs `settings embedded.bots.fastSpawn
+  true (...)` at every start). Off gives every bot the game's own read (the A/B on the same phone); the timing stays.
+- **How much it saves (an estimate, not measured on a phone).** On the development machine (net8, the real assemblies with
+  'templates', the 611,274-character unlock-all-shaped test profile) a read takes 32.5-37.4 ms and a copy 21.5-24.0 ms (57-74 %
+  of a read, best of 5, two runs). A copy is cheaper but not free: the arrays of more than 1,000 elements (the kill-signature
+  lists, the gears) are about half of it, because `TArray.Add` still scans its elements for a conflicting name (the
+  'templates' patch makes only `TObject` copies linear). On the S22, where a read took 164-274 ms, 7 reads (1336 ms) would
+  become 1 read and 7 copies, estimated 0.9-1.1 s: about 0.3-0.5 s less of the 5.7 s stall. The device line will say.
+- **PC.** Game.dll is already redirected, so the install still writes six game DLLs and seven codeBases; the PC plan has 24
+  patches, `botspawn` last. Like the other patches since build 30, `botspawn` has no witness in the `patches:` line (open).
+
+**Evidence (tests).** `RealBotSpawnPatchTests` (real assemblies): the fingerprints of the five methods on both builds and of
+the Gameloft.Templates methods the equivalence reads (`TemplatesReliedOnFingerprint`: the reader's `Load`, `ReadTemplate`,
+`BindNodes`, `BindBase`; TNode's `Copy`, `CopyNode`, `Add`, `DeclaredBase`, `Nodes`, its `IEnumerable`; `TArray.Add`;
+`TValue.Value`'s setter); the exact IL on both builds (the marks 0-3, 4-5 and the 16 of `CreateBotWithProfile` in order, and
+the three bodies without them equal to the shipped ones, branches and handlers included; the null-profile branch now runs the
+template mark too; `GetProfileTemplate` differs only in its one call; the helper's shape); a patched Game.dll, a server without
+either hook and the Steam original on Android are refused; the patch is last in both default plans; ILVerify (Android): the
+four changed methods verify before and after (`Methods verified: 4`), and the whole Game.dll has the same 237 findings before
+and after, none in a changed method or in the helper. Executed on net8 (Android assemblies, 'templates' applied, the real
+`GameDataHooks` as the server, sections built from uninitialised game objects): inside a room 7 bots and one more get trees
+equal, node for node, to the shipped code's read of the 611,274-character profile, with one read (`TemplateReads` 1) and no
+node shared between them or with the kept read; a bot changing its tree changes no other; the kept read is dropped at the
+room's end and a new room reads again; the room line and the status part; 236 documents (the 'templates' edge cases, 200
+random ones, an empty `@layers`, `null`, `{}`, a blank text) give every bot of a room the shipped tree or the shipped
+exception (217 kept, the local `@base` and the `@layers` one read by every bot); outside a room, a room on another thread,
+the switch off (its line says so), a changed text and another section: the game's read; without the server DLL every bot
+gets the game's read and the marks do nothing. `ACopyCostsLessThanARead` (the measure above). `BotSpawnHookTests`: the
+patch's points equal the hooks' (21), a room of 7 bots gets one line with every phase (longest first, the slowest bot), marks
+without a room or of another thread are ignored, a room that never ended, slow-bot lines and their limit, the per-process line
+limit, CRM restores and parses counted for the room on its thread only, the key (a look-alike section with the game's protected
+`ProfileString`: no room, another thread, no text, a changed text, a refused text, `@layers`, the switch off), 12 spellings of
+`@layers` (literal, escaped, in a value, `@layersX`, `@Layers`), 5,000 marks allocate nothing. `AndroidOutputUnchangedTests`
+pins build 35's Game.dll (every other file is build 34's); `RealPcPatchTests` has the five PC sites; `RealGameTests` (2 more
+notes); `PcHookContractTests` (the two new server members, in the stand-in and the real PC server); the patch lists
+(`PatchTests`, `ZipAndSigningTests`, `PatchPlanTests`, `RemovedPatchTests`, `PcBuild20UpgradeTests`, `RealFpsLimitPatchTests`,
+`RealFastSavePatchTests`); `SettingsSchemaTests`/`SettingsSchemaPlatformTests` (the key, after `fastSave`, default true, both
+platforms); `EmbeddedHostTests` and `PcHostWiringTests` (the key written, the settings line, the status part); the player docs
+list the default set.
+
+**Checks.** PC end to end on a temp copy of this machine's partial Steam copy with the real PC server DLL: install (24 patches,
+`botspawn` last; six DLLs, the server, install.json, the config). ILVerify of the PC Game.dll (the net452 reference assemblies,
+the other game DLLs and the PC server): the four changed methods verify before and after (`Methods verified: 4`), and the
+whole assembly has the same single finding before and after (`GameClientComponent.GetHashCodeOfString`, shipped). No APK or PC
+kit was built for this part.
+
+**Tests (part 1).** Tests 1671 (1655 passed), Embed 1535 (1532 passed), PcKit 64 (all passed), PcSpike 62 (61 passed); the
+solution, the embedded DLL against the APK's assemblies and the PC server DLL built with no error. The 20 failures are the
+known environmental ones (also on build 34's `ce4aee8`): 13 need the Android data pack, 2 real-client end-to-end tests fall
+back to the synthetic dump, and 5 read Steam files this partial copy lacks (Tests `RealPcDataPackDecodes`; Embed
+`TheDepotTopLevelIsTheRealInstalls`, `TheDepotNamesAreTheRealOnes`, `RealPcGameLoadTests`; PcSpike the data view). The Embed
+suite ran in three foreground runs (Patcher.Pc 194, the other Patcher tests 322, the rest 1019), as one run takes longer than
+the 10-minute limit of a foreground command. ILVerify ran (not skipped: Embed's ILVerify tests, `botspawn`'s included, and
+PcSpike's `MarkerPatchTests`, 11/11).
+
+**Defaults after this part:** build 34's, plus `embedded.bots.fastSpawn` true and `botspawn` in the default patch sets of the
+APK and of the PC install (24 patches on PC).
+
+**Not checked:** on a phone or on Windows (the game was not run). In particular: the cost of a copy against a read on the
+phone's Mono (only measured on net8), that the human's `ProfileString` is the same string object for every bot of a room (no
+save or load runs inside the synchronous loop, by the code; if it changed, the next bot reads again), and where the unlogged
+3.8 s goes (the line is the tool for that).
+
+**Checklist (phone, part 1):** one session with the default settings, one bot match: right after the match's single `templates:
+DefaultProfile.tx read` line (its callers now name `McvsBotSpawn.ProfileTemplate`), one `[game] bots: CloseRoom 1 spawned 7
+bots in … ms` line: `1 read`, `1 check`, `7 copies`, the phases longest first, the CRM restores (28 expected) and the GCs inside
+it; compare the bot-spawn hitch and STALL with build 34's 5716 ms, and the read and copy times with the estimate above. Then
+one match with "Faster bot spawn" off: 7 `templates: DefaultProfile.tx read` lines, `7 reads … 0 copies … embedded.bots.fastSpawn
+false`. A bot of 1.5 s or more gets a `bots: CloseRoom N, bot K took …` line. Send the logs.
+
+**Open (part 1):** the 3.8 s not logged until the device line splits it; copies of large arrays keep the game's conflict scan (a
+linear `TArray` copy in 'templates' would roughly halve a copy, by the net8 measure; not done: it changes another patch's
+output and every copy of the game); the 4 Meta restores per bot (not provably no-ops); parts 2 and 3; the PC witness lists
+(`crmtables`, `jsonnorm`, `templates`, `gsautosave`, `fastsave`, `botspawn`).
 
 ## Build 34 (December 2026): issue #21 follow-up after the owner's build-33 log: one count per match, closing lines for the last match, thread names, the listener NRE filtered (part 1); thermal status and CPU frequency in the logs (part 2); profile saves without the needless normalize and log encodes, patch `fastsave` (part 3)
 

@@ -229,6 +229,42 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   a summary of its request parameters instead of their URL encoding (...)` (the first 10); status `fastsave: IsModified of
   large gameProfile texts: a the same text, b other lengths (no normalize), c the game's compare; request log lines: n summarized (m chars
   not URL-encoded)`.
+- `botspawn` (default, build 35, Android and PC, `patcher/Patches/BotSpawnPatch.cs`; the owner's build-34 log: the GS World
+  spawned its 7 bots in one 5.7 s stall of the game thread, 1.9 s of it logged). `GameServerComponent.CloseRoom` (an async
+  method whose continuation runs on the game thread) ends with `while (Bots.Count() < n) SpawnBot()`; `SpawnBot` picks a
+  connected human and calls `MultiplayerComponent.CreateBotWithProfile`, which builds the bot's Player object from its
+  template file and its profile object from `GetProfileTemplate(human.Profile)` = `GameProfileSection.GetTemplate()`, a fresh
+  `JsonTemplateReader` read of the human's whole `ProfileString` (about 620,000 characters unlock-all) for every bot; the new
+  tree becomes the bot's profile object's template (kept as its `Template`). (1) The patched `GetProfileTemplate` calls
+  `Game.McvsBotSpawn.ProfileTemplate(section)` instead: `GameDataHooks.BotProfileKey` returns the section's `ProfileString`
+  (the very string `GetTemplate` reads, by reflection) only inside a room's spawns on the room's thread, with
+  `embedded.bots.fastSpawn` true and a text without an `@layers` directive (the reader would merge and release layer files);
+  the helper then reads once with the game's `GetTemplate()`, keeps that read when no node of it has a `DeclaredBase` (an
+  IL walk; a base would be a shared TemplateManager template or the read's own local template, with hot-reload events),
+  and hands every bot, the first included, `TNode.Copy()` of it (the game's own deep copy; 'templates' makes it linear for
+  objects, arrays keep the game's conflict scan). The kept read is never handed out and is dropped at the start and the end
+  of every room, so a new match or a changed profile (a new string) reads again. A copy equals a new read of the same text
+  node for node (names, types, values, order, parents, annotations); measured on net8 with the real assemblies a copy of a
+  611,274-character unlock-all-shaped profile costs 57-74 % of a read (the arrays of more than 1,000 elements are about
+  half of it). Without the server DLL, the switch off, outside a room or on another thread every bot gets the game's read.
+  The Meta restores (4 per bot) are not touched: they are the three Worlds' `PerUserDatabase.DatabaseLoaded` handlers
+  (`CRMComponent`, `GameplayCRMComponent`) setting their changer on the bot's new per-user database, each a load that raises
+  `TablesLoaded`; which changer object the database keeps and the listeners' runs depend on them, so they are not provably
+  no-ops. (2) Timing: `ldc.i4.s point; call McvsBotSpawn.Mark(int32)` (stack-neutral) in `CloseRoom`'s state machine (before
+  `RemoveExtraHumans`, before the spawn loop, before and after `BalanceTeams`), at `SpawnBot`'s start and after its
+  `CreateBotWithProfile` call, and in `CreateBotWithProfile` at its start and around its calls (the Player object, the
+  profile template, the profile object, `InitPlayer`, `AllSignatures`, the two `FinishCreate`, `InitBotPlayer`,
+  `OnPlayerListChanged`); `GameDataHooks.BotSpawnMark` charges the time between two marks of the room's thread to the
+  phase the first started (two `Stopwatch` reads, no allocation) and writes one line per room: `[game] bots: CloseRoom 1
+  spawned 7 bots in 5694.3 ms on thread 'Thread-30' #23 (the game thread); profile template: 1 read of a 621276-char text
+  (...), 1 check (...), 7 copies (...); embedded.bots.fastSpawn: ...; per phase, all bots together (...): <phase> <ms> (<entries>),
+  ... (longest first); outside the bots: before the loop ..., the loop itself ..., BalanceTeams ...; inside these: CRM table
+  restores 28 (...), CRM file parses 1 (...); GC gen0 +n, gen1 +m during it; a bot ... on average, the slowest bot 3 (...)
+  (patch 'botspawn')` (at most 50 per process; a room that never ended gets its line at the next room, up to its last mark);
+  a bot of 1.5 s or more gets its own line with its phases (at most 3 per room, 20 per process); status `bot spawns: 1
+  CloseRoom, 7 bots, 5694.3 ms (the longest room 5694.3 ms); profile template reads 1, copies 7; embedded.bots.fastSpawn true`. Fingerprints:
+  the four changed methods and `GameProfileSection.GetTemplate` are the same IL on Android 1.17.32 and Steam 1.17.30; the
+  Gameloft.Templates methods the equivalence reads are checked by the tests on both builds (`TemplatesReliedOnFingerprint`).
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
   `World.OnLoadedScene` raises no `WorkItemAdded`, and the `NativeTaskAdded` accessors install and remove the native

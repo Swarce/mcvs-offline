@@ -65,6 +65,8 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             "System.Boolean McvsOffline.GameDataHooks::ProfileAutoSave(System.Object)",
             "System.Int32 McvsOffline.GameDataHooks::ProfileModified(System.Object,System.String,System.String)",
             "System.String McvsOffline.GameDataHooks::RequestLogParameters(System.Object)",
+            "System.Void McvsOffline.GameDataHooks::BotSpawnMark(System.Int32)",
+            "System.Object McvsOffline.GameDataHooks::BotProfileKey(System.Object)",
         };
 
         [Fact]

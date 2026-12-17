@@ -749,6 +749,9 @@ namespace McvsOffline.Embedded
         /// settings.json "embedded.bots" (patch 'botmove', build 27): <c>moveFromRest</c> (default true) lets a resting bot take its
         /// first step on frames shorter than 1/60 s (the PC's 60 FPS limit); false is the game's own code, for an A/B run (the
         /// "bots:" lines still count the blocked starts). Without the patch the key changes nothing.
+        /// <c>fastSpawn</c> (patch 'botspawn', build 35; default true) lets the bots of one room share one read of the human's profile
+        /// text, each bot getting its own copy; false is the game's read for every bot (an A/B run). The "bots: CloseRoom" timing
+        /// lines do not depend on it. Without the patch the key changes nothing.
         /// </summary>
         private void ConfigureBots()
         {
@@ -756,6 +759,12 @@ namespace McvsOffline.Embedded
             GameHooks.ConfigureBots(moveFromRest);
             if (!moveFromRest)
                 Log.Warn("settings embedded.bots differs from the defaults: moveFromRest False (A/B run: a resting bot starts only on frames of at least 1/60 s)");
+            bool fastSpawn = Settings.GetBool(GameDataHooks.FastSpawnKey, true);
+            GameDataHooks.ConfigureBotSpawn(fastSpawn);
+            Log.Info("settings " + GameDataHooks.FastSpawnKey + " " + (fastSpawn ? "true (the bots of one room share one read of the human's profile text, each " +
+                                                                                   "with its own copy; needs patch 'botspawn')"
+                                                                                 : "false (the game's read of the human's profile text for every bot; the " +
+                                                                                   "bot spawns are still timed)"));
         }
 
         /// <summary>
@@ -1226,6 +1235,8 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(GameDataHooks.GsMatchAutoSaveKey, false);
             // Build 34 (patch 'fastsave', issue #21): both platforms; true lets a save skip the needless normalize and log encodes.
             changed |= AddDefault(GameDataHooks.FastSaveKey, true);
+            // Build 35 (patch 'botspawn'): both platforms; true lets the bots of one room share one read of the human's profile text.
+            changed |= AddDefault(GameDataHooks.FastSpawnKey, true);
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS

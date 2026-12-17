@@ -75,6 +75,11 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             ("botmove", "Game.dll", "Gameloft.Sequences.BT_Action_MoveTo", "adaptSpeed", 0, BotMovePatch.AdaptSpeedFingerprint),
             ("fpslimit", "Game.dll", "Game.GamePreferencesComponent", "LoadPreferencesWindows", 0, FpsLimitPatch.PcLoadFingerprint),
             ("fpslimit", "Game.dll", "Game.GamePreferencesComponent", "OnPreferencesChangedWindows", 2, FpsLimitPatch.PcChangedFingerprint),
+            ("botspawn", "Game.dll", "Game.GameServerComponent/<CloseRoom>d__86", "MoveNext", 0, BotSpawnPatch.PcCloseRoomFingerprint),
+            ("botspawn", "Game.dll", "Game.GameMatchmakingComponent", "SpawnBot", 0, BotSpawnPatch.PcSpawnBotFingerprint),
+            ("botspawn", "Game.dll", "Game.MultiplayerComponent", "CreateBotWithProfile", 8, BotSpawnPatch.PcCreateBotFingerprint),
+            ("botspawn", "Game.dll", "Game.MultiplayerComponent", "GetProfileTemplate", 1, BotSpawnPatch.PcGetProfileTemplateFingerprint),
+            ("botspawn", "Game.dll", "Game.GameProfileSection", "GetTemplate", 0, BotSpawnPatch.PcGetTemplateFingerprint),
         };
 
         [Fact]
