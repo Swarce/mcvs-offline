@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
 the build-34 log found wanting: a `[status]` line (and the logs flushed) at each pause (the app going to the background, the MCVS
 Encore page), the first HITCH snapshot's busiest threads (a CPU baseline), the `[exit]` times in UTC with a `Z`, a bootstrap.log
 line and a status count for every exception report written, one `patch witnesses:` line naming `botmove`, `crmtables`, `jsonnorm`,
@@ -639,8 +639,28 @@ walk not counted, part 1 and the review fixes; a room of one bot gets slower); n
 (61 passed); after part 3 they were Tests 1672 (1656), Embed 1552 (1549), PcKit 64, PcSpike 62 (61). The 20 failures are the known environmental ones, the same as on build 34's `ce4aee8`: 13 need the Android data pack, 2
 real-client end-to-end tests fall back to the synthetic dump, 5 read Steam files this partial copy lacks. ILVerify ran (not
 skipped) in Embed (`botspawn`'s 4 methods on Android and, since the review fixes, on PC among them) and in PcSpike. The solution, the embedded DLL against the APK's assemblies
-and the PC server DLL build with no error. No APK or PC kit was built for build 35 (part 1 checked a PC install on a temp copy
-of the Steam files).
+and the PC server DLL build with no error.
+
+**Checks (APK, PC kit, PC end to end):**
+
+- APK: `mcvs-offline-build35.apk`, sha256 `4c23807701840d4367164c04b027f4a09f895c9070a9efe68f4366ebae87a57e`, from the
+  original 1.17.32 APK with the default patches (`botspawn` included: `MultiplayerComponent.GetProfileTemplate` and the timing
+  marks in `GameServerComponent.CloseRoom`, `GameMatchmakingComponent.SpawnBot` and `MultiplayerComponent.CreateBotWithProfile`
+  patched in `assemblies/Game.dll`; `fastsave` as in build 34). Same key as builds 22-34 (certificate SHA-256
+  `fc0db84e…7357d16`), so it installs over build 34 and keeps the saves; apksigner verify OK. A second build gives the same
+  bytes. Built **without** `--art-extra art/local`, as builds 33 and 34: the data installer shows the game's stock background.
+- PC kit: `McvsOffline.PcKit-build35.zip` (sha256 `b2dcfed7430e35a4625fbe49603b6b8a94370ff007b022e462fa5c0a5e3b53f2`), the
+  exe inside `29cffe352bc3a4b390213481a0308c0676b958830d5cef7f3641eccc8622f40e`, the PC server DLL
+  `140b33ffb03845e8cd0000657457f1af9be65248ae5d082f1c0aac6fe647c433`. Two publishes give the same bytes.
+- PC end to end on a temp copy of the Steam 1.17.30 files: `install`, `verify` (every written file, witness and the config read
+  back), `status` (`installed, current`, server build 35, 24 patches ending `fastsave,botspawn`). ILVerify of the six patched
+  DLLs against their originals, the same findings before and after: EngineBridge 0, Game 1, Gameloft.Engine 290,
+  Gameloft.Util 3, Gameloft.Templates 0, Gameloft.OnlinePlatform 0 (the patched EngineBridge needs `McvsOffline.Server.dll`
+  among its references, else one unresolved-reference finding). `install --force` writes the same bytes; `uninstall` leaves
+  the folder identical to the original. No new DLL is redirected in build 35, so an install over build 34 only rewrites the
+  same six DLLs, the server DLL and the config (not run on Windows).
+- The build-35 tests run again on the built tree (BotSpawn, RepeatedSave, FastSave, WatchdogHitch, DeviceState,
+  GamePatchProbe, MatchClock): 143 of 143 passed.
 
 **Defaults:** build 34's (`diagnostics.watchdog` true, `diagnostics.threadDump` true, `diagnostics.hitchDumps` 0,
 `diagnostics.mode` false, `logging.fileLevel` info, `embedded.profile.gsMatchAutoSave` false, `embedded.profile.fastSave` true,
