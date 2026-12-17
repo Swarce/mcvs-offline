@@ -359,6 +359,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             { "playernogears", "copied (the player's profile object has no GearsComponent)" },
             { "playernomercs", "copied (the player's profile has no merc entries)" },
             { "noplayer", "copied (no player profile (the game's DefaultProfile bot))" },
+            { "checkthrows", "copied (DefaultProfile.tx could not be checked (InvalidOperationException))" },
         };
 
         /// <summary>The per-room checks with synthetic trees, and the player's side: any failed check is build 35's copy for the room, with the reason.</summary>
@@ -381,7 +382,10 @@ namespace McvsOffline.Embed.Tests.Embedded
                 case "playernomercs": human.Mercs.Clear(); break;
                 case "noplayer": human = null; break;
             }
-            BotLoadoutHooks.UseBindings(game.Bindings());
+            BotLoadoutHooks.Bindings bindings = game.Bindings();
+            // A check that throws fails closed: every bot of the room is copied and counted, none generated from an unchecked template.
+            if (what == "checkthrows") bindings.DeclaredBase = n => throw new InvalidOperationException("base");
+            BotLoadoutHooks.UseBindings(bindings);
             for (int i = 0; i < 3; i++) Assert.False(SpawnBot(human, out Profile bot));
             string part = RoomPart();
             output.WriteLine(part);

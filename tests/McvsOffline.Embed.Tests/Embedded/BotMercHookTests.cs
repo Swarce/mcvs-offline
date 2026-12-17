@@ -135,8 +135,14 @@ namespace McvsOffline.Embed.Tests.Embedded
             var use = Use((4, false, true), (9, true, false), (6, true, true));
             Assert.Equal(6, BotMercHooks.DuplicateTarget(new[] { 4, 9, 6, 2 }, 4, use));
             Assert.Equal(0, BotMercHooks.DuplicateTarget(new[] { 4, 9, 2 }, 3, use));
-            // A merc the player plays too is never the target.
+            // A merc the player plays too is never the target, on either team.
             Assert.Equal(0, BotMercHooks.DuplicateTarget(new[] { 6 }, 1, Use((6, true, true), (6, true, false))));
+            Assert.Equal(0, BotMercHooks.DuplicateTarget(new[] { 6 }, 1, Use((6, true, true), (6, false, false))));
+            // The duplicate's rank holds only while the player does not use its merc.
+            Assert.Equal(6, Arranged(new[] { 3, 6 }, 6, Use((6, true, true)), null, 6)[0]);
+            Assert.Equal(3, Arranged(new[] { 6, 3 }, 6, Use((6, true, true), (6, false, false)), null, 6)[0]);
+            Assert.True(BotMercHooks.WantsRepick(new[] { 6, 3 }, 2, 6, Use((6, true, true), (6, false, false)), null, 6));
+            Assert.False(BotMercHooks.WantsRepick(new[] { 6, 3 }, 2, 6, Use((6, true, true)), null, 6));
         }
 
         /// <summary>
@@ -545,12 +551,95 @@ namespace Game
             Set(bot, "MercId", 7);
             Set(dead.character, "RespawnCount", 2);
             Assert.False(BotMercHooks.BotMercsClash(false, dead.root));
-            // No character yet (PreBattle): one re-pick at most.
+            // No character (PreBattle, or BB.Character gone while dead): one re-pick per death.
             object other = m.Add("Korp", true, 7, 5, 6, 7, 8);
             BotMercHooks.BotMercsOrder(new[] { 5, 6, 7, 8 }, other);
             var none = m.Root(other, null);
             Assert.True(BotMercHooks.BotMercsClash(false, none.root));
             Assert.False(BotMercHooks.BotMercsClash(false, none.root));
+            // It spawns (ConfirmedMercId is set at the spawn), any bot's look at the match sees it, it dies (0 again): a new death.
+            Set(other, "ConfirmedMercId", 7);
+            BotMercHooks.BotMercsOrder(new[] { 5, 6, 7 }, bot);
+            Set(other, "ConfirmedMercId", 0);
+            Assert.True(BotMercHooks.BotMercsClash(false, none.root));
+            Assert.False(BotMercHooks.BotMercsClash(false, none.root));
+            // M2 seeing it alive counts too.
+            Assert.False(BotMercHooks.BotMercsClash(false, m.Root(other, false).root));
+            Assert.True(BotMercHooks.BotMercsClash(false, none.root));
+            Assert.False(BotMercHooks.BotMercsClash(false, none.root));
+        }
+
+        [Fact]
+        public void TheEpisodeRuleWithAndWithoutACharacter()
+        {
+            var state = new BotMercHooks.BotState();
+            Assert.True(BotMercHooks.NewEpisode(state, false, 0));
+            state.FlaggedEpisode = 0;
+            Assert.False(BotMercHooks.NewEpisode(state, false, 0));
+            state.SeenAlive = true;
+            Assert.True(BotMercHooks.NewEpisode(state, false, 0));
+            state.FlaggedEpisode = 42;
+            Assert.False(BotMercHooks.NewEpisode(state, true, 42));   // with a character its identity and respawn count decide
+            Assert.True(BotMercHooks.NewEpisode(state, true, 43));
+        }
+
+        [Fact]
+        public void ThePlayerTakingTheDuplicatesMercMovesTheDuplicateBotOffItAtItsNextDeath()
+        {
+            Match m = NewMatch();
+            object player = m.Add("Arc", false, 1);
+            object a = m.Add("Arc", true, 2, 1, 2, 3, 4, 5);
+            object b = m.Add("Arc", true, 0, 1, 2, 3, 4, 5);
+            BotMercHooks.ConfigureBotMercs(true, true, 1.0, false);
+            BotMercHooks.Draw = () => 0.5;
+            BotMercHooks.BotMercsOrder(new[] { 1, 2, 3, 4, 5 }, a);
+            Assert.Equal(2, ((int[])BotMercHooks.BotMercsOrder(new[] { 5, 4, 2, 3, 1 }, b))[0]);   // b is the match's duplicate on 2
+            Set(b, "MercId", 2);
+            Assert.False(BotMercHooks.BotMercsClash(false, m.Root(b, true).root));
+            // The player switches to 2: both bots on 2 re-pick at their next death, and M1 no longer puts 2 first for the duplicate.
+            Set(player, "PreselectedMercId", 2);
+            Assert.False(BotMercHooks.BotMercsClash(false, m.Root(b, false).root));   // never while alive
+            Assert.True(BotMercHooks.BotMercsClash(false, m.Root(b, true).root));
+            Assert.True(BotMercHooks.BotMercsClash(false, m.Root(a, true).root));
+            Assert.NotEqual(2, ((int[])BotMercHooks.BotMercsOrder(new[] { 2, 3, 4, 5, 1 }, b))[0]);
+            Assert.NotEqual(2, ((int[])BotMercHooks.BotMercsOrder(new[] { 2, 3, 4, 5, 1 }, a))[0]);
+            // The player on the other team counts the same.
+            Match n = NewMatch();
+            object p2 = n.Add("Korp", false, 1);
+            object a2 = n.Add("Arc", true, 2, 1, 2, 3, 4, 5);
+            object b2 = n.Add("Arc", true, 0, 1, 2, 3, 4, 5);
+            BotMercHooks.BotMercsOrder(new[] { 1, 2, 3, 4, 5 }, a2);
+            Assert.Equal(2, ((int[])BotMercHooks.BotMercsOrder(new[] { 5, 4, 2, 3, 1 }, b2))[0]);
+            Set(b2, "MercId", 2);
+            Set(p2, "PreselectedMercId", 2);
+            Assert.NotEqual(2, ((int[])BotMercHooks.BotMercsOrder(new[] { 2, 3, 4, 5, 1 }, b2))[0]);
+            Assert.True(BotMercHooks.BotMercsClash(false, m.Root(b2, true).root));
+        }
+
+        [Fact]
+        public void ADeadBotsRefreshAfterTheMatchEndedOpensNoPhantomMatch()
+        {
+            int period = 1;
+            BotMercHooks.MatchPeriod = () => period;
+            Match m = NewMatch();
+            m.Add("Arc", false, 5);
+            object bot = m.Add("Arc", true, 0, 5, 6);
+            Assert.Equal(new[] { 6, 5 }, (int[])BotMercHooks.BotMercsOrder(new[] { 5, 6 }, bot));
+            period = 2;
+            BotMercHooks.MatchPeriodChanged(1, 2);
+            Assert.Single(lines);
+            // The GS World lives on for a while: its dead bot's refresh gets the game's results and no new match state.
+            Assert.Equal(new[] { 5, 6 }, (int[])BotMercHooks.BotMercsOrder(new[] { 5, 6 }, bot));
+            Assert.False(BotMercHooks.BotMercsClash(false, m.Root(bot, true).root));
+            Assert.Equal(5, BotMercHooks.BotMercsNext(5, bot));
+            period = 3;
+            Match next = NewMatch();
+            BotMercHooks.BotMercsOrder(new[] { 1, 2 }, next.Add("Arc", true, 0, 1, 2));
+            period = 4;
+            BotMercHooks.MatchPeriodChanged(3, 4);
+            Assert.Equal(2, lines.Count);
+            Assert.StartsWith("bots: operators match 1:", lines[0]);
+            Assert.StartsWith("bots: operators match 2:", lines[1]);
         }
 
         [Fact]

@@ -227,7 +227,8 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(true, personalities.Default);
             Assert.Equal(SettingsSchema.Restart, personalities.Apply);
             Assert.Contains("'botpersona' patch", personalities.Help);
-            Assert.Contains("average strength stays the same", personalities.Help);
+            Assert.Contains("the team's average aim unchanged", personalities.Help);
+            Assert.DoesNotContain("average strength stays the same", personalities.Help);   // review fix: only the aim is zero-sum
             SettingDefinition jitter = gameplay.Keys.Single(k => k.Key == "embedded.bots.personalityJitter");
             Assert.Equal(SettingsSchema.TypeNumber, jitter.Type);
             Assert.Equal(0.15, jitter.Default);

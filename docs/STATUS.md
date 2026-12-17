@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 36 part 4 (December 2026, on `wip/b36`): a fourth new default patch, `botloadout` (Game.dll, Android and PC; needs `botspawn`), makes each bot's profile from the game's own `DefaultProfile.tx` plus only what a bot uses of the player's (merc entries with level and Xp, mods, weapons, accessories, gear slots and the gears they use, MMR, trophies, Xp, division, league; summarized once per room from the live profile with the game's own converter; no owned signatures; skins and camos drawn from the player's owned ones; the displayed operators unlocked without the game's build of every merc), checked per room at run time with build 35's copy as the fallback (reason on the `bots: CloseRoom` line); settings `embedded.bots.generatedProfile` (true), `loadoutVariety` (true), `weaponVariety` (false), `cheapUnlock` (true); estimated, not measured: the bot-spawn stall about 2.3-3.2 s, still a multi-second freeze; not tried on a device; see "Build 36" and "Build 36 as a whole". Build 36 part 3: a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament at the same average strength (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team in zone modes; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), gives every bot an operator no other player of the match plays (the player's included), within the game's own filters and class cap, with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 36's review fixes (December 2026, on `wip/b36`): two reviews of the four parts; fixed: the match's duplicate bot now leaves the player's operator at its next death (it could keep or even take it), a dead bot without a character re-picks once per death instead of once per match, no phantom operators line after a match ended, part 4's DefaultProfile check fails closed when it throws, the personas no longer move the difficulty row's cover, target choice and strafe delay nor (biased low) the strafe speed, a game write between two persona sites is kept, the "killed the player" emote waits once the player fights again after respawning, a selection of `botloadout` without `botspawn` (or `botemotes` without `botpersona`) is refused up front; docs no longer claim the same average strength beyond the aim; not tried on a device; see "Review fixes (after part 4)" under "Build 36". Build 36 part 4: a fourth new default patch, `botloadout` (Game.dll, Android and PC; needs `botspawn`), makes each bot's profile from the game's own `DefaultProfile.tx` plus only what a bot uses of the player's (merc entries with level and Xp, mods, weapons, accessories, gear slots and the gears they use, MMR, trophies, Xp, division, league; summarized once per room from the live profile with the game's own converter; no owned signatures; skins and camos drawn from the player's owned ones; the displayed operators unlocked without the game's build of every merc), checked per room at run time with build 35's copy as the fallback (reason on the `bots: CloseRoom` line); settings `embedded.bots.generatedProfile` (true), `loadoutVariety` (true), `weaponVariety` (false), `cheapUnlock` (true); estimated, not measured: the bot-spawn stall about 2.3-3.2 s, still a multi-second freeze; not tried on a device; see "Build 36" and "Build 36 as a whole". Build 36 part 3: a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; since the review fixes the row's cover, target choice and strafe delay are kept and no style changes the strafe speed; the behaviour knobs' effect on strength is not measured; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team, in every mode; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), makes every bot prefer an operator no other player of the match plays (the player's included), within the game's own filters and class cap (a short pool or the class cap can still give a shared one), with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
 the build-34 log found wanting: a `[status]` line (and the logs flushed) at each pause (the app going to the background, the MCVS
 Encore page), the first HITCH snapshot's busiest threads (a CPU baseline), the `[exit]` times in UTC with a `Z`, a bootstrap.log
 line and a status count for every exception report written, one `patch witnesses:` line naming `botmove`, `crmtables`, `jsonnorm`,
@@ -146,7 +146,8 @@ The budgeted duplicate: `embedded.bots.duplicateOperatorChance` (0.02 per bot by
 its first ordering where it has a team and a bot of its team holds a merc of its pool (memoized; before that it stays
 undecided); the first success takes the match's one duplicate (`DecideDuplicate`) and its target (the first such merc in the
 game's shuffle) goes first for that bot from then on. Its use of that merc is invisible to the others (so neither bot is
-pushed away; M2 exempts it). A merc the player plays is never a duplicate target. The game's class cap can still refuse it, so the
+pushed away; M2 exempts it while the player does not use that merc: review fix, see "Review fixes (after part 4)"). A merc the
+player plays (on either team, since the review fixes) is never a duplicate target. The game's class cap can still refuse it, so the
 realized rate is lower than the chance and is reported: in 10,000 simulated matches (4 classes over 21 mercs, the class cap
 modelled as above) 13.4 % of matches drew a duplicate (1-0.98^7 = 13.2 %) and 5.0 % realized one (the class ids are data, so
 the device line decides).
@@ -289,10 +290,11 @@ the headshot strategy, `CanUseAbility` and the respawn delay are not persona kno
 
 The persona knobs: the position behaviour (the `PositionBehavior` setter, values 1, 3 or 4; 2 only for a Bodyguard; never 0),
 `DangerWeightMultiplier`, `ThreatWeightMultiplier`, `ProximityWeightMultiplier`, `CanSprint`, `SprintMinDistanceFromClosestEnemy`,
-`Awareness.PathFindingCourage`, `PanicHealDamageThresholdSec` (kept within 1-6 s), `TargetChoiceStrategy`,
+`Awareness.PathFindingCourage`, `PanicHealDamageThresholdSec` (a moved value kept within 1-6 s, or within its data value when
+that lies outside), `TargetChoiceStrategy`,
 `StrafeCombatExperience` (never `CannotStrafe`), `StrafeDelay`, `StrafeReloadExperience`, `StrafeHealingExperience`,
 `ProtectAllyIfDeadInLessThanXsec` (Bodyguard only), and the blackboard floats `CombatMoveSpeedCoef` (factor 0.9-1.0; when the
-game never wrote the key its reader's default 1 is the base) and the three aim keys, written with
+game never wrote the key its reader's default 1 is the base; since the review fixes no style sets it) and the three aim keys, written with
 `SetFloatValueKeepOnRespawn` (so `ClearForRespawn` keeps them).
 
 When it applies: after every `ApplyBotDifficulty` and `LoadExcel` (all three callers) when the bot has a character, at every
@@ -316,12 +318,16 @@ The styles (factors on the base before jitter; a blank keeps the game's value):
 |---|---|---|---|
 | Rusher | Hunter | closest | proximity 1.3, danger 0.7, courage 1.5, sprint distance 0.5, panic 0.67, no cover on reload, strafe by closest |
 | Objective | CaptureZone (defends a held zone; falls through when there is none) | | threat 0.8, sprint on, strafe by main threat |
-| Marksman | Hunter | most dangerous | proximity 0.7, danger 1.3, courage 0.7, cover on reload, strafe by main threat, strafe speed 0.97 |
+| Marksman | Hunter | most dangerous | proximity 0.7, danger 1.3, courage 0.7, cover on reload, strafe by main threat |
 | Survivor | | most dangerous | danger 1.5, courage 0.6, panic 1.5, cover on reload and heal, strafe delay 0.7 |
 | Flanker | Hunter | | threat 0.6, proximity 0.8, danger 1.3, courage 0.8, sprint distance 1.33, strafe by main threat |
 | Hot-head | | closest | proximity 1.2, courage 1.3, no cover on reload or heal, aim +0.08 inside the zero sum |
 | Steady | | | the game's settings (a control group) |
 | Bodyguard (ally, off by default) | FollowHuman | protect | protect time 1.4 |
+
+Since the review fixes (after part 4): the Target column, the cover settings and the strafe delay apply only to a bot no
+difficulty row was applied to; once a row applied (`ApplyBotDifficulty` with a real difficulty that set the aim key) they stay
+the row's. Neither the Rusher (1.0) nor the Marksman (0.97) sets the strafe speed any more, and the jitter never touches it.
 
 Zone modes stay playable: at most one Hunter-behaviour bot per team of up to 7 bots (`HunterCap`); a sniper counts, since the
 game forces it to Hunter; a Hunter style beyond the cap plays `CaptureZoneThenHunt` that life (the cap is re-checked at each
@@ -355,8 +361,9 @@ World every hook returns at once. A missing accessor makes every hook inert (one
 found (...)` line).
 
 - **Settings** (both platforms, applied at the next start; written into settings.json; `settings embedded.bots.personalities
-  true, embedded.bots.personalityJitter 0.15, embedded.bots.bodyguard false (each bot gets a play style and a temperament at the
-  same average strength; needs patch 'botpersona')` at every start): Settings › Gameplay "Bot personalities"
+  true, embedded.bots.personalityJitter 0.15, embedded.bots.bodyguard false (each bot gets a play style and a temperament, its aim
+  at the team's average; needs patch 'botpersona')` at every start; before the review fixes the end read "at the same average
+  strength"): Settings › Gameplay "Bot personalities"
   (`embedded.bots.personalities`, true; false = every bot keeps the game's settings, no line), "How much bots of one style
   differ" (`embedded.bots.personalityJitter`, 0.15, 0 to 0.3), "A bodyguard bot in your team" (`embedded.bots.bodyguard`, false),
   after the operator keys.
@@ -525,7 +532,8 @@ How it runs (host):
   is known (`no emote component`), an AbilityStatus's charge is still at the level that triggered it (else `ultimate used`:
   the game would send the lower charge), the bot has no panic and no healing need and saw no target in the last 1.5 s
   (`danger`), the player took or dealt no damage in the last 4 s (`player fighting`; the reaction to killing the player is
-  exempt: the player is dead), at least the level's spacing since the last emote of the match (`spacing`), fewer than the
+  exempt while the player has not fought since that death: since the review fixes, damage more than 0.5 s after the death
+  ends the exemption), at least the level's spacing since the last emote of the match (`spacing`), fewer than the
   level's cap in the last 60 s (`rate`).
 
 | Level (`embedded.bots.emotes`) | Chance × | Per rolling minute (whole match) | Spacing | Match budget | Per bot | Per-bot cooldown × | Ultimate callout per ally bot |
@@ -795,6 +803,107 @@ profile shows up right in the lobby, the scoreboard, the kill feed and the MVP s
 sites); the per-bot database restores (a shared bot database key, rated high risk); a random accessory set (slot conflicts
 unknown); persona-weighted weapons (whether the data marks a sniper is unknown); the node bound calibrated from a device line.
 
+### Review fixes (after part 4)
+
+Two independent reviews of the four parts (`a6c180d..1883291`). Each finding was checked against the code and the decompiled
+game code (A/ = Android 1.17.32, P/ = Steam 1.17.30); the fixes are below, the two rejected points after them.
+
+**Fixed (code):**
+1. **The match's duplicate bot could keep, or take, the player's operator** (review 1, finding 1). `BotMercHooks.Key` gave the
+   duplicate merc the best rank before looking at any use, and `WantsRepick` never flagged a key below "free"; the player's use
+   was only looked at when the duplicate was decided, and only on the same team (`DuplicateTarget`: `Same == SameBots`). Now the
+   use table counts the player's use apart (`UseTable.Human`, only with `avoidPlayerOperator`): the duplicate rank holds only
+   while the player does not use that merc (once the player picks it, `PreselectedMercId` or `ConfirmedMercId`, the duplicate
+   bot ranks it like any other merc, M2 flags it at its next death and M1 no longer puts it first), and a merc the player uses
+   on either team is never a duplicate target. Tests: `ThePlayerTakingTheDuplicatesMercMovesTheDuplicateBotOffItAtItsNextDeath`
+   (both teams), the pure order in `TheDuplicateIsDecidedOnceAndAtMostOnePerMatch`.
+2. **M2 could allow only one re-pick per match for a bot without a character** (review 1, finding 2). With `BB.Character` null
+   every death had episode 0. `BB.Character` follows `PlayerComponent.CurrentCharacter` (the active character, A/
+   `PlayerComponent.cs:776`), so whether it is null while dead depends on the game's deactivation. Now a death without a
+   character is new when nothing was flagged yet or the bot was seen playing since the last flag (`BotState.SeenAlive`: its
+   `ConfirmedMercId` above 0 in any bot's look at the match, set at the spawn (A/`PlayerComponent.cs:1017`) and 0 after a death
+   (`:1154`), or a live character in M2); with a character the rule is unchanged (its identity and respawn count). Tests:
+   `TheEpisodeRuleWithAndWithoutACharacter`, `ADeadBotClashesAtMostOncePerDeathAndNeverWhileAlive` (two deaths without a
+   character).
+3. **A phantom operators line after a match ended** (review 2, finding 4). After `MatchPeriodChanged` closed the match, a dead
+   bot's refresh on the old GS World ran M2 or M3, and `Gather` opened a new match for that World (the same number, logged at the
+   next match). `BotMercHooks` now remembers the closed World (`closedWorld`, as the persona and emote hooks do; every match has
+   a GS World of its own, `MatchClock`): its calls get the game's results and open nothing. Test:
+   `ADeadBotsRefreshAfterTheMatchEndedOpensNoPhantomMatch`.
+4. **Part 4's DefaultProfile check failed open when it threw** (review 1, finding 3). `Checked` was set before
+   `CheckDefaultProfile`; an exception escaped to the template's outer catch, the bot was copied uncounted, and the room's next
+   bot skipped the check. Now the check is caught: the room is refused with `DefaultProfile.tx could not be checked (type)` and
+   every bot of it is copied and counted (the components line is written separately). Test: the `checkthrows` case of
+   `AFailedCheckGivesTheRoomBuild35sCopyWithTheReason`.
+5. **Personas moved knobs the difficulty row owns** (review 2, finding 1). `ApplyBotDifficulty` always writes
+   `StrafeReloadExperience` and `StrafeHealingExperience` and, when the table has the columns, `TargetStrategy` and `StrafeDelay`
+   (A/`BlackBoardComponent.cs:1955-1975`); Survivor and Marksman took cover on a row without it, Rusher and Hot-head dropped it on
+   a row with it. Now, once a row applied (`BotState.RowSeen`: a real difficulty and the aim key the row always writes is set),
+   these four stay the row's (`KeepRowKnobs`; which optional columns exist is not known here, so both are kept). Without a row
+   the style's values apply as before. Tests: `TheRowsKnobsStayTheRowsForEveryStyle` (a low row without cover and a high one
+   with it, all seven styles in each team, also after a respawn), `ARowReApplyThatWritesOnlySomeColumnsDoesNotCompound`
+   (updated: the target and the strafe delay are the row's).
+6. **The strafe speed could only go down** (review 1, finding 4; review 2, finding 2). The factor was jittered U(1-j, 1+j) and
+   then capped at 1.0, so the Rusher's 1.0 averaged about 0.967 and the Marksman's 0.97 about 0.95. Now no style sets
+   `CombatMoveSpeedCoef` and the jitter never touches it (`Jittered`); the clamp stays as a guard. Test:
+   `NoPersonaChangesTheStrafeSpeedAndTheJitterNeverTouchesIt`.
+7. **A game write between two persona sites was overwritten** (review 2, finding 5). `Before` put the stale base back over every
+   knob the persona wrote, also over a value the game wrote since (its fast access, A/`BlackBoardComponent.cs:2355-2376`, or the
+   cheat command). Now the persona remembers the values it wrote and puts the base back only into a knob that still holds one;
+   a changed knob keeps the game's value and becomes the base (also when the persona stops writing a knob at a spawn). Test:
+   `AGameWriteBetweenTwoSitesIsKeptAndBecomesTheBase`.
+8. **The "killed the player" emote could play while the player fought again** (review 2, finding 3). The reaction is due
+   2-3.5 s after the kill and may wait until 6 s after that; it was always exempt from the player-fighting gate. Now it is exempt
+   only while the player has not fought since that death (`PlayerDiedAt` from the death event; damage within 0.5 s after the
+   death still counts as the kill shot, since the order of the two events is the game's). Test:
+   `AReactionToAKillOfThePlayerWaitsWhenThePlayerFightsAgainAfterRespawning`.
+9. **The persona's `PlayerBlackBoard` accessor was not null-safe** (review 2, finding 6). `PlayerComponent.BtRoot` is set from
+   data and may be null; the accessor is now emitted null-safe, as the emote patch's (a new Game.dll IL in the helper only: the
+   `AndroidOutputUnchangedTests` pins of parts 2-4 are updated). `DrawMatch` no longer lists a bot twice when it joined late
+   before a draw that found no team. Test: `EveryMemberTheHostReadsResolvesInTheRealAssemblies` (an uninitialized real
+   `PlayerComponent` gives null on both builds).
+10. **Early returns counted as rows** (review 2, finding 7). `ApplyBotDifficulty` returns at once for a negative difficulty;
+    only a real difficulty is now recorded and counted (the personas line no longer prints "row -1"). Test in
+    `ARowReApplyThatWritesOnlySomeColumnsDoesNotCompound`.
+11. **The panic clamp moved data values** (review 2, finding 9). A moved panic time is now kept within 1-6 s or within its data
+    value when that lies outside (a base of 10 s is no longer pulled to 6 s, nor pushed above 10 s). Tests in
+    `TheMoodFollowsTheLastLivesAndTheScore`.
+12. **Patch prerequisites checked only at the site** (review 1, finding 10). The run did abort (a `PatchException`, "nothing was
+    written"), but with the "patch site does not match" heading. `PatchPlan.CheckNeeds` now refuses `botloadout` without
+    `botspawn` and `botemotes` without `botpersona` when the plan is made (`PatchPlan.For` on both platforms and
+    `ApkPatcher.SelectPatches`), with a plain message. Test: `APatchWithoutItsPrerequisiteIsRefusedWhenSelected`.
+13. **`unlockAllMercs` was a silent dependency of the generated profile** (review 1, finding 8). A comment in
+    `BotLoadoutHooks`, and a real-assembly test: every caller of `CreateBotWithProfile` passes `ldc.i4.1` for `unlockAllMercs`
+    and `unlockAllSkins` on both builds (two callers each: A/`GameMatchmakingComponent.cs:785`, A/`MultiplayerComponent.cs:745`,
+    P/ the same): `EveryCallerOfCreateBotWithProfileUnlocksAllMercsOnBothBuilds`. The third `InitBotPlayer` caller (a human who
+    left becomes a bot, `unlockAllMercs: false`, A/`MultiplayerComponent.cs:1544`) keeps that player's own profile, not a
+    generated one.
+
+**Fixed (docs and log text):** "the same average strength" held for the aim only (review 1, finding 4; review 2, finding 11): the
+settings help, the start line `settings embedded.bots.personalities ...`, the patcher's usage texts and the docs now say the aim
+keeps each team's average, the row's own knobs are kept, and the behaviour knobs' effect on strength is not measured. The Hunter
+cap applies in every mode (review 1, finding 5; in a mode without zones the capped bots' `CaptureZoneThenHunt` falls through to
+hunting, A/`TacticalPositioningComponent.cs:2697-2706`). The README and the STATUS header say "prefers" for the operators
+(review 1, finding 6). The operators line shows each player's merc at the last bot event of the match, not at its end
+(review 1, finding 9; documented in ARCHITECTURE). The emotes line says the probe emotes are not held by the limits but later
+emotes wait for them (review 2, finding 8).
+
+**Not changed, with the reason:** review 1, finding 7 (test gaps) is covered by the tests above; its point that the 10,000-match
+duplicate-rate test reuses the code's own `Arranged`/`DuplicateTarget` stands (it checks the class-cap model, not the ordering).
+Review 2, finding 10's note on `SendEmoteIsCalledOnlyFromThePump`: its runtime assertion (`InPump` for every send) is the guard;
+the source regexes stay as an extra check. The CS0649 warnings of `BotLoadoutHooks.Bindings` (fields set by reflection) are
+harmless and left. Review 2's one ILVerify failure (an argument-parsing crash of the tool, passing on its rerun) came from a parallel run sharing
+`/tmp/mcvs-embed-tests`, an environment issue; the final runs below ran one suite at a time.
+
+**Log lines changed:** `settings embedded.bots.personalities ... (each bot gets a play style and a temperament, its aim at the
+team's average; needs patch 'botpersona')`; the emotes line's probe part `(probe emotes n, counted in sent; not held by the
+limits, but later emotes wait for them as for any other)`; a refused part-4 room can say `profile: copied (DefaultProfile.tx
+could not be checked (type))`. No new log line, no new setting.
+
+**Not checked:** on a phone or on Windows. Whether `BB.Character` is null while a bot is dead (finding 2 now works either way),
+whether the game writes a persona knob between two sites on a device (finding 7), how often the "killed the player" reaction is
+now held back.
+
 ### Build 36 as a whole
 
 **What it contains:** four new default patches on Game.dll, Android and PC, each with its own switches and log lines, and
@@ -802,7 +911,8 @@ unknown); persona-weighted weapons (whether the data marks a sniper is unknown);
 1. `botmercs` (part 1): every bot prefers an operator no other player of the match plays (the player's included), a dead bot
    re-picks at most once per death, the cooldown swap follows the same order, a rare budgeted same-team duplicate; the
    once-per-start `bots: data` line.
-2. `botpersona` (part 2): a play style and a temperament per bot at the same average strength, a mood per life.
+2. `botpersona` (part 2): a play style and a temperament per bot with the aim at each team's average and the difficulty row's
+   own knobs kept (the behaviour knobs' effect on strength is not measured), a mood per life.
 3. `botemotes` (part 3): calm emotes sent from part 2's tick.
 4. `botloadout` (part 4): generated bot profiles, self-checked per room, with build 35's copy as the fallback.
 
@@ -812,12 +922,13 @@ unknown); persona-weighted weapons (whether the data marks a sniper is unknown);
 (`embedded.bots.fastSpawn` true among them). The APK's default patch set ends `botspawn,botmercs,botpersona,botemotes,botloadout`;
 the PC plan has 28 patches.
 
-**Tests (final, after part 4):** all four suites in the foreground with `MCVS_REQUIRE_EMBEDDED=1 MCVS_REQUIRE_REAL_CLIENT=1`:
+**Tests (final, after the review fixes):** all four suites in the foreground with `MCVS_REQUIRE_EMBEDDED=1
+MCVS_REQUIRE_REAL_CLIENT=1` (after part 4 Embed was 1661: 198 / 361 / 1102; the review fixes add 12 tests: 2 / 1 / 9):
 
 | Suite | Total | Passed | Failed |
 |---|---|---|---|
 | Tests | 1680 | 1664 | 16 |
-| Embed (Patcher.Pc / other Patcher / the rest) | 1661 (198 / 361 / 1102) | 1658 (196 / 361 / 1101) | 3 |
+| Embed (Patcher.Pc / other Patcher / the rest) | 1673 (200 / 362 / 1111) | 1670 (198 / 362 / 1110) | 3 |
 | PcKit | 64 | 64 | 0 |
 | PcSpike | 62 | 61 | 1 |
 
@@ -848,7 +959,8 @@ build with no error. No APK or PC kit was built for build 36 and no PC end to en
 7. Before copying the logs, put the app in the background (Home): the `[status] at a pause` line closes the session's counts
    and flushes the files. Send the logs.
 
-**Open (build 36):** everything above is unconfirmed on a device; the per-part open items above; `PcInstaller.Witnesses` still
+**Open (build 36):** everything above is unconfirmed on a device; the per-part open items above; the review fixes' "Not
+checked" items; `PcInstaller.Witnesses` still
 lacks the patches added since build 30; no APK, PC kit or PC end to end for build 36 yet.
 
 ## Build 35 (December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1); the match-end saves: no change could be proven safe, a diagnostic line instead (part 2); the diagnostics and docs fixes of the build-34 log (part 3)

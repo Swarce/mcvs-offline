@@ -15,7 +15,8 @@ namespace McvsOffline
 {
     /// <summary>
     /// Build 36 part 2, patch 'botpersona' (Game.dll, Android and PC): every bot of a match gets a play style and a temperament,
-    /// so bots feel different from one another, at the same average strength. The patched IL calls four entry points (through
+    /// so bots feel different from one another; the aim keeps each team's average and the difficulty row's own knobs (cover, target
+    /// choice, strafe delay) are kept, the behaviour knobs' effect on strength is not measured. The patched IL calls four entry points (through
     /// [NoInlining] forwarders and one <c>hooksMissing</c> latch: without this DLL the game runs as shipped):
     /// <list type="bullet">
     /// <item><see cref="BotPersonaBefore"/> as the first instruction of <c>BlackBoardComponent.ApplyBotDifficulty</c> (site 1) and
@@ -34,8 +35,9 @@ namespace McvsOffline
     /// The personas are drawn once per match, when the first bot with a team has a character (after the game balanced the teams):
     /// play styles without replacement inside each team, temperaments with replacement, a per-bot jitter of the style's factors, an
     /// aim deviation whose team mean is exactly zero (<see cref="Draw"/>). Guards (<see cref="Compose"/>): health, damage, mod tier,
-    /// AiModPower, elixir, ability use and respawn delay are never touched; no bot is ever set to CannotStrafe; the strafe speed
-    /// factor is at most 1.0; the aim factors stay within ±10 % with a team mean of 1.0; FollowHuman and Protect only for an ally
+    /// AiModPower, elixir, ability use and respawn delay are never touched; no bot is ever set to CannotStrafe; no style changes the
+    /// strafe speed (the factor would be capped at 1.0, so it could only slow a bot); once a difficulty row applied, the knobs the row
+    /// owns (target strategy, cover on reload and on heal, strafe delay) keep the row's values (<see cref="KeepRowKnobs"/>); the aim factors stay within ±10 % with a team mean of 1.0; FollowHuman and Protect only for an ally
     /// Bodyguard (setting <c>embedded.bots.bodyguard</c>, default false); at most <see cref="HunterCap"/> Hunter bots per team (a
     /// sniper counts, the game forces it to Hunter), the rest capture zones. Settings <c>embedded.bots.personalities</c> (default true)
     /// and <c>embedded.bots.personalityJitter</c> (default 0.15). One <c>bots: personas match N</c> line when a match's personas are
@@ -223,7 +225,6 @@ namespace McvsOffline
                     f[FCourage] = 1.5f;
                     f[FSprintDistance] = 0.5f;
                     f[FPanic] = 0.67f;
-                    f[FMoveCoef] = 1.0f;
                     break;
                 case Style.Objective:
                     v[IBehavior] = BehaviorCaptureZone;
@@ -239,7 +240,6 @@ namespace McvsOffline
                     f[FProximity] = 0.7f;
                     f[FDanger] = 1.3f;
                     f[FCourage] = 0.7f;
-                    f[FMoveCoef] = 0.97f;
                     break;
                 case Style.Survivor:
                     v[ITarget] = quirk ? TargetClosest : TargetMostDangerous;
@@ -337,7 +337,7 @@ namespace McvsOffline
                     p.Temperament = (Temperament)Pick(TemperamentWeights, rng.NextDouble());
                     for (int k = 0; k < FloatKnobs; k++)
                     {
-                        if (k >= FImprecision || float.IsNaN(p.Factor[k])) continue;
+                        if (!Jittered(k) || float.IsNaN(p.Factor[k])) continue;
                         p.Factor[k] = (float)(p.Factor[k] * (1 - jitter + 2 * jitter * rng.NextDouble()));
                     }
                     result[i] = p;
@@ -373,10 +373,32 @@ namespace McvsOffline
             }
             Persona p = Template(style, rng.NextDouble() < QuirkChance);
             p.Temperament = (Temperament)Pick(TemperamentWeights, rng.NextDouble());
-            for (int k = 0; k < FImprecision; k++) if (!float.IsNaN(p.Factor[k])) p.Factor[k] = (float)(p.Factor[k] * (1 - jitter + 2 * jitter * rng.NextDouble()));
+            for (int k = 0; k < FImprecision; k++) if (Jittered(k) && !float.IsNaN(p.Factor[k])) p.Factor[k] = (float)(p.Factor[k] * (1 - jitter + 2 * jitter * rng.NextDouble()));
             SetAim(p, 0);
             Guard(p, allyBodyguard);
             return p;
+        }
+
+        /// <summary>
+        /// The factors the per-bot jitter moves: the behaviour factors, not the aim (zero-sum per team) and not the strafe speed (capped
+        /// at 1.0, so a jitter around a factor could only lower its average).
+        /// </summary>
+        internal static bool Jittered(int k)
+        {
+            return k < FImprecision && k != FMoveCoef;
+        }
+
+        /// <summary>
+        /// Once a difficulty row applied (<see cref="BotState.RowSeen"/>), the knobs <c>ApplyBotDifficulty</c> writes stay the row's:
+        /// cover on reload and on heal (always written), the target strategy and the strafe delay (written when the table has those
+        /// columns; kept either way, as which columns exist is not known here). The persona does not move a bot's strength off its row.
+        /// </summary>
+        internal static void KeepRowKnobs(float[] f, int[] v)
+        {
+            f[FStrafeDelay] = NaN;
+            v[ITarget] = Keep;
+            v[IStrafeReload] = Keep;
+            v[IStrafeHealing] = Keep;
         }
 
         private static int Pick(double[] weights, double draw)
@@ -510,7 +532,8 @@ namespace McvsOffline
         /// <summary>
         /// The live knobs of one life: float k = base × factor × mood (NaN when neither sets it: the knob is left alone); int knobs
         /// from the persona, the behaviour from <see cref="EffectiveBehavior"/>. A float whose base is NaN (a blackboard key the game has
-        /// not written) is only set for the strafe speed, whose reader's default is 1. Panic is kept within 1-6 s.
+        /// not written) is only set for the strafe speed, whose reader's default is 1. A panic time the persona moves stays within 1-6 s
+        /// or the base, whichever is wider (a data value outside 1-6 s is never moved further, nor pulled into the range).
         /// </summary>
         internal static void Compose(float[] baseF, Persona p, Mood mood, int behavior, float[] outF, int[] outI)
         {
@@ -539,7 +562,7 @@ namespace McvsOffline
                     b = 1f;
                 }
                 float v = b * factor;
-                if (k == FPanic) v = Clamp(v, 1f, 6f);
+                if (k == FPanic) v = Clamp(v, Math.Min(1f, b), Math.Max(6f, b));
                 outF[k] = v;
             }
             for (int k = 0; k < IntKnobs; k++) outI[k] = p.Value[k];
@@ -568,6 +591,9 @@ namespace McvsOffline
             public readonly float[] BaseF = new float[FloatKnobs];
             public readonly int[] BaseI = new int[IntKnobs];
             public int WrittenF, WrittenI;           // bit masks of the knobs the persona wrote (put back before the game's writers)
+            public readonly float[] WrittenValF = new float[FloatKnobs];   // the values it wrote (a knob the game changed since is not put back)
+            public readonly int[] WrittenValI = new int[IntKnobs];
+            public bool RowSeen;                     // a difficulty row applied (its knobs stay the row's: KeepRowKnobs)
             public Persona Persona;
             public string Squad;
             public int Difficulty = -1, RowApplies;
@@ -654,10 +680,13 @@ namespace McvsOffline
                     ReadAll(b, blackBoard, awareness, state.BaseF, state.BaseI);
                     state.Known = true;
                     state.WrittenF = state.WrittenI = 0;   // the live knobs are the game's now
-                    if (site == SiteRow)
+                    if (site == SiteRow && value >= 0)
                     {
+                        // ApplyBotDifficulty returns early for a negative difficulty (and without the AI database or its table): only a
+                        // real difficulty is counted, and a row counts as applied when the aim key it always writes is set.
                         state.Difficulty = value;
                         state.RowApplies++;
+                        if (!float.IsNaN(state.BaseF[FImprecision])) state.RowSeen = true;
                     }
                 }
                 else if (!state.Known)
@@ -887,17 +916,19 @@ namespace McvsOffline
             var f = new float[FloatKnobs];
             var v = new int[IntKnobs];
             Compose(state.BaseF, state.Persona, state.Mood, behavior, f, v);
+            if (state.RowSeen) KeepRowKnobs(f, v);
             int writtenF = 0, writtenI = 0;
             for (int k = 0; k < FloatKnobs; k++)
             {
                 if (!float.IsNaN(f[k]))
                 {
                     WriteFloat(b, blackBoard, awareness, k, f[k]);
+                    state.WrittenValF[k] = f[k];
                     writtenF |= 1 << k;
                 }
-                else if ((state.WrittenF & (1 << k)) != 0 && !float.IsNaN(RestoreValue(k, state.BaseF[k])))
+                else if ((state.WrittenF & (1 << k)) != 0)
                 {
-                    WriteFloat(b, blackBoard, awareness, k, RestoreValue(k, state.BaseF[k]));
+                    RestoreFloat(b, blackBoard, awareness, state, k);
                 }
             }
             for (int k = 0; k < IntKnobs; k++)
@@ -907,15 +938,50 @@ namespace McvsOffline
                 if (value != Keep && IsValidInt(k, value))
                 {
                     WriteInt(b, blackBoard, awareness, k, value);
+                    state.WrittenValI[k] = value;
                     writtenI |= 1 << k;
                 }
-                else if ((state.WrittenI & (1 << k)) != 0 && state.BaseI[k] != Keep)
+                else if ((state.WrittenI & (1 << k)) != 0)
                 {
-                    WriteInt(b, blackBoard, awareness, k, state.BaseI[k]);
+                    RestoreInt(b, blackBoard, awareness, state, k);
                 }
             }
             state.WrittenF = writtenF;
             state.WrittenI = writtenI;
+        }
+
+        /// <summary>
+        /// Puts float knob <paramref name="k"/>'s base back, but only while it still holds the value the persona wrote: a value the game
+        /// wrote since (its fast-access writes, a cheat command) is left alone and becomes the base.
+        /// </summary>
+        private static void RestoreFloat(Bindings b, object bb, object aw, BotState state, int k)
+        {
+            float live = ReadFloat(b, bb, aw, k);
+            if (!SameValue(live, state.WrittenValF[k]))
+            {
+                state.BaseF[k] = live;
+                return;
+            }
+            float back = RestoreValue(k, state.BaseF[k]);
+            if (!float.IsNaN(back)) WriteFloat(b, bb, aw, k, back);
+        }
+
+        private static void RestoreInt(Bindings b, object bb, object aw, BotState state, int k)
+        {
+            int live = ReadInt(b, bb, aw, k);
+            if (live != state.WrittenValI[k])
+            {
+                state.BaseI[k] = live;
+                return;
+            }
+            if (state.BaseI[k] != Keep) WriteInt(b, bb, aw, k, state.BaseI[k]);
+        }
+
+        /// <summary>Equal within a float's round trip through the game's setter and getter (the strafe delay is stored as a Time).</summary>
+        internal static bool SameValue(float live, float written)
+        {
+            if (float.IsNaN(live) || float.IsNaN(written)) return float.IsNaN(live) && float.IsNaN(written);
+            return Math.Abs(live - written) <= 1e-4f * Math.Max(1f, Math.Abs(written));
         }
 
         private static bool IsValidInt(int k, int value)
@@ -929,14 +995,51 @@ namespace McvsOffline
             }
         }
 
-        /// <summary>Puts the base back into every knob the persona wrote (before the game's own writers run).</summary>
+        /// <summary>
+        /// Puts the base back into every knob the persona wrote and that still holds the persona's value (before the game's own writers
+        /// run); a knob the game changed since keeps the game's value.
+        /// </summary>
         private static void Restore(Bindings b, object blackBoard, object awareness, BotState state)
         {
             for (int k = 0; k < FloatKnobs; k++)
-                if ((state.WrittenF & (1 << k)) != 0 && !float.IsNaN(RestoreValue(k, state.BaseF[k]))) WriteFloat(b, blackBoard, awareness, k, RestoreValue(k, state.BaseF[k]));
+                if ((state.WrittenF & (1 << k)) != 0) RestoreFloat(b, blackBoard, awareness, state, k);
             for (int k = 0; k < IntKnobs; k++)
-                if ((state.WrittenI & (1 << k)) != 0 && state.BaseI[k] != Keep) WriteInt(b, blackBoard, awareness, k, state.BaseI[k]);
+                if ((state.WrittenI & (1 << k)) != 0) RestoreInt(b, blackBoard, awareness, state, k);
             state.WrittenF = state.WrittenI = 0;
+        }
+
+        private static float ReadFloat(Bindings b, object bb, object aw, int k)
+        {
+            switch (k)
+            {
+                case FDanger: return b.GetDanger(bb);
+                case FThreat: return b.GetThreat(bb);
+                case FProximity: return b.GetProximity(bb);
+                case FCourage: return b.GetCourage(aw);
+                case FSprintDistance: return b.GetSprintDistance(bb);
+                case FPanic: return b.GetPanic(aw);
+                case FStrafeDelay: return b.GetStrafeDelay(aw);
+                case FProtectTime: return b.GetProtectTime(aw);
+                case FMoveCoef: return b.GetFloat(bb, KeyMoveCoef);
+                case FImprecision: return b.GetFloat(bb, KeyImprecision);
+                case FAdditive: return b.GetFloat(bb, KeyAdditive);
+                case FRotation: return b.GetFloat(bb, KeyRotation);
+                default: return NaN;
+            }
+        }
+
+        private static int ReadInt(Bindings b, object bb, object aw, int k)
+        {
+            switch (k)
+            {
+                case IBehavior: return b.GetBehavior(bb);
+                case ITarget: return b.GetTarget(aw);
+                case IStrafeCombat: return b.GetStrafeCombat(aw);
+                case IStrafeReload: return b.GetStrafeReload(aw);
+                case IStrafeHealing: return b.GetStrafeHealing(aw);
+                case ICanSprint: return b.GetCanSprint(bb) ? 1 : 0;
+                default: return Keep;
+            }
         }
 
         private static void ReadAll(Bindings b, object bb, object aw, float[] f, int[] v)
@@ -1064,7 +1167,7 @@ namespace McvsOffline
                     ResetForMatch(s, match.Number);
                     s.Persona = personas[i];
                     s.Squad = squads[i];
-                    match.Bots.Add(s);
+                    if (!match.Bots.Contains(s)) match.Bots.Add(s);   // a bot that joined late before a draw that found no team is listed once
                 }
                 matchesDrawn++;
                 botsDrawn += states.Count;

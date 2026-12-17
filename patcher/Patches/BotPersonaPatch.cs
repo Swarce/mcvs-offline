@@ -7,7 +7,8 @@ namespace McvsOffline.Patcher.Patches
 {
     /// <summary>
     /// Default 'botpersona' patch of Game.dll (build 36 part 2; the owner asked for bots that feel different from one another, at
-    /// the same average strength).
+    /// the same average strength: the aim keeps each team's average and the difficulty row's own knobs are kept; the behaviour
+    /// knobs' effect on strength is not measured).
     /// <para>
     /// What the game does (Android 1.17.32 and Steam 1.17.30): every bot of a match gets the same AI settings, apart from its
     /// <c>BotDifficulty</c> row (chosen from its MMR, <c>BlackBoardComponent.ApplyBotDifficulty</c>; the game's "Terminator" rule
@@ -66,7 +67,7 @@ namespace McvsOffline.Patcher.Patches
 
         public override string AssemblyFile => "Game.dll";
 
-        public override string Description => "bot personalities: each bot gets a play style and a temperament at the same average strength, re-applied after every difficulty row, table load and spawn (BlackBoardComponent.ApplyBotDifficulty, LoadExcel, OnRespawn, BT_Root.OnUpdate; Game.dll)";
+        public override string Description => "bot personalities: each bot gets a play style and a temperament, its aim at the team's average, re-applied after every difficulty row, table load and spawn (BlackBoardComponent.ApplyBotDifficulty, LoadExcel, OnRespawn, BT_Root.OnUpdate; Game.dll)";
 
         /// <summary>
         /// The accessors the host binds (<c>McvsOffline.BotPersonaHooks.Bindings</c>), in this order. Each is
@@ -343,6 +344,33 @@ namespace McvsOffline.Patcher.Patches
                 });
             }
 
+            /// <summary>
+            /// The cast object, then each getter only when the value so far is not null (null otherwise):
+            /// <c>v = o.step1; if (v == null) return null; v = v.step2; ...</c>.
+            /// </summary>
+            public void NullSafe(string name, TypeReference castTo, params MethodReference[] steps)
+            {
+                Add(name, module.TypeSystem.Object, castTo, null, (il, m) =>
+                {
+                    Instruction end = il.Create(OpCodes.Nop);
+                    for (int i = 0; i < steps.Length; i++)
+                    {
+                        if (i > 0)
+                        {
+                            Instruction next = il.Create(OpCodes.Nop);
+                            il.Emit(OpCodes.Dup);
+                            il.Emit(OpCodes.Brtrue_S, next);
+                            il.Emit(OpCodes.Pop);
+                            il.Emit(OpCodes.Ldnull);
+                            il.Emit(OpCodes.Br_S, end);
+                            il.Append(next);
+                        }
+                        il.Emit(steps[i].HasThis ? OpCodes.Callvirt : OpCodes.Call, Import(steps[i]));
+                    }
+                    il.Append(end);
+                });
+            }
+
             /// <summary>A getter/setter pair of an instance property of <paramref name="type"/> (value type <paramref name="valueType"/> on our side).</summary>
             public void Property(string suffix, TypeDefinition type, string property, string propertyType, TypeReference valueType)
             {
@@ -430,7 +458,8 @@ namespace McvsOffline.Patcher.Patches
             e.Calls("CurrentMatch", ts.Object, worldRef, getGameplay, Accessor(gameplay, "CurrentMatch", false, "Game.GameMatch"));
             e.Calls("Squad", ts.Object, player, Accessor(player, "Squad", false, "System.String"));
             e.Calls("IsAI", ts.Boolean, player, Accessor(player, "IsAI", false, "System.Boolean"));
-            e.Calls("PlayerBlackBoard", ts.Object, player, Accessor(player, "BtRoot", false, root.FullName), Accessor(root, "BB", false, bb.FullName));
+            // Null-safe: BtRoot is set from data and may be null (an AI player without one would otherwise throw inside the draw).
+            e.NullSafe("PlayerBlackBoard", player, Accessor(player, "BtRoot", false, root.FullName), Accessor(root, "BB", false, bb.FullName));
             e.Calls("MatchStats", ts.Object, player, Accessor(player, "PlayerMatchStats", false, stats.FullName));
             e.Calls("Kills", ts.Int32, stats, Accessor(stats, "NbKills", false, "System.Int32"));
             e.Calls("Deaths", ts.Int32, stats, Accessor(stats, "nbDeaths", false, "System.Int32"));

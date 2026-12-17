@@ -56,6 +56,23 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             Assert.Throws<ArgumentException>(() => PatchPlan.For(Pc, new[] { id }));
         }
 
+        /// <summary>A patch whose prerequisite is not selected is refused when the selection is made, before anything is read.</summary>
+        [Theory]
+        [InlineData("botloadout", "botspawn")]
+        [InlineData("botemotes", "botpersona")]
+        public void APatchWithoutItsPrerequisiteIsRefusedWhenSelected(string id, string needs)
+        {
+            foreach (BuildProfile build in new[] { Pc, BuildProfile.Android1_17_32 })
+            {
+                var e = Assert.Throws<ArgumentException>(() => PatchPlan.For(build, new[] { id }));
+                Assert.Contains("patch '" + id + "' needs patch '" + needs + "'", e.Message);
+                Assert.Contains(PatchPlan.For(build, new[] { id, needs }), p => p.Id == id);
+            }
+            Assert.Throws<ArgumentException>(() => ApkPatcher.SelectPatches(new[] { id }));
+            Assert.Throws<ArgumentException>(() => ApkPatcher.SelectPatches(McvsOffline.Patcher.PatcherOptions.DefaultPatches.Where(p => p != needs).ToList()));
+            Assert.Contains(ApkPatcher.SelectPatches(McvsOffline.Patcher.PatcherOptions.DefaultPatches.ToList()), p => p.Id == id);
+        }
+
         [Theory]
         [InlineData("hook-pc")]
         [InlineData("quicklaunch")]

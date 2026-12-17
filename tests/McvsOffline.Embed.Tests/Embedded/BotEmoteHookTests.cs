@@ -345,6 +345,50 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains(game.Sends, s => s.Emote == BotEmoteHooks.Hello || s.Emote == BotEmoteHooks.Laugh || s.Emote == BotEmoteHooks.VoiceLine);
         }
 
+        /// <summary>
+        /// The reaction to a kill of the player is exempt from the player-fighting gate only while the player has not fought since that
+        /// death: held by the bot's own combat until the player respawned and fights again, it waits and is dropped at its deadline.
+        /// </summary>
+        [Fact]
+        public void AReactionToAKillOfThePlayerWaitsWhenThePlayerFightsAgainAfterRespawning()
+        {
+            var game = new FakeGame();
+            BotEmoteHooks.UseBindings(game.Bindings());
+            BotEmoteHooks.ConfigureBotEmotes("lively", false);
+            BotEmoteHooks.Seed = () => 7;
+            game.Start(3, 4);
+            game.Pump(0);
+            game.Advance(10);
+            game.Pump(0);
+            game.Settle();
+            FakeBot killer = game.Bots[3];
+            for (int i = 0; i < 400 && !BotEmoteHooks.CurrentDirector.Queue.Any(q => q.Trigger == Trigger.KilledPlayer); i++)
+            {
+                game.Respawn(game.HumanBot);
+                game.Advance(60);
+                game.Pump(0);
+                game.Sends.Clear();
+                game.Damage(killer.Player, game.HumanPlayer);   // the kill shot (its damage just before the death)
+                game.Kill(killer.Player, game.HumanPlayer);
+            }
+            double due = BotEmoteHooks.CurrentDirector.Queue.Single(q => q.Trigger == Trigger.KilledPlayer).Due;
+            // The killer is busy (it keeps seeing a target) past the reaction's due time: held as danger.
+            while (game.Seconds < due + 0.5) { killer.SeenTarget += 1; game.Pump(0.25); }
+            Assert.DoesNotContain(game.Sends, s => s.Bot == killer);
+            Assert.Contains(BotEmoteHooks.CurrentDirector.Queue, q => q.Trigger == Trigger.KilledPlayer);
+            // The player respawns and fights: the reaction waits (player fighting) and is dropped at its deadline.
+            game.Respawn(game.HumanBot);
+            int fightingBefore = BotEmoteHooks.CurrentDirector.Suppressed[(int)Reason.PlayerFighting];
+            for (int i = 0; i < 48; i++)
+            {
+                game.Damage(game.HumanPlayer, game.Bots[4].Player);
+                game.Pump(0.25);
+            }
+            Assert.DoesNotContain(game.Sends, s => s.Bot == killer);
+            Assert.DoesNotContain(BotEmoteHooks.CurrentDirector.Queue, q => q.Trigger == Trigger.KilledPlayer);
+            Assert.True(BotEmoteHooks.CurrentDirector.Suppressed[(int)Reason.PlayerFighting] > fightingBefore);
+        }
+
         [Fact]
         public void NothingIsSentWhileThePlayerFightsOrTheBotIsInDangerAndAliveIsCheckedFirst()
         {

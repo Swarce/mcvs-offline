@@ -57,7 +57,7 @@ namespace McvsOffline.Patcher
         /// settings embedded.bots.fastSpawn). Build 36: "botmercs" lets every bot prefer an operator no other player of the match uses,
         /// with a rare budgeted same-team duplicate (Patches.BotMercsPatch; settings embedded.bots.distinctOperators,
         /// avoidPlayerOperator, duplicateOperatorChance, dataDiagnostics). Build 36 part 2: "botpersona" gives every bot a play style
-        /// and a temperament at the same average strength (Patches.BotPersonaPatch; settings embedded.bots.personalities,
+        /// and a temperament, its aim at the team's average (Patches.BotPersonaPatch; settings embedded.bots.personalities,
         /// personalityJitter, bodyguard). Build 36 part 3: "botemotes" lets bots use the game's emotes now and then, calmly, sent from
         /// botpersona's tick (Patches.BotEmotesPatch; needs "botpersona"; settings embedded.bots.emotes, emoteProbe). Build 36 part 4:
         /// "botloadout" makes each bot's profile from the game's DefaultProfile.tx plus the player's merc entries and gears instead of a

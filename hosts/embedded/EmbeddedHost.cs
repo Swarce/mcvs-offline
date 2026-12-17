@@ -803,7 +803,7 @@ namespace McvsOffline.Embedded
             BotPersonaHooks.ConfigureBotPersona(personalities, jitter, bodyguardOn);
             Log.Info("settings " + BotPersonaHooks.PersonalitiesKey + " " + (personalities ? "true" : "false") + ", " + BotPersonaHooks.JitterKey + " " +
                      BotPersonaHooks.Jitter.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + ", " + BotPersonaHooks.BodyguardKey + " " +
-                     (bodyguardOn ? "true" : "false") + (personalities ? " (each bot gets a play style and a temperament at the same average strength; needs patch 'botpersona')"
+                     (bodyguardOn ? "true" : "false") + (personalities ? " (each bot gets a play style and a temperament, its aim at the team's average; needs patch 'botpersona')"
                                                                        : " (every bot keeps the game's settings)"));
             // Build 36 part 3 (patch 'botemotes'): the emotes are sent from part 2's tick (BotPersonaHooks.Extension), installed only
             // when there is something to send, so "off" without the probe costs nothing per frame.
@@ -1382,7 +1382,7 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(BotMercHooks.AvoidPlayerKey, true);
             changed |= AddDefault(BotMercHooks.DuplicateChanceKey, BotMercHooks.DefaultDuplicateChance);
             changed |= AddDefault(BotMercHooks.DiagnosticsKey, true);
-            // Build 36 part 2 (patch 'botpersona'): both platforms; personalities at the same average strength, no bodyguard.
+            // Build 36 part 2 (patch 'botpersona'): both platforms; personalities with the aim at each team's average, no bodyguard.
             changed |= AddDefault(BotPersonaHooks.PersonalitiesKey, true);
             changed |= AddDefault(BotPersonaHooks.JitterKey, BotPersonaHooks.DefaultJitter);
             changed |= AddDefault(BotPersonaHooks.BodyguardKey, false);

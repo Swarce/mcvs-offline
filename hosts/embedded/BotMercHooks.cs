@@ -72,6 +72,7 @@ namespace McvsOffline
         private static ConditionalWeakTable<object, BotState> bots = new ConditionalWeakTable<object, BotState>();
         // ---- the current match (under gate): the GS World is held weakly; its line is written when it ends
         private static MatchState current;
+        private static WeakReference closedWorld;   // the World of the match that ended last: no new match for it (its teardown)
         private static int matchCounter;
         // ---- process counters (under gate)
         private static int matchesLogged, matchesWithDuplicate, duplicatesGranted, operatorLines, totalRepicksClash, totalRepicksCooldown,
@@ -130,6 +131,7 @@ namespace McvsOffline
             public readonly int[] Same = new int[2 * MaxPlayers];        // players of the bot's team (the player included when counted)
             public readonly int[] Other = new int[2 * MaxPlayers];       // players of the other team
             public readonly int[] SameBots = new int[2 * MaxPlayers];    // bots of the bot's team (duplicate candidates)
+            public readonly int[] Human = new int[2 * MaxPlayers];       // the player, either team (only counted with avoidPlayerOperator)
             public int Count;
 
             public void Clear()
@@ -147,8 +149,9 @@ namespace McvsOffline
                     if (Count >= Merc.Length) return;
                     i = Count++;
                     Merc[i] = merc;
-                    Same[i] = Other[i] = SameBots[i] = 0;
+                    Same[i] = Other[i] = SameBots[i] = Human[i] = 0;
                 }
+                if (!bot) Human[i]++;
                 if (sameTeam)
                 {
                     Same[i]++;
@@ -175,7 +178,8 @@ namespace McvsOffline
 
         /// <summary>
         /// The sort key of <paramref name="merc"/> for a bot whose own merc is <paramref name="own"/>: the budgeted duplicate first
-        /// (<paramref name="duplicateMerc"/>, 0 = none), the bot's own merc when no one else uses it, the mercs no one uses, the ones
+        /// (<paramref name="duplicateMerc"/>, 0 = none) while the player does not use it (once the player plays or picks it, it is
+        /// ranked like any other merc, so the duplicate bot moves off it at its next death), the bot's own merc when no one else uses it, the mercs no one uses, the ones
         /// used only by the other team (least used first), the ones used in its own team (least used first); a merc on the bot's own
         /// cooldown after all of them.
         /// </summary>
@@ -184,7 +188,7 @@ namespace McvsOffline
             int i = use.Find(merc);
             int same = i < 0 ? 0 : use.Same[i], other = i < 0 ? 0 : use.Other[i];
             int key;
-            if (duplicateMerc > 0 && merc == duplicateMerc) key = RankDuplicate * RankStep;
+            if (duplicateMerc > 0 && merc == duplicateMerc && (i < 0 || use.Human[i] == 0)) key = RankDuplicate * RankStep;
             else if (same == 0 && other == 0) key = (merc == own ? RankOwn : RankFree) * RankStep;
             else if (same == 0) key = RankOtherTeam * RankStep + Math.Min(other, 99);
             else key = RankSameTeam * RankStep + Math.Min(same, 30) * 32 + Math.Min(other, 31);
@@ -249,14 +253,14 @@ namespace McvsOffline
 
         /// <summary>
         /// The duplicate's merc: the first merc of <paramref name="pool"/> (the game's shuffled order) that bots of the same team use and
-        /// the player does not (the player's operator is never repeated); 0 = none.
+        /// the player does not, on either team (the player's operator is never repeated); 0 = none.
         /// </summary>
         internal static int DuplicateTarget(int[] pool, int count, UseTable use)
         {
             for (int i = 0; i < count; i++)
             {
                 int u = use.Find(pool[i]);
-                if (u >= 0 && use.SameBots[u] > 0 && use.Same[u] == use.SameBots[u]) return pool[i];
+                if (u >= 0 && use.SameBots[u] > 0 && use.Same[u] == use.SameBots[u] && use.Human[u] == 0) return pool[i];
             }
             return 0;
         }
@@ -285,6 +289,7 @@ namespace McvsOffline
             public int[] Pool = new int[0];
             public int PoolCount;
             public long FlaggedEpisode = NoEpisode;
+            public bool SeenAlive;         // seen playing (a ConfirmedMercId, or a live character) since the last flagged death
         }
 
         private sealed class MatchState
@@ -397,7 +402,12 @@ namespace McvsOffline
                 object player = bb == null ? null : b.BlackBoardPlayer(bb);
                 if (player == null) return false;
                 object character = b.BlackBoardCharacter(bb);
-                if (character != null && !b.IsDead(character)) return false;   // never while it plays
+                if (character != null && !b.IsDead(character))
+                {
+                    BotState alive;
+                    if (bots.TryGetValue(player, out alive)) alive.SeenAlive = true;
+                    return false;   // never while it plays
+                }
                 object world = b.World(player);
                 if (world == null || !b.IsServer(world)) return false;
                 Scratch s = Local();
@@ -408,7 +418,7 @@ namespace McvsOffline
                 if (character != null && diagnostics) CheckEmoteComponent(b, character, own, match);
                 BotState state = State(player, match);
                 long episode = character == null ? 0 : ((long)RuntimeHelpers.GetHashCode(character) << 32) | (uint)b.RespawnCount(character);
-                if (state.FlaggedEpisode == episode || state.PoolCount == 0) return false;
+                if (!NewEpisode(state, character != null, episode) || state.PoolCount == 0) return false;
                 s.Fit(state.PoolCount);
                 bool ownCooldown = false;
                 for (int i = 0; i < state.PoolCount; i++)
@@ -419,6 +429,7 @@ namespace McvsOffline
                 int duplicateMerc = state.Duplicate == DuplicateYes ? state.DuplicateMerc : 0;
                 if (!WantsRepick(state.Pool, state.PoolCount, own, s.Use, s.Cooldown, duplicateMerc)) return false;
                 state.FlaggedEpisode = episode;
+                state.SeenAlive = false;
                 lock (gate)
                 {
                     if (ownCooldown)
@@ -528,6 +539,19 @@ namespace McvsOffline
             }
         }
 
+        /// <summary>
+        /// M2's once-per-death rule: with a character, a death is its identity and respawn count (a new one each life); without one
+        /// (<c>BB.Character</c> follows the active character, which may be gone while the bot is dead), a death is new when nothing
+        /// was flagged yet or the bot was seen playing since the last flag (<see cref="BotState.SeenAlive"/>: its ConfirmedMercId in
+        /// any bot's look at the match, or a live character in M2).
+        /// </summary>
+        internal static bool NewEpisode(BotState state, bool hasCharacter, long episode)
+        {
+            if (state.FlaggedEpisode == NoEpisode) return true;
+            if (hasCharacter) return state.FlaggedEpisode != episode;
+            return state.FlaggedEpisode != episode || state.SeenAlive;
+        }
+
         private static BotState State(object player, MatchState match)
         {
             BotState state = bots.GetValue(player, k => new BotState());
@@ -538,6 +562,7 @@ namespace McvsOffline
                 state.DuplicateMerc = 0;
                 state.PoolCount = 0;
                 state.FlaggedEpisode = NoEpisode;
+                state.SeenAlive = false;
             }
             return state;
         }
@@ -614,10 +639,11 @@ namespace McvsOffline
                 s.Humans[i] = !ai;
                 s.Mercs[i] = confirmed > 0 ? confirmed : pending;
                 s.Players[i] = null;   // nothing kept past this call
+                BotState qState = null;
+                if (ai && bots.TryGetValue(q, out qState) && confirmed > 0) qState.SeenAlive = true;   // spawned (0 again after a death)
                 if (ReferenceEquals(q, bot)) continue;
                 if (!ai && !avoid) continue;
-                BotState qState;
-                int sanctioned = ai && bots.TryGetValue(q, out qState) && qState.Duplicate == DuplicateYes ? qState.DuplicateMerc : 0;
+                int sanctioned = qState != null && qState.Duplicate == DuplicateYes ? qState.DuplicateMerc : 0;
                 bool same = squad != null && string.Equals(squad, qs, StringComparison.Ordinal);
                 if (confirmed > 0 && confirmed != sanctioned) s.Use.Add(confirmed, same, ai);
                 if (pending > 0 && pending != confirmed && pending != sanctioned) s.Use.Add(pending, same, ai);
@@ -627,6 +653,7 @@ namespace McvsOffline
             {
                 if (current == null || !ReferenceEquals(current.World.Target, world))
                 {
+                    if (closedWorld != null && ReferenceEquals(closedWorld.Target, world)) return false;   // a dead bot's refresh after the end
                     line = CloseMatchLocked();
                     current = new MatchState { World = new WeakReference(world), Number = NextMatchNumber() };
                 }
@@ -665,7 +692,9 @@ namespace McvsOffline
         {
             MatchState m = current;
             current = null;
-            if (m == null || m.Players == 0) return null;
+            if (m == null) return null;
+            closedWorld = m.World;
+            if (m.Players == 0) return null;
             matchesLogged++;
             string line = OperatorsLine(m, out bool hasDuplicate, out bool allDistinct);
             if (hasDuplicate) matchesWithDuplicate++;
@@ -775,6 +804,7 @@ namespace McvsOffline
             {
                 bots = new ConditionalWeakTable<object, BotState>();
                 current = null;
+                closedWorld = null;
                 matchCounter = matchesLogged = matchesWithDuplicate = duplicatesGranted = operatorLines = 0;
                 totalRepicksClash = totalRepicksCooldown = totalSwaps = totalSwapsRouted = totalDistinctMatches = 0;
                 bindFailedLogged = diagnosticsDone = false;

@@ -187,7 +187,8 @@ edits `Game.dll`, which the install already redirects, so the install still writ
 **Different operators for the bots (build 36).** The game let several bots, or a bot and you, play the same operator. The
 `botmercs` patch (in the default set, the 25th) makes each bot prefer an operator no other player of the match plays (yours
 included), within the game's own rules (which operators bots may use, how many of one class a team may have); a bot
-changes its operator only while it is dead, and rarely one bot per match may repeat an operator of its own team. Settings ›
+changes its operator only while it is dead (if you switch to a bot's operator, that bot changes at its next death), and
+rarely one bot per match may repeat an operator of its own team (never yours). Settings ›
 Gameplay: **Bots play different operators** (`embedded.bots.distinctOperators`, on), **Bots avoid your operator**
 (`embedded.bots.avoidPlayerOperator`, on) and **Chance of a repeated operator in a team**
 (`embedded.bots.duplicateOperatorChance`, 0.02 per bot); each applies at the next start. The log gets one `[game] bots:
@@ -196,10 +197,11 @@ data ...` line about the game's bot tables (Settings › Diagnostics, **Bot data
 `Game.dll`, which the install already redirects, so the install still writes six game DLLs. Not tried on Windows yet.
 
 **Bot personalities (build 36).** The `botpersona` patch (in the default set, the 26th) gives each bot of a match a play style
-(rusher, marksman, objective player, survivor, flanker, hot-head, or the game's own) and a temperament, at the same average
-strength: aim still follows the game's difficulty for your level and is only spread a little between the bots of a team
-(the team's average unchanged); health, damage, upgrades, ultimate charge and the respawn delay are never touched. In modes
-with zones at most one bot per team is set to hunt. Bots get more careful after two lives without a kill, bolder after three
+(rusher, marksman, objective player, survivor, flanker, hot-head, or the game's own) and a temperament: aim still follows the
+game's difficulty for your level and is only spread a little between the bots of a team (the team's average unchanged); the
+difficulty's own cover and target choices are kept, no style changes how fast a bot moves while it fights, and health,
+damage, upgrades, ultimate charge and the respawn delay are never touched. How much the play styles change a bot's strength
+is not measured yet. At most one bot per team is set to hunt (in a mode without zones the others hunt anyway). Bots get more careful after two lives without a kill, bolder after three
 kills in a life, and go back to the zones when their team is far behind. Settings › Gameplay: **Bot personalities**
 (`embedded.bots.personalities`, on), **How much bots of one style differ** (`embedded.bots.personalityJitter`, 0.15) and **A
 bodyguard bot in your team** (`embedded.bots.bodyguard`, off); each applies at the next start. The log gets one `[game] bots:
@@ -210,7 +212,7 @@ counts only). The patch edits `Game.dll`, which the install already redirects. N
 game's emotes now and then: an enemy bot may wave or sometimes laugh after it killed you, ally bots may call out their
 ultimate (at most once per bot every 4 minutes), a capture or a thank-you. Most events get no emote, never while a bot is in
 danger or while you are fighting (you took or dealt damage in the last 4 seconds; a bot that just killed you is the
-exception), and on "normal" there are at most 3 per minute for the whole match, ally callouts included. Settings › Gameplay:
+exception while you have not fought again), and on "normal" there are at most 3 per minute for the whole match, ally callouts included. Settings › Gameplay:
 **Bot emotes** (`embedded.bots.emotes`: off, calm, normal (the default), lively) and **Bot emote test**
 (`embedded.bots.emoteProbe`, off: the first enemy bot of each match waves when it first appears and laughs the first time it
 kills you, for a bug report); each applies at the next start. The log gets one `[game] bots: emotes match N: ...` line at the

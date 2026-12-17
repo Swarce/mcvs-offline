@@ -74,6 +74,24 @@ namespace McvsOffline.Patcher.Core
             return "patch '" + id + "' was " + Removed[id] + ": ignored";
         }
 
+        /// <summary>The patches that need another patch of the same run (the patch itself refuses too, at its site).</summary>
+        public static readonly IReadOnlyDictionary<string, string> Needs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["botloadout"] = "botspawn",
+            ["botemotes"] = "botpersona",
+        };
+
+        /// <summary>
+        /// Refuses a selection with a patch whose prerequisite (<see cref="Needs"/>) is not selected, before anything is read or
+        /// written: an <see cref="ArgumentException"/> that names both.
+        /// </summary>
+        public static void CheckNeeds(ICollection<string> ids)
+        {
+            foreach (KeyValuePair<string, string> n in Needs)
+                if (ids.Contains(n.Key) && !ids.Contains(n.Value))
+                    throw new ArgumentException("patch '" + n.Key + "' needs patch '" + n.Value + "': add it to --patch (or use the default set)");
+        }
+
         public static PatchIds Ids(BuildProfile build)
         {
             if (build == null) throw new ArgumentNullException(nameof(build));
@@ -95,6 +113,7 @@ namespace McvsOffline.Patcher.Core
                     throw new ArgumentException("unknown patch '" + id + "' for build " + build.Id);
                 chosen.Add(id);
             }
+            CheckNeeds(chosen);
             if (!build.IsPc) return ApkPatcher.SelectPatches(chosen).AsReadOnly();
             return PcOrder.Where(chosen.Contains).Select(CreatePc).ToList().AsReadOnly();
         }

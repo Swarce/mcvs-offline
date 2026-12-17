@@ -899,8 +899,9 @@ namespace McvsOffline.Server.Services.Admin
                 Bool("gameplay", BotPersonalitiesKey, "Bot personalities", true, Restart,
                      "On (the default): each bot gets its own play style (for example a rusher, a marksman who keeps its distance, a "
                      + "bot that plays the objective, a careful survivor) and a temperament, so bots behave differently from one another. "
-                     + "Their average strength stays the same: aim is still set by the game's difficulty for your level, only spread a "
-                     + "little between the bots of a team. Bots also react to how their match goes (more careful after dying twice, bolder "
+                     + "Their aim is still set by the game's difficulty for your level, only spread a little between the bots of a team "
+                     + "(the team's average aim unchanged), and the cover and target choices of that difficulty are kept; how much the "
+                     + "play styles change a bot's strength is not measured yet. Bots also react to how their match goes (more careful after dying twice, bolder "
                      + "after a kill streak, back to the objective when their team is far behind). Off: every bot plays with the game's "
                      + "own settings. Needs a build with the 'botpersona' patch (build 36 or later)."),
                 Chance(Number("gameplay", BotPersonalityJitterKey, "How much bots of one style differ", 0, 0.3, 0.01, Restart,

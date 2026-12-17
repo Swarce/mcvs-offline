@@ -304,14 +304,15 @@ fixes the logs the owner's build-34 log found wanting: a status line when the ga
 session is counted), thread lists in the first hitch report, UTC times with their zone in the exit history, a log line for
 every error report written, one line naming every patch of the build that no other line named, and on Android each CPU
 cluster's speed cap and the core the game ran on (to tell a phone holding its CPUs down from a game that does not need more).
-Build 36 (in progress) works on the bots. Its first part gives every bot an operator no other player of the match plays,
-yours included, within the game's own rules (settings "Bots play different operators" and "Bots avoid your operator", on
+Build 36 (in progress) works on the bots. Its first part makes every bot prefer an operator no other player of the match
+plays, yours included, within the game's own rules (a short pool or the game's class rule can still give a shared one) (settings "Bots play different operators" and "Bots avoid your operator", on
 by default): a bot changes its operator only while it is dead, and rarely one bot of a match repeats an operator of its own
 team (setting "Chance of a repeated operator in a team", 0.02 per bot). The log gets one line per match with the bots'
 operators, and once per start a line about the game's bot data, which the next parts (personalities, emotes, cheaper bot
 profiles) depend on. Its second part gives every bot a play style and a temperament (setting "Bot personalities", on by
-default): bots of one match behave differently from one another, at the same average strength (aim still follows the game's
-difficulty for your level, only spread a little inside each team), and react to how the match goes. Its third part lets
+default): bots of one match behave differently from one another (aim still follows the game's difficulty for your level, only
+spread a little inside each team with the team's average unchanged, and that difficulty's cover and target choices are kept;
+how much the play styles change the bots' strength is not measured yet), and react to how the match goes. Its third part lets
 bots use the game's emotes now and then (setting "Bot emotes", normal by default): an enemy bot may wave or sometimes laugh
 after it killed you, ally bots may call out their ultimate, a capture or a thank-you; silence is the usual outcome, never
 while you are fighting, and at most 3 emotes per minute for the whole match on "normal". The log gets one line per match

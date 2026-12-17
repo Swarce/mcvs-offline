@@ -94,6 +94,52 @@ namespace McvsOffline.Embed.Tests.Patcher
             }
         }
 
+        /// <summary>
+        /// The generated profile locks every entry but "0" and relies on <c>InitBotPlayer</c>'s <c>CheatsComponent.UnlockAllMercs</c>
+        /// (<c>unlockAllMercs</c> true) to open the displayed ones: on both builds every caller of <c>CreateBotWithProfile</c> passes
+        /// <c>ldc.i4.1</c> for <c>unlockAllMercs</c> and <c>unlockAllSkins</c> (the matchmaking bot and the room bot). A caller that
+        /// passed false would leave a generated bot without an allowed merc (merc 0: it never spawns).
+        /// </summary>
+        [Fact]
+        public void EveryCallerOfCreateBotWithProfileUnlocksAllMercsOnBothBuilds()
+        {
+            string refs = Refs();
+            if (refs == null) return;
+            using (var game = ModuleDefinition.ReadModule(Path.Combine(refs, "Game.dll")))
+                AssertCallersUnlock(game, "Android 1.17.32");
+            string pc = RealPc.Folder(output);
+            if (pc == null) return;
+            ReaderParameters reader = RealPc.Reader(pc, null);
+            using (reader.AssemblyResolver)
+            using (var game = ModuleDefinition.ReadModule(new MemoryStream(File.ReadAllBytes(Path.Combine(pc, "Game.dll"))), reader))
+                AssertCallersUnlock(game, "Steam 1.17.30");
+        }
+
+        private void AssertCallersUnlock(ModuleDefinition game, string build)
+        {
+            MethodDefinition create = CreateBot(game);
+            Assert.Equal("unlockAllMercs", create.Parameters[6].Name);
+            Assert.Equal("unlockAllSkins", create.Parameters[7].Name);
+            var callers = new List<string>();
+            foreach (TypeDefinition type in game.GetTypes())
+            {
+                foreach (MethodDefinition method in type.Methods)
+                {
+                    if (!method.HasBody) continue;
+                    foreach (Instruction call in method.Body.Instructions)
+                    {
+                        if ((call.OpCode != OpCodes.Call && call.OpCode != OpCodes.Callvirt) || !(call.Operand is MethodReference target) ||
+                            target.Name != "CreateBotWithProfile" || target.Resolve() != create) continue;
+                        callers.Add(type.Name + "." + method.Name);
+                        Assert.Equal(OpCodes.Ldc_I4_1, call.Previous.OpCode);            // unlockAllSkins
+                        Assert.Equal(OpCodes.Ldc_I4_1, call.Previous.Previous.OpCode);   // unlockAllMercs
+                    }
+                }
+            }
+            output.WriteLine(build + ": CreateBotWithProfile callers " + string.Join(", ", callers) + ", all with unlockAllMercs true");
+            Assert.Equal(2, callers.Count);
+        }
+
         // ------------------------------------------------------------------------------------------------ the IL change
 
         /// <summary>An instruction without its offset (and a branch's target by its text), for comparing two bodies.</summary>

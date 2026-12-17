@@ -71,6 +71,9 @@ namespace McvsOffline
         /// <summary>The player counts as fighting for this long after taking or dealing damage.</summary>
         public const double PlayerCombatSeconds = 4.0;
 
+        /// <summary>The player's damage events up to this long after its death still belong to the kill (the order of the two events is the game's).</summary>
+        public const double KillShotGraceSeconds = 0.5;
+
         /// <summary>A bot counts as in combat for this long after its awareness saw a target.</summary>
         public const double SeenTargetSeconds = 1.5;
 
@@ -581,6 +584,7 @@ namespace McvsOffline
             public WeakReference Human;
             public string HumanSquad;
             public long PlayerCombatAt = -0x3fffffffffffffffL;   // never (the trimmed BCL has no long.MinValue field)
+            public long PlayerDiedAt = -0x3fffffffffffffffL;     // the player's last death (never)
             public long NextPoll;
             public bool WorldHooked;
             public WeakReference ZoneHooked, TokenHooked;
@@ -928,6 +932,7 @@ namespace McvsOffline
             object human = m.Human == null ? null : m.Human.Target;
             BotRef killerBot = BotIfAI(b, m, killer), victimBot = BotIfAI(b, m, victim);
             bool playerKilled = human != null && ReferenceEquals(victim, human);
+            if (playerKilled) m.PlayerDiedAt = now;
             if (victimBot != null)
             {
                 victimBot.Alive = false;
@@ -1093,7 +1098,10 @@ namespace McvsOffline
                 NoteSeen(b, r, awareness, now);
                 if (r.SeenChangedAt != 0 && now - r.SeenChangedAt < Ticks(SeenTargetSeconds)) return (int)Reason.Danger + 1;
             }
-            if (item.Trigger != Trigger.KilledPlayer && now - m.PlayerCombatAt < Ticks(PlayerCombatSeconds)) return (int)Reason.PlayerFighting + 1;
+            // The reaction to a kill of the player is exempt only while the player has not fought since that death (the kill shot's
+            // own damage, within a short grace, does not count): a player who respawned and fights again is not talked over.
+            bool killExempt = item.Trigger == Trigger.KilledPlayer && m.PlayerCombatAt <= m.PlayerDiedAt + Ticks(KillShotGraceSeconds);
+            if (!killExempt && now - m.PlayerCombatAt < Ticks(PlayerCombatSeconds)) return (int)Reason.PlayerFighting + 1;
             return 0;
         }
 
@@ -1266,7 +1274,7 @@ namespace McvsOffline
                 sb.Append(r == 0 ? " " : ", ").Append(ReasonNames[r]).Append(' ').Append(d.Suppressed[r].ToString(CultureInfo.InvariantCulture));
             sb.Append("; emote component on ").Append(m.BotsWithComponent.ToString(CultureInfo.InvariantCulture)).Append(" of ")
               .Append(m.BotsSeen.ToString(CultureInfo.InvariantCulture)).Append(" bots");
-            if (probe) sb.Append("; probe: Hello ").Append(m.ProbeHello).Append(", Laugh ").Append(m.ProbeLaugh).Append(" (probe emotes ").Append(d.Probes.ToString(CultureInfo.InvariantCulture)).Append(", counted in sent, not in the limits)");
+            if (probe) sb.Append("; probe: Hello ").Append(m.ProbeHello).Append(", Laugh ").Append(m.ProbeLaugh).Append(" (probe emotes ").Append(d.Probes.ToString(CultureInfo.InvariantCulture)).Append(", counted in sent; not held by the limits, but later emotes wait for them as for any other)");
             sb.Append(" (patch 'botemotes')");
             return sb.ToString();
         }

@@ -446,6 +446,8 @@ namespace McvsOffline.Embed.Tests.Patcher
                 Assert.NotNull(bindings.HookCaptures);
                 Assert.Throws<InvalidCastException>(() => bindings.GetDanger(new object()));
                 Assert.Throws<InvalidCastException>(() => bindings.SetBehavior(new object(), BotPersonaHooks.BehaviorHunter));
+                // A player without a BtRoot (set from data): the blackboard accessor is null-safe.
+                Assert.Null(bindings.PlayerBlackBoard(System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(resolve("Game.PlayerComponent"))));
 
                 // The enums the host writes as ints.
                 AssertEnum(resolve("Game.BlackBoardComponent+AiPositionBehavior"), ("Undefined", BotPersonaHooks.BehaviorUndefined), ("Hunter", BotPersonaHooks.BehaviorHunter),

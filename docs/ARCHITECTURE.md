@@ -297,11 +297,15 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   `MultiplayerComponent.ActivePlayers` of the bot's World, and orders: the bot's own merc when no one else uses it, mercs no one
   uses, mercs used only by the other team, mercs used in its team (least used first), its own mercs on cooldown last (a stable
   sort, so equal mercs keep the game's shuffle). The match's one budgeted duplicate (`duplicateOperatorChance` per bot, decided
-  once per bot when a bot of its team holds a merc of its pool, memoized) goes first for the bot that drew it, and its use is
-  invisible to the others, so neither bot is pushed away. M2 asks `WantsRepick` against the pool M1 last saw for that bot: a
+  once per bot when a bot of its team holds a merc of its pool and the player does not, memoized) goes first for the bot that
+  drew it while the player does not use that merc (the use table counts the player's use apart), and its use is invisible to
+  the others, so neither bot is pushed away; once the player takes that operator the duplicate bot ranks it like any other merc
+  and re-picks at its next death. M2 asks `WantsRepick` against the pool M1 last saw for that bot: a
   re-pick only when its merc clashes (used by another player beyond the budget, or on its cooldown) and a different,
   non-clashing merc ranks better; never while the bot has a live character (PreBattle and the respawn wait run the same branch
-  with a live one). Why both M2 and M3: `OnCharacterUnspawned` restarts the respawn countdown (`TimeBeforeRespawning`, 7 s
+  with a live one); at most once per death: a death is the character's identity and respawn count, or, when `BB.Character`
+  is null, a new one once the bot was seen playing since the last re-pick (its `ConfirmedMercId` in any bot's look at the
+  match, or a live character in M2). Why both M2 and M3: `OnCharacterUnspawned` restarts the respawn countdown (`TimeBeforeRespawning`, 7 s
   by default) at the death while the re-pick check runs every 2-5 s, so with the default the re-pick comes first; the
   difficulty row sets `TimeBeforeRespawning` (data), so M3 covers a shorter one. The game's members are bound once per process
   as cached delegates over 16 typed accessors the patch emits into `Game.McvsBotMercs` (`public static int MercId(object p)
@@ -310,7 +314,9 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   (`EmbeddedDllResolutionTests`), so no delegate over the game's own types can be made in the host. No reflection, LINQ or
   allocation of ours per call; the game's own `ActivePlayers` enumerator is the only allocation. Per-bot state lives in a
   `ConditionalWeakTable` keyed by the bot's PlayerComponent; the match is the GS World (held by a `WeakReference`), closed
-  at `MatchClock`'s period change or when a new GS World appears. Off the GS World (`SceneExtentions.IsServer` false) every
+  at `MatchClock`'s period change or when a new GS World appears; a dead bot's refresh on a closed match's World gets the
+  game's results and opens no new match (the operators line shows each player's merc at the last bot event, not at the
+  match end). Off the GS World (`SceneExtentions.IsServer` false) every
   hook returns the game's result. Settings `embedded.bots.distinctOperators` (true; false = the game's order, the operators line
   still written), `embedded.bots.avoidPlayerOperator` (true), `embedded.bots.duplicateOperatorChance` (0.02, clamped 0-1),
   `embedded.bots.dataDiagnostics` (true). Log lines: one `bots: operators match N: Arc [...], Korp [...]; distinct n/7 bots;
@@ -323,23 +329,30 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   reflection, each part on its own, timed). Fingerprints: the three methods and `RefreshMercIdChoice` are the same IL on both
   builds. `RealBotMercsPatchTests` checks every member the host reads on both builds' real assemblies.
 - `botpersona` (default, build 36 part 2, Android and PC, `patcher/Patches/BotPersonaPatch.cs`, host
-  `hosts/embedded/BotPersonaHooks.cs`; the owner asked for bots that feel different, at the same average strength). The game's
+  `hosts/embedded/BotPersonaHooks.cs`; the owner asked for bots that feel different, at the same average strength: the aim keeps
+  each team's average and the row's own knobs stay the row's; the behaviour knobs' effect on strength is not measured). The game's
   only per-bot AI input is its `BotDifficulty` row (`BlackBoardComponent.ApplyBotDifficulty`; BalanceTeams re-applies the top
   row to an all-bot team, the "Terminator" rule, kept); `LoadExcel` writes the blackboard table's columns as keep-on-respawn
   floats on a character change, a merc level change and a table refresh. Four methods change: `ApplyBotDifficulty` and
   `LoadExcel` call `Game.McvsBotPersona.Before(bb, site)` first and `After(bb, site, difficulty)` before every ret (5 and 1),
   `OnRespawn` (a reused character's respawn, after `ClearForRespawn`) calls `After(bb, 3, 0)`, and `BT_Root.OnUpdate` calls
-  `Tick(root)` first. `Before` puts the game's own values back into the knobs the persona wrote, so the game's method writes
-  over them; `After` reads every knob again as the base (a column the row does not have, such as the optional
+  `Tick(root)` first. `Before` puts the game's own values back into the knobs the persona wrote and that still hold the
+  persona's value (a knob the game wrote since, by its fast access or a cheat command, keeps the game's value and becomes the
+  base), so the game's method writes over them; `After` reads every knob again as the base (a column the row does not have, such as the optional
   `TargetStrategy` or `StrafeDelay`, keeps the value put back: nothing compounds) and applies the persona: live = base ×
   factor × mood. The persona knobs: position behaviour (the `PositionBehavior` setter with the enum's values 1 Hunter, 2
   FollowHuman, 3 CaptureZone, 4 CaptureZoneThenHunt, never 0 Undefined; `SetBehavior`'s strings map to the same values, checked
   in its IL on both builds), danger/threat/proximity weights, sprint, sprint distance, path courage, panic threshold, target
   choice, strafe style and delay, cover on reload and heal, protect time, and the keep-on-respawn floats `CombatMoveSpeedCoef`
-  (factor at most 1.0) and the three aim keys (written with `SetFloatValueKeepOnRespawn`). Personas are drawn once per match
+  (factor at most 1.0; no style sets it since the review fixes, as a capped factor could only slow a bot) and the three aim keys
+  (written with `SetFloatValueKeepOnRespawn`). Once a difficulty row applied (a real difficulty and the aim key set), the knobs
+  `ApplyBotDifficulty` owns stay the row's: cover on reload and heal (always written), target choice and strafe delay (written
+  when the table has those columns, kept either way). A panic time the persona moves stays within 1-6 s or its data value,
+  whichever range is wider. Personas are drawn once per match
   when the first bot with a team has a character (after BalanceTeams): styles without replacement inside each team,
-  temperaments with replacement, a per-bot jitter, an aim deviation within ±10 % whose team mean is exactly zero; at most one
-  Hunter-behaviour bot per team of up to 7 bots (a sniper counts: the game forces it to Hunter); the mood (cautious, confident,
+  temperaments with replacement, a per-bot jitter (not on the aim or the strafe speed), an aim deviation within ±10 % whose team
+  mean is exactly zero; at most one Hunter-behaviour bot per team of up to 7 bots in every mode (a sniper counts: the game forces
+  it to Hunter; in a mode without zones the capped bots' CaptureZoneThenHunt falls through to hunting); the mood (cautious, confident,
   push) is decided once per life from the game's death count. Never touched: health, damage, mod tier, AiModPower, elixir,
   ability use, respawn delay; no CannotStrafe; FollowHuman and Protect only for an ally Bodyguard with
   `embedded.bots.bodyguard`. The patch also emits 55 typed accessors (bound once as delegates, as `botmercs`) and a static
@@ -351,7 +364,8 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   not off or the probe is on) when the time the pump asked for has come, whether or not the personalities are on, and reports
   each BT_Root's World at its first tick (`WorldSeen`); `TemperamentOf(bb)` gives part 3 a bot's temperament.
 - `botemotes` (default, build 36 part 3, Android and PC, `patcher/Patches/BotEmotesPatch.cs`, host
-  `hosts/embedded/BotEmoteHooks.cs`; needs `botpersona` earlier in the same run). No AI uses emotes in the game (the HUD is the
+  `hosts/embedded/BotEmoteHooks.cs`; needs `botpersona` earlier in the same run; a `--patch` selection without it is refused
+  when the plan is made, `PatchPlan.CheckNeeds`). No AI uses emotes in the game (the HUD is the
   only caller of `CharacterEmoteComponent.SendEmote`). On the GS World `SendEmote` runs `SendEmoteRequest` locally (the server
   is its callee): the engine's limit of 3 per 2 s per character, the emitter's ultimate charge for AbilityStatus, then
   `BroadcastEmote`, which sends Hello, Laugh and VoiceLine to every client and GroupUp, AbilityStatus, Affirmative and Thanks
@@ -371,12 +385,14 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   rolling minute for the whole match (normal 3, ally first-person lines included), a minimum spacing, one ultimate callout per
   ally bot per 4 minutes; at send time alive first (`NeedHealing` reads the bot's health), no panic or healing need, no target
   seen in the last 1.5 s, the player without damage taken or dealt in the last 4 s (except a bot's reaction to killing the
-  player), a stale AbilityStatus (the ultimate used meanwhile) dropped; reactions to a kill start 2 to 3.5 s after it (the
+  player, as long as the player has not fought since that death: damage within 0.5 s of the death still counts as the kill
+  shot), a stale AbilityStatus (the ultimate used meanwhile) dropped; reactions to a kill start 2 to 3.5 s after it (the
   game's own kill voice line plays at once). Per-match state is keyed by the GS World (weakly) and closed at the match end or
   when a new GS World appears; every subscription is removed then. Logs: `bots: emotes match N` at the match end, the probe
   lines, a status part.
 - `botloadout` (default, build 36 part 4, Android and PC, `patcher/Patches/BotLoadoutPatch.cs`, host
-  `hosts/embedded/BotLoadoutHooks.cs`; needs `botspawn` earlier in the same run, whose shipped-body fingerprint check it relies on;
+  `hosts/embedded/BotLoadoutHooks.cs`; needs `botspawn` earlier in the same run (a selection without it is refused when the
+  plan is made), whose shipped-body fingerprint check it relies on;
   it checks `CreateBotWithProfile` as `botspawn` leaves it and `InitBotPlayer` as shipped, the same on both builds). Three call
   operands change, each with the same stack shape: `CreateBotWithProfile`'s `GetProfileTemplate` call becomes
   `McvsBotLoadout.Template` (the host's `Copy()` of the TemplateManager's `DefaultProfile.tx`, or `GetProfileTemplate`'s own
@@ -390,7 +406,9 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   DefaultProfile check (no `DeclaredBase`, at most 20,000 nodes, PlayerProfile, League, Divisions and Gears components) and the
   player's summary (each merc entry and each gear a slot uses as a tree of the game's own converter,
   `TemplateActivator.CreateTemplate`, plus MMR, trophies, Xp, division trophies and league id); any failure: build 35's copy for
-  the room, with the reason. Per bot, phase 1 at L1 (before the profile object exists): new entries and gears by
+  the room, with the reason (a check that throws fails closed: `DefaultProfile.tx could not be checked (type)`). The fill locks
+  every entry but "0" and relies on `InitBotPlayer`'s `unlockAllMercs` being true: both callers of `CreateBotWithProfile` pass
+  `ldc.i4.1` on both builds (checked in the real-assembly tests). Per bot, phase 1 at L1 (before the profile object exists): new entries and gears by
   `TemplateActivator.CreateInstance` from the summary (nothing shared with the player's objects), each entry locked except "0",
   autoclaim 0, MasteryToClaim, New* and fragments emptied, weapons without repeats, skin and camo drawn from its own owned lists
   (`embedded.bots.loadoutVariety`), a weapon only with `embedded.bots.weaponVariety`; phase 2 at L2: the profile object's

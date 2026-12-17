@@ -134,11 +134,12 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// <summary>
         /// Build 36 (part 2): Game.dll also patched by 'botpersona' (ApplyBotDifficulty and LoadExcel: Before first, After before every
         /// ret; OnRespawn: After; BT_Root.OnUpdate: Tick first; the McvsBotPersona helper with its typed accessors and the capture
-        /// handler); every other file is build 35's.
+        /// handler; since the review fixes its PlayerBlackBoard accessor is null-safe, so parts 2-4 have new pins); every other file is
+        /// build 35's.
         /// </summary>
         private static readonly Dictionary<string, string[]> Build36Persona = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Game.dll"] = new[] { "915f922fb0645ae41c34aa206d2f61d29d67716dd969ff7af5ec81eb30c87954", "ead9d23736eec4da710e8113d308bc1f7a9e397f3455972d071f2672d22afd5c", "11fafe05aec076176fd52e638b8ebfa0a75aa52cf9126632e968f2de72a1d2ea" },
+            ["Game.dll"] = new[] { "ab8f8d60ed94232e66ecbff7f21db8e8c45d52322eacdc4bea1b749035abb367", "b11fda127a68fec92c373ad949115adc8e71e4a3ad9f3511210b6fc1cffd60d2", "11fafe05aec076176fd52e638b8ebfa0a75aa52cf9126632e968f2de72a1d2ea" },
         };
 
         /// <summary>
@@ -147,7 +148,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// </summary>
         private static readonly Dictionary<string, string[]> Build36Emotes = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Game.dll"] = new[] { "39c0f8cc30fb7aa5fb3f5b669052ec7ba3c9cbb0b8d5b53e6ef6b7e5e5fae7f9", "e10b436dd56bd30603506e1a9ccd168055d9fda385a86eed4589ca987c2675f0", "a864467e58f7e8e00a313a160e987bc6e9b1d1832e745e756c8884107be4bd42" },
+            ["Game.dll"] = new[] { "3b6fbf962eac7b024e3ce6c083d68ec066f69057bf99f423cf205210820ddcd0", "5ac2ecb726bb0094c93ea480431a9b15af4598a580d34427f113d9523c5fc608", "a864467e58f7e8e00a313a160e987bc6e9b1d1832e745e756c8884107be4bd42" },
         };
 
         /// <summary>
@@ -157,7 +158,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// </summary>
         private static readonly Dictionary<string, string[]> Build36Loadout = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Game.dll"] = new[] { "ddc7aa3247d591194eb4ac7df9e3fa1f4d8cc2e3f42cc1358f14002660036f61", "ef9d384e6e1862884e68d46cde958e89a90fc0f7133a3368af01f5ba0acfdacf", "271d738920fb27091e65dd716665e0d31e73beec255ca85359d7e78ca934034c" },
+            ["Game.dll"] = new[] { "92716ef50d3f81f342539f9972bdf075968fef73e7b0e4b3a97836de2b020a98", "21aee5fe67385804ada50e1aaaf994961f17b4e64d9db8adb29d5e40349036fe", "271d738920fb27091e65dd716665e0d31e73beec255ca85359d7e78ca934034c" },
         };
 
         private readonly ITestOutputHelper output;

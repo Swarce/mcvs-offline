@@ -98,7 +98,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(0.15, McvsOffline.BotPersonaHooks.Jitter);
                 Assert.False(McvsOffline.BotPersonaHooks.Bodyguard);
                 Assert.Contains("settings embedded.bots.personalities true, embedded.bots.personalityJitter 0.15, embedded.bots.bodyguard false (each bot gets a " +
-                                "play style and a temperament at the same average strength; needs patch 'botpersona')", bootstrap);
+                                "play style and a temperament, its aim at the team's average; needs patch 'botpersona')", bootstrap);
                 Assert.Contains("\nbot personas: none drawn yet (or no 'botpersona' patch); embedded.bots.personalities true", host.DescribeState());
                 Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.BotPersonaHooks.MatchPeriod());
                 // Build 36 part 3 (patch 'botemotes'): the two switches with their defaults, the settings line, the status part, the clock,

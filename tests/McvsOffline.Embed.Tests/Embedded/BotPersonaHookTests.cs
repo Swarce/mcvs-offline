@@ -257,14 +257,43 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.True(float.IsNaN(outF[BotPersonaHooks.FDanger]));
             BotPersonaHooks.Compose(baseF, steady, default(BotPersonaHooks.Mood), 4, outF, outI);
             Assert.True(float.IsNaN(outF[BotPersonaHooks.FCourage]));
-            // The strafe speed key the game never wrote: the reader's default 1 times the factor, never above 1.
+            // No style sets the strafe speed; a factor (none today) would apply to the reader's default 1 and stay within [0.9, 1.0].
             baseF[BotPersonaHooks.FMoveCoef] = float.NaN;
             BotPersonaHooks.Compose(baseF, BotPersonaHooks.Template(Style.Marksman, false), default(BotPersonaHooks.Mood), 4, outF, outI);
-            Assert.Equal(0.97f, outF[BotPersonaHooks.FMoveCoef], 4);
-            // Panic stays within 1-6 s.
+            Assert.True(float.IsNaN(outF[BotPersonaHooks.FMoveCoef]));
+            BotPersonaHooks.Persona slow = BotPersonaHooks.Template(Style.Steady, false);
+            slow.Factor[BotPersonaHooks.FMoveCoef] = 0.8f;
+            BotPersonaHooks.Compose(baseF, slow, default(BotPersonaHooks.Mood), 4, outF, outI);
+            Assert.Equal(0.9f, outF[BotPersonaHooks.FMoveCoef], 4);
+            // A panic time the persona moves stays within 1-6 s, but a data value outside that range is never moved further or pulled in.
+            baseF[BotPersonaHooks.FPanic] = 3f;
+            BotPersonaHooks.Compose(baseF, BotPersonaHooks.Template(Style.Survivor, false), default(BotPersonaHooks.Mood), 4, outF, outI);
+            Assert.Equal(4.5f, outF[BotPersonaHooks.FPanic], 4);
+            baseF[BotPersonaHooks.FPanic] = 1.2f;
+            BotPersonaHooks.Compose(baseF, BotPersonaHooks.Template(Style.Rusher, false), default(BotPersonaHooks.Mood), 4, outF, outI);
+            Assert.Equal(1f, outF[BotPersonaHooks.FPanic]);
             baseF[BotPersonaHooks.FPanic] = 10f;
             BotPersonaHooks.Compose(baseF, BotPersonaHooks.Template(Style.Survivor, false), default(BotPersonaHooks.Mood), 4, outF, outI);
-            Assert.Equal(6f, outF[BotPersonaHooks.FPanic]);
+            Assert.Equal(10f, outF[BotPersonaHooks.FPanic]);
+            BotPersonaHooks.Compose(baseF, BotPersonaHooks.Template(Style.Rusher, false), default(BotPersonaHooks.Mood), 4, outF, outI);
+            Assert.Equal(6.7f, outF[BotPersonaHooks.FPanic], 4);
+        }
+
+        [Fact]
+        public void NoPersonaChangesTheStrafeSpeedAndTheJitterNeverTouchesIt()
+        {
+            foreach (Style style in Enum.GetValues(typeof(Style)))
+                foreach (bool quirk in new[] { false, true })
+                    Assert.True(float.IsNaN(BotPersonaHooks.Template(style, quirk).Factor[BotPersonaHooks.FMoveCoef]), style + " sets the strafe speed");
+            Assert.False(BotPersonaHooks.Jittered(BotPersonaHooks.FMoveCoef));
+            Assert.False(BotPersonaHooks.Jittered(BotPersonaHooks.FImprecision));
+            Assert.True(BotPersonaHooks.Jittered(BotPersonaHooks.FCourage));
+            for (int round = 0; round < 500; round++)
+            {
+                foreach (BotPersonaHooks.Persona p in BotPersonaHooks.Draw(Squads(4, 4), "Arc", true, BotPersonaHooks.MaxJitter, new Random(round)))
+                    Assert.True(float.IsNaN(p.Factor[BotPersonaHooks.FMoveCoef]));
+                Assert.True(float.IsNaN(BotPersonaHooks.DrawLate(new List<Style>(), true, BotPersonaHooks.MaxJitter, new Random(round)).Factor[BotPersonaHooks.FMoveCoef]));
+            }
         }
 
         // ================================================================================== the entry points on a fake game
@@ -351,24 +380,94 @@ namespace McvsOffline.Embed.Tests.Embedded
             FakeBot rusher = bots.FirstOrDefault(b => BotPersonaHooks.StateOf(b.BB).Persona.Style == Style.Rusher)
                              ?? bots.First(b => BotPersonaHooks.StateOf(b.BB).Persona.Value[BotPersonaHooks.ITarget] != BotPersonaHooks.Keep);
             BotPersonaHooks.Persona p = BotPersonaHooks.StateOf(rusher.BB).Persona;
-            int target = p.Value[BotPersonaHooks.ITarget];
             float aim = p.Factor[BotPersonaHooks.FImprecision];
-            Assert.Equal(target, rusher.Target);
-            // A row without the optional TargetStrategy and StrafeDelay columns, three times, with new aim values: the target is the
-            // persona's (base: the class default), the strafe delay is base × factor, the aim is the new row × the same factor.
+            float danger = p.Factor[BotPersonaHooks.FDanger];
+            Assert.True(BotPersonaHooks.StateOf(rusher.BB).RowSeen);
+            Assert.Equal(1, rusher.Target);   // a row applied: the target strategy stays the row's (here the class default MostDangerous)
+            // A row without the optional TargetStrategy and StrafeDelay columns, three times, with new aim values: the target and the
+            // strafe delay stay the game's, the aim is the new row × the same factor, the persona's own knobs do not compound.
             float delayBefore = rusher.StrafeDelay;
             for (int i = 0; i < 3; i++) Row(rusher, 5, x => x.WriteRow(5, optionalColumns: false, imprecision: 0.5f));
-            Assert.Equal(target, rusher.Target);
+            Assert.Equal(1, rusher.Target);
             Assert.Equal(delayBefore, rusher.StrafeDelay, 5);
             Assert.Equal(0.5f * aim, rusher.Floats[BotPersonaHooks.KeyImprecision], 5);
-            Assert.Equal(1, BotPersonaHooks.StateOf(rusher.BB).BaseI[BotPersonaHooks.ITarget]);   // the class default (MostDangerous), never the persona's
-            // A row with the columns: their values become the base.
+            if (!float.IsNaN(danger)) Assert.Equal(danger, rusher.Danger, 5);
+            Assert.Equal(1, BotPersonaHooks.StateOf(rusher.BB).BaseI[BotPersonaHooks.ITarget]);
+            // A row with the columns: their values are the live ones (the persona does not move them).
             Row(rusher, 6, x => x.WriteRow(6, optionalColumns: true, imprecision: 0.4f, strafeDelay: 2f, target: 0));
             Assert.Equal(0, BotPersonaHooks.StateOf(rusher.BB).BaseI[BotPersonaHooks.ITarget]);
-            float delayFactor = p.Factor[BotPersonaHooks.FStrafeDelay];
-            Assert.Equal(2f * (float.IsNaN(delayFactor) ? 1f : delayFactor), rusher.StrafeDelay, 5);
+            Assert.Equal(0, rusher.Target);
+            Assert.Equal(2f, rusher.StrafeDelay, 5);
             Assert.Equal(0.4f * aim, rusher.Floats[BotPersonaHooks.KeyImprecision], 5);
             Assert.Equal(6, BotPersonaHooks.StateOf(rusher.BB).Difficulty);
+            // ApplyBotDifficulty's early return (a negative difficulty) is not counted as a row.
+            int applies = BotPersonaHooks.StateOf(rusher.BB).RowApplies;
+            Row(rusher, -1, x => { });
+            Assert.Equal(6, BotPersonaHooks.StateOf(rusher.BB).Difficulty);
+            Assert.Equal(applies, BotPersonaHooks.StateOf(rusher.BB).RowApplies);
+        }
+
+        /// <summary>The knobs the difficulty row owns keep the row's values for every style, on a low row (no cover) and a high one.</summary>
+        [Theory]
+        [InlineData(1, 0, 0, 0.1f)]
+        [InlineData(9, 1, 1, 1.5f)]
+        public void TheRowsKnobsStayTheRowsForEveryStyle(int difficulty, int cover, int target, float strafeDelay)
+        {
+            var game = new FakeGame();
+            BotPersonaHooks.UseBindings(game.Bindings());
+            List<FakeBot> bots = game.AddBots(Squads(7, 7));
+            foreach (FakeBot b in bots) Row(b, difficulty, x => x.WriteRow(difficulty, optionalColumns: true, strafeDelay: strafeDelay, target: target, cover: cover));
+            foreach (FakeBot b in bots) game.Spawn(b);
+            var styles = new HashSet<Style>();
+            foreach (FakeBot b in bots)
+            {
+                styles.Add(BotPersonaHooks.StateOf(b.BB).Persona.Style);
+                Assert.Equal(cover, b.StrafeReload);
+                Assert.Equal(cover, b.StrafeHealing);
+                Assert.Equal(target, b.Target);
+                Assert.Equal(strafeDelay, b.StrafeDelay, 5);
+                game.Respawn(b);
+                Assert.Equal(cover, b.StrafeReload);
+                Assert.Equal(target, b.Target);
+            }
+            Assert.Contains(Style.Survivor, styles);   // 7 bots per team: every style but the Bodyguard is drawn in each team
+            Assert.Contains(Style.HotHead, styles);
+            Assert.Contains(Style.Marksman, styles);
+            // Without a row (the knobs are the class defaults), the persona's cover and target apply.
+            var noRow = new FakeGame();
+            BotPersonaHooks.Reset();
+            BotPersonaHooks.Seed = () => 3636;
+            BotPersonaHooks.UseBindings(noRow.Bindings());
+            List<FakeBot> free = noRow.AddBots(Squads(7, 0));
+            foreach (FakeBot b in free) noRow.Spawn(b);
+            FakeBot hothead = free.Single(b => BotPersonaHooks.StateOf(b.BB).Persona.Style == Style.HotHead);
+            Assert.False(BotPersonaHooks.StateOf(hothead.BB).RowSeen);
+            Assert.Equal(BotPersonaHooks.CoverNo, hothead.StrafeReload);
+        }
+
+        [Fact]
+        public void AGameWriteBetweenTwoSitesIsKeptAndBecomesTheBase()
+        {
+            var game = new FakeGame();
+            BotPersonaHooks.UseBindings(game.Bindings());
+            List<FakeBot> bots = game.AddBots(Squads(7, 0));
+            foreach (FakeBot b in bots) Row(b, 2);
+            foreach (FakeBot b in bots) game.Spawn(b);
+            FakeBot bot = bots.First(b => !float.IsNaN(BotPersonaHooks.StateOf(b.BB).Persona.Factor[BotPersonaHooks.FDanger]));
+            float factor = BotPersonaHooks.StateOf(bot.BB).Persona.Factor[BotPersonaHooks.FDanger];
+            Assert.Equal(factor, bot.Danger, 5);
+            // The game writes the knob outside our sites (its fast access, a cheat command); the next row keeps it as the base.
+            bot.Danger = 7f;
+            Row(bot, 2);
+            Assert.Equal(7f, BotPersonaHooks.StateOf(bot.BB).BaseF[BotPersonaHooks.FDanger], 5);
+            Assert.Equal(7f * factor, bot.Danger, 4);
+            // A knob still holding the persona's value gets its base back before the game's writer, as before.
+            Row(bot, 3, x => x.WriteRow(3, imprecision: 0.5f));
+            Assert.Equal(0.5f * BotPersonaHooks.StateOf(bot.BB).Persona.Factor[BotPersonaHooks.FImprecision], bot.Floats[BotPersonaHooks.KeyImprecision], 5);
+            Assert.Equal(7f * factor, bot.Danger, 4);
+            Assert.True(BotPersonaHooks.SameValue(0.30000001f, 0.3f));
+            Assert.False(BotPersonaHooks.SameValue(0.31f, 0.3f));
+            Assert.True(BotPersonaHooks.SameValue(float.NaN, float.NaN));
         }
 
         [Fact]
@@ -710,14 +809,14 @@ namespace McvsOffline.Embed.Tests.Embedded
             public bool Alive { get { return Character != null && !Character.Dead; } }
 
             /// <summary>What ApplyBotDifficulty writes (the three aim keys, the cover settings; the optional columns when present).</summary>
-            public void WriteRow(int difficulty, bool optionalColumns = false, float imprecision = -1, float strafeDelay = 0.5f, int target = 1)
+            public void WriteRow(int difficulty, bool optionalColumns = false, float imprecision = -1, float strafeDelay = 0.5f, int target = 1, int cover = 1)
             {
                 RowImprecision = imprecision > 0 ? imprecision : 0.2f + 0.01f * difficulty;
                 Floats[BotPersonaHooks.KeyImprecision] = RowImprecision;
                 Floats[BotPersonaHooks.KeyAdditive] = 0.1f;
                 Floats[BotPersonaHooks.KeyRotation] = 200f;
-                StrafeReload = 1;
-                StrafeHealing = 1;
+                StrafeReload = cover;
+                StrafeHealing = cover;
                 if (optionalColumns)
                 {
                     Target = target;

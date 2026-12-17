@@ -168,8 +168,8 @@ What the patches do:
   prefers an operator no other player of the match plays (yours included), then one only the other team plays, then the
   least used one in its team. The game's own rules still decide which operators bots may use at all and how many of one
   class a team may have, and the patch never adds an operator the game would not allow. A bot changes its operator only
-  while it is dead: if you switch to the operator a bot plays, that bot changes at its next death. Rarely, one bot per
-  match may play the same operator as a bot of its own team, which puts that team at a slight disadvantage (the setting
+  while it is dead: if you switch to the operator a bot plays, that bot changes at its next death (the repeated operator
+  below included). Rarely, one bot per match may play the same operator as a bot of its own team (never yours), which puts that team at a slight disadvantage (the setting
   `embedded.bots.duplicateOperatorChance`, 0.02 per bot by default: about 1 match in 8 at most, fewer when the game's class
   rule refuses it). When a bot dies, the game puts its operator on a cooldown and would switch it to your highest-XP
   operator it has not used; with the patch it takes a free one instead. The settings (Settings page, Gameplay): "Bots play
@@ -183,8 +183,10 @@ What the patches do:
   keeps its distance, a bot that plays the objective, a careful survivor, a flanker, a hot-head, or the game's own style)
   and a temperament, so the bots of a match behave differently from one another. Aim still comes from the game's
   difficulty for your level: it is only spread a little between the bots of a team (at most 10 % either way, the team's
-  average unchanged), and the patch never touches health, damage, upgrades, ultimate charge or the respawn delay. In modes
-  with zones at most one bot per team is set to hunt (a sniper counts), the others play the zones. Bots also react to how
+  average unchanged); the difficulty's own choices of when to take cover and which target to pick are kept, no style changes
+  how fast a bot moves while it fights, and the patch never touches health, damage, upgrades, ultimate charge or the respawn
+  delay. How much the play styles change a bot's strength is not measured yet. At most one bot per team is set to hunt (a
+  sniper counts), the others play the zones (in a mode without zones they hunt anyway). Bots also react to how
   the match goes: more careful after two lives without a kill, bolder after three kills in a life, back to the zones when
   their team is far behind. The settings (Settings page, Gameplay): "Bot personalities" (`embedded.bots.personalities`,
   on), "How much bots of one style differ" (`embedded.bots.personalityJitter`, 0.15) and "A bodyguard bot in your team"
@@ -196,7 +198,8 @@ What the patches do:
   may wave or sometimes laugh after it killed you (rarely a voice line), ally bots may call out their ultimate (at most once
   per bot every 4 minutes), a capture or a thank-you after you took out an enemy that was shooting them. It stays calm on
   purpose: most events get no emote at all, a bot never emotes while it is in danger or while you are fighting (you took or
-  dealt damage in the last 4 seconds; the reaction to a bot killing you is the exception, since you are dead then), only one
+  dealt damage in the last 4 seconds; the reaction to a bot killing you is the exception while you are dead, not once you
+  fight again after respawning), only one
   bot reacts to an event, a reaction to a kill comes after the game's own kill voice line, and on "normal" there are at most 3
   emotes per minute for the whole match, ally callouts included. While an emote's voice line plays, the game itself lowers its
   other sounds a little. It needs `botpersona` (it runs in its per-bot update and uses the bots' temperaments). The settings

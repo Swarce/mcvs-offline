@@ -236,10 +236,27 @@ namespace McvsOffline
             if (b == null) return r.Refusal = "the game's members were not found";
             if (!r.Checked)
             {
+                // Fails closed: a check that throws refuses the room (Checked alone never lets an unchecked template through).
+                string bad;
+                try
+                {
+                    bad = CheckDefaultProfile(b, r);
+                }
+                catch (Exception ex)
+                {
+                    Exception e = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                    bad = "DefaultProfile.tx could not be checked (" + e.GetType().Name + ")";
+                }
                 r.Checked = true;
-                string bad = CheckDefaultProfile(b, r);
-                LogComponents(r, humanProfile);
-                if (bad != null) return r.Refusal = bad;
+                if (bad != null) r.Refusal = bad;
+                try
+                {
+                    LogComponents(r, humanProfile);
+                }
+                catch (Exception)
+                {
+                }
+                if (bad != null) return bad;
             }
             foreach (KeyValuePair<object, Summary> s in r.Summaries)
             {
@@ -425,6 +442,9 @@ namespace McvsOffline
         internal static void Edit(Bindings b, object entry, Prepared p)
         {
             string id = b.EntryId(entry);
+            // Relies on InitBotPlayer's unlockAllMercs being true (CheatsComponent.UnlockAllMercs opens the displayed entries): both
+            // callers of CreateBotWithProfile pass true on both builds (RealBotLoadoutPatchTests checks the IL); with false, a generated
+            // bot would have no allowed merc.
             if (id != "0") b.SetLocked(entry, true);
             b.SetAutoclaim(entry, 0);
             Clear(b.MasteryToClaim(entry));
