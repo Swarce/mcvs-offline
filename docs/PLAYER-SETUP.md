@@ -78,7 +78,7 @@ The patcher prints every change it makes and finishes with a signature check. Us
 
 | Option | Meaning |
 |---|---|
-| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn,botmercs,botpersona` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
+| `--patch nativeonline,waits,geo,finder,store,signatures,inbox,debloat,adminpage,adminlink,graphics,targetsdk,game,crmtables,jsonnorm,templates,gsautosave,fastsave,botspawn,botmercs,botpersona,botemotes` | The optional patches (this is the default set; `debloat` removes dead ad/analytics/social/push pieces, see ARCHITECTURE.md §2; `adminpage` and `adminlink` open the MCVS Encore page, section 7; `graphics` is needed for the graphics profile, section 7; `targetsdk` raises the app's target Android version, see `--target-sdk`; `game` marks the app as a game for Android's Game Mode, section 6). `none` keeps only the mandatory patches (the server hook, the headless-server fixes, the server physics and, from build 26, `finderport`: the game follows its LocalAnubis port when the host moves it), `all` adds `lan`, `forum` and `botmove`, `default,forum` adds only `forum`. An older list that still names `bottile` (removed in build 21) works: the patcher prints a warning and leaves it out. |
 | `--target-sdk 29` | The Android version the app declares it was built for (`targetsdk` patch). The default, 35, avoids Play Protect's "built for an older version of Android" warning up to Android 17; 36 also covers Android 18. For both the patcher also fixes the game's own Java code (`classes.dex`) where a newer target would make Android refuse it. `--target-sdk 29` keeps the game's own value and files, exactly as builds 9 and earlier: the fallback if something misbehaves on 35. By Android's rules a 29 build installs over a 35 build signed with the same key, but this has not been tried on a phone yet. 35 and 36 need `debloat` (so `--patch` without `debloat` also needs `--target-sdk 29`), and 36 also needs `game`. |
 | `--game-log all` | The game's own log at every level in logcat (`mono-stdout`), for bug reports; this is the default while the offline build is being tested. `--game-log fatal` keeps the game's original setting (fatal errors only). |
 | `--keystore <file.p12>` | Your signing key. Without it a key is created once in `~/.config/McvsOffline/` (Windows: `%APPDATA%\McvsOffline\`) and reused. |
@@ -192,6 +192,19 @@ What the patches do:
   The log gets one `bots: personas match N` line when a match's bots get their personas (style and temperament names, the
   difficulty row, the team's aim average) and one `bots: persona results match N` line at its end (kills, deaths and
   captures per style). Not yet tried on a phone: how much each style changes what a bot does depends on the game's data.
+- **botemotes** (build 36): in the game no bot ever uses an emote. With the patch bots use them now and then: an enemy bot
+  may wave or sometimes laugh after it killed you (rarely a voice line), ally bots may call out their ultimate (at most once
+  per bot every 4 minutes), a capture or a thank-you after you took out an enemy that was shooting them. It stays calm on
+  purpose: most events get no emote at all, a bot never emotes while it is in danger or while you are fighting (you took or
+  dealt damage in the last 4 seconds; the reaction to a bot killing you is the exception, since you are dead then), only one
+  bot reacts to an event, a reaction to a kill comes after the game's own kill voice line, and on "normal" there are at most 3
+  emotes per minute for the whole match, ally callouts included. While an emote's voice line plays, the game itself lowers its
+  other sounds a little. It needs `botpersona` (it runs in its per-bot update and uses the bots' temperaments). The settings
+  (Settings page, Gameplay): "Bot emotes" (`embedded.bots.emotes`: off, calm (at most 1 per minute), normal (the default),
+  lively (up to 5 per minute)) and "Bot emote test" (`embedded.bots.emoteProbe`, off; for a bug report: the first enemy bot
+  of each match waves when it first appears and laughs the first time it kills you); each takes effect at the next start.
+  The log gets one `bots: emotes match N` line at the end of a match (counts only). Not yet tried on a phone: whether you see
+  and hear an enemy's emote is decided by the game's own data and screens; the test setting and the log line tell.
 - **inbox**: the inbox froze after the big unlock codes (`UNLOCKALL`, `UNLOCKPAID`, `UNLOCKCAMOS`, `UNLOCKACCESSORIES`
   and their parts): up to build 16 each code was one message with thousands of rewards, and the game built every one of
   them on opening the inbox and again every 10 seconds while it was open. Since build 17 the codes come through the

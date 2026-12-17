@@ -241,6 +241,35 @@ namespace McvsOffline.Tests.Admin
         }
 
         /// <summary>
+        /// Build 36 part 3 (patch 'botemotes'): the emote level (off, calm, normal, lively; normal by default) and the probe (off by
+        /// default), right after the bodyguard key, both platforms.
+        /// </summary>
+        [Theory]
+        [InlineData("windows")]
+        [InlineData("android")]
+        public void TheBotEmoteKeysAreOnBothPlatformsWithTheirDefaults(string platform)
+        {
+            SettingGroupView gameplay = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "gameplay");
+            List<string> order = gameplay.Keys.Select(k => k.Key).ToList();
+            Assert.Equal(order.IndexOf(SettingsSchema.BotBodyguardKey) + 1, order.IndexOf(SettingsSchema.BotEmotesKey));
+            Assert.Equal(order.IndexOf(SettingsSchema.BotEmotesKey) + 1, order.IndexOf(SettingsSchema.BotEmoteProbeKey));
+            SettingDefinition emotes = gameplay.Keys.Single(k => k.Key == "embedded.bots.emotes");
+            Assert.Equal(SettingsSchema.TypeEnum, emotes.Type);
+            Assert.Equal("normal", emotes.Default);
+            Assert.Equal(new[] { "off", "calm", "normal", "lively" }, emotes.Options);
+            Assert.Equal(SettingsSchema.Restart, emotes.Apply);
+            Assert.Contains("'botemotes' patch", emotes.Help);
+            Assert.Contains("at most 3 per minute", emotes.Help);
+            Assert.Contains("never while you are fighting", emotes.Help);
+            SettingDefinition probe = gameplay.Keys.Single(k => k.Key == "embedded.bots.emoteProbe");
+            Assert.Equal(SettingsSchema.TypeBool, probe.Type);
+            Assert.Equal(false, probe.Default);
+            Assert.Equal(SettingsSchema.Restart, probe.Apply);
+            foreach (string key in new[] { SettingsSchema.BotEmotesKey, SettingsSchema.BotEmoteProbeKey })
+                Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key);
+        }
+
+        /// <summary>
         /// Build 27 (patch 'fpslimit'): the PC page's frame rate limit, right after the graphics profile keys; editable, applied at
         /// once, "game" by default, the choices of PcFrameRate.Options; never shown on another platform.
         /// </summary>

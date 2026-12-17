@@ -326,9 +326,9 @@ namespace McvsOffline.Embed.Tests.Patcher
 
             Assert.Contains(PatchPlan.For(BuildProfile.Android1_17_32, McvsOffline.Patcher.PatcherOptions.DefaultPatches), p => p is BotSpawnPatch);
             Assert.Contains(PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default), p => p is BotSpawnPatch);
-            // Build 36: 'botmercs' and 'botpersona' come after it in both default sets.
-            Assert.Equal(new[] { "botspawn", "botmercs", "botpersona" }, McvsOffline.Patcher.PatcherOptions.DefaultPatches.Skip(McvsOffline.Patcher.PatcherOptions.DefaultPatches.Length - 3));
-            Assert.Equal(new[] { "botspawn", "botmercs", "botpersona" }, PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default).Select(p => p.Id).Reverse().Take(3).Reverse());
+            // Build 36: 'botmercs', 'botpersona' and 'botemotes' come after it in both default sets.
+            Assert.Equal(new[] { "botspawn", "botmercs", "botpersona", "botemotes" }, McvsOffline.Patcher.PatcherOptions.DefaultPatches.Skip(McvsOffline.Patcher.PatcherOptions.DefaultPatches.Length - 4));
+            Assert.Equal(new[] { "botspawn", "botmercs", "botpersona", "botemotes" }, PatchPlan.For(BuildProfile.PcSteam6372049, PatchPlan.Ids(BuildProfile.PcSteam6372049).Default).Select(p => p.Id).Reverse().Take(4).Reverse());
         }
 
         [Fact]

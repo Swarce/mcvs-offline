@@ -209,6 +209,9 @@ namespace McvsOffline.Patcher
                 "                          botpersona  every bot gets a play style and a temperament at the same\n" +
                 "                                   average strength (settings.json embedded.bots.personalities,\n" +
                 "                                   personalityJitter, bodyguard; Game.dll)\n" +
+                "                          botemotes  bots wave, laugh and call out now and then, calmly (needs\n" +
+                "                                   botpersona; settings.json embedded.bots.emotes off|calm|normal|lively,\n" +
+                "                                   emoteProbe; Game.dll)\n" +
                 "                        'none' = only the mandatory patches (server hook, headless TS/GS fixes, server physics),\n" +
                 "                        'all' = everything (the default set plus lan, forum and botmove), 'default' = the\n" +
                 "                        default set,\n" +

@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 36 part 2 (December 2026, on `wip/b36`): a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament at the same average strength (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team in zone modes; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), gives every bot an operator no other player of the match plays (the player's included), within the game's own filters and class cap, with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 36 part 3 (December 2026, on `wip/b36`): a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament at the same average strength (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team in zone modes; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), gives every bot an operator no other player of the match plays (the player's included), within the game's own filters and class cap, with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
 the build-34 log found wanting: a `[status]` line (and the logs flushed) at each pause (the app going to the background, the MCVS
 Encore page), the first HITCH snapshot's busiest threads (a CPU baseline), the `[exit]` times in UTC with a `Z`, a bootstrap.log
 line and a status count for every exception report written, one `patch witnesses:` line naming `botmove`, `crmtables`, `jsonnorm`,
@@ -78,12 +78,12 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 36 (December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`); bot personalities (part 2, patch `botpersona`)
+## Build 36 (December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`); bot personalities (part 2, patch `botpersona`); bot emotes and taunts (part 3, patch `botemotes`)
 
 On `wip/b36` (`McvsVersion.Build` is `36`; it starts from `wip/b35` = build 35 at `a6c180d`, open as PR #25, stacked on #24 and
 #23). Build 36 is planned in four parts (agreed with the owner; the plan and its two reviews are kept outside the repository):
 (1) every bot a different operator, with a rare same-team duplicate, and one-time diagnostics of the data the later parts need,
-(2) personalities, (3) emotes, (4) generated bot profiles instead of a copy of the player's. This section covers parts 1 and 2.
+(2) personalities, (3) emotes, (4) generated bot profiles instead of a copy of the player's. This section covers parts 1 to 3.
 Nothing here is tried on a phone or on Windows yet; no effect on how the bots feel is claimed before a device log.
 
 ### Part 1: every bot prefers an operator no other player uses (patch `botmercs`), and the `bots: data` line
@@ -427,6 +427,219 @@ lines whole, and the part-1 `bots: data` line of the same start.
 
 **Open (part 2):** tuning the styles from the results lines; the "hold the ultimate" gate of the plan is not done (ability use
 stays the game's); Uphold captures; parts 3 and 4.
+
+### Part 3: bot emotes and taunts (patch `botemotes`)
+
+**What the game does (decompiled Game.dll of the APK 1.17.32 and of Steam 1.17.30; nothing run).**
+
+- No AI ever emotes: the only caller of `CharacterEmoteComponent.SendEmote` is the player's HUD. The `Emote` enum is GroupUp 0,
+  AbilityStatus 1, Affirmative 2, Thanks 3, Hello 4, Laugh 5, VoiceLine 6 (`EmoteCount` 7); the first four are team-only.
+- On the GS World `SendEmote` runs `SendEmoteRequest` locally (the server is its callee): it keeps the engine's limit (an
+  attempt is queued for 2 s; more than 3 queued and nothing is sent), fills in the emitter's own ultimate charge for
+  AbilityStatus (read at send time) and calls `BroadcastEmote`. That sends Hello, Laugh and VoiceLine to every client, and the
+  team-only four only to the human players of the emitter's team (and spectators); then it raises the routed
+  `CharacterEmoteEvent` on the GS World. The broadcast leaves the GS only when it is not called while the GS executes an RPC
+  (`RemoteUtil.ShouldInvoke` checks `IsExecutingRPC`), so an emote sent from an event handler that runs inside an RPC would stay
+  on the GS.
+- On the player's client the emote event plays the emitter's voice line (`MercVOComponent`: the first-person line for
+  GroupUp, AbilityStatus, Affirmative and Thanks; for Hello, Laugh and VoiceLine the first-person line for a teammate, the
+  third-person line for an enemy), Hello also plays the wave animation, and every emote sound that plays pushes the
+  `match_emote_duck` snapshot, which lowers other game sounds while the line plays (which sounds, and how much, is mixer data
+  we cannot see). So an enemy bot's emote reaches the player only as Hello, Laugh or VoiceLine, and an ally's "ultimate
+  charging" (AbilityStatus) only from ally bots. The wave is triggered by the same client emote event: if enemy emotes do not
+  arrive at the player, the wave does not either, and the fallback is ally emotes only (`embedded.bots.emotes` would then stay
+  as it is for allies; nothing to change in the code, the probe and the match line tell which case it is).
+- The game plays its own kill voice line (and multi-kill, revenge, spree lines) at once when a kill happens; the
+  `Taunt` character state is not usable (not replicated).
+- `CharacterDeathEventArgs.Killer` is the victim's own player when there is no inflictor (a suicide); `ZoneCapturedEventArgs
+  .Capturers` is every character in the zone, of both teams, dead or alive; `ElixirManagerComponent.ElixirAmountChangedEvent`
+  fires every frame while the charge grows; `AwarenessComponent.NeedHealing` reads `BB.Health` (it throws while the bot has no
+  character); `PanicHealthDamage` and `LastTimeSeenTarget` are public getters (the latter on the awareness's own clock).
+
+**The change.** New default patch `botemotes` (Game.dll, Android and PC, `patcher/Patches/BotEmotesPatch.cs`; host
+`hosts/embedded/BotEmoteHooks.cs`). It needs `botpersona` earlier in the same run (it refuses otherwise): the emotes are sent
+from part 2's tick, and the temperaments come from part 2's draw. No game method changes. The patch adds the helper type
+`Game.McvsBotEmotes`:
+
+- eight handlers, each `if (hooksMissing) return; try { ForwardEvent(e, kind); } catch { hooksMissing = true; }` through one
+  [NoInlining] forwarder to `BotEmoteHooks.BotEmoteEvent(object, int)` (without the server DLL the first event latches and the
+  game runs as shipped): `OnDeath` (routed `CharacterComponent.CharacterDeathEvent`), `OnDamage` (routed
+  `HealthComponent.DamageEvent`), `OnEmoteSpawned` / `OnEmoteUnspawned` (routed `CharacterEmoteComponent
+  .CharacterEmoteSpawnedEvent` / `...UnspawnedEvent`), `OnZoneCaptured` (`ZoneBasedMatchComponent.ZoneCapturedEvent`),
+  `OnTokenCaptured` (`UpholdMatchComponent.TokenCapturedEvent`), `OnEmoteBroadcast` (the routed `CharacterEmoteEvent` on the GS
+  World) and `OnEmoteSeen` (the same event on the player's World);
+- the subscriptions as accessors: `HookWorld` / `UnhookWorld` (the five routed GS events, `World.AddHandler<T>` /
+  `RemoveHandler<T>` with `RoutedEventHandler<T>` built in IL: the trimmed Android mscorlib cannot make generic methods or types
+  at run time), `HookSeen` / `UnhookSeen` (the emote event alone, for the player's World), `HookZone` / `UnhookZone` and
+  `HookToken` / `UnhookToken` (per match);
+- 39 typed accessors the host binds once as delegates (as parts 1 and 2): the World and players, `IsAI`, `IsMyPlayer`, `Squad`,
+  `MercId`, the bot's blackboard, character, awareness, `IsDead`, `PanicHealthDamage`, `NeedHealing`, `LastTimeSeenTarget`,
+  `ElixirCharge` (the player's `ElixirManagerComponent` amount / cost, -1 without one), the event args' fields,
+  `EmoteCharacter` (the first `CharacterComponent` of the emote component's GameObject and its parents, as the game's own
+  `OnStart` finds it), and `SendEmote(object, int)`, the only call of the game's `SendEmote`.
+
+The three emote methods the host relies on are checked against their IL fingerprints: `SendEmote` (one fingerprint on both
+builds), `SendEmoteRequest` and `BroadcastEmote` (the PC bodies differ only in the source file path passed to `RemoteCall`: two
+fingerprints each).
+
+How it runs (host):
+
+- **Send only from the tick.** The handlers only record and queue. Part 2's tick (`BotPersonaHooks.BotPersonaTick`, the first
+  instruction of `BT_Root.OnUpdate`) calls `BotPersonaHooks.Extension` = `BotEmoteHooks.Pump` on the GS World's game thread when
+  the time the pump asked for has come (every 0.2 s while an emote is queued, else at the next poll); otherwise one compare
+  of two longs per frame per bot, no allocation (`PartTwosTickCallsThePumpOnlyOnTheGsWorldWhenDueWithoutAllocating`: 0 bytes
+  over 80,000 ticks). It runs whether or not the personalities are on; the host installs it only when `embedded.bots.emotes` is
+  not off or the probe is on. `Send` refuses (and counts) any call outside the pump; `SendEmoteIsCalledOnlyFromThePump` checks
+  the source (one call site, inside `Send`, whose only caller is the match's send callback, which only the pump passes) and
+  the run (every event kind fired through the handler entry sends nothing; every send happens inside the pump).
+- **The pump** subscribes the GS World's events at its first call for a match, the zone or token event once the match object
+  exists, and polls once per second: the player (the only non-AI player, by weak reference) and each bot's life, first spawn,
+  ultimate charge (polled: no per-frame elixir subscription) and whether its awareness saw a target (a change of
+  `LastTimeSeenTarget`). Then it sends at most one due emote.
+- **Events.** A death: a suicide (`Killer` is the victim's own player, or no killer) is ignored; a bot that killed the player
+  reacts (`KilledPlayer`, with a revenge flag when the player had killed that bot last); a bot's third kill of a life is a
+  `Streak`, another kill of a bot a `KilledBot`; when the player kills an enemy that hit an ally bot in the last 4 s, that ally
+  may say Thanks (`Saved`). Damage: the player took or dealt damage (the player's combat time); an enemy bot hit an ally bot (for
+  `Saved`). A capture: only the capturing team's bots among the capturers, alive, count; one of them, at random, reacts
+  (`CaptureWithPlayer` when the player is among the capturers of the player's team, else `Capture`); Uphold: the token's
+  capturer. The ultimate: an ally bot crossing 50 % (`UltCharging`) or 100 % (`UltReady`), an enemy reaching 100 %
+  (`EnemyUltReady`). The match start: 3 s after the first bot is alive, one random bot (`MatchStart`). An emote component: kept
+  per character in a weak table from its spawned event (found as the game does; removed at its unspawned event).
+- **The reaction model** (`BotEmoteHooks.Director`, pure, seeded per match): one bot at most per event (the event picks it).
+  It draws whether the bot emotes at all: base chance (KilledPlayer 0.35, Streak 0.25, KilledBot 0.04, Capture 0.15,
+  CaptureWithPlayer 0.2, UltCharging 0.15, UltReady 0.2, EnemyUltReady 0.05, MatchStart 0.3, Saved 0.3) × the level (calm 0.5,
+  normal 1, lively 1.6) × the temperament's talkativeness (Stoic 0.25, Friendly 1, Joker 1.1, Hype 1.1, Trash-talker 1;
+  unknown, with the personalities off, 0.6) × a per-trigger fatigue (× 0.6 per fire, back to 1 over 60 s), × 1.4 for a
+  revenge, at most 0.9; silence otherwise. Then, in order: one queued reaction per bot and two in all (`queue`), the match and
+  per-bot budgets (`budget`), the per-bot cooldown and the ultimate callout's cooldown (`cooldown`). The emote: the trigger's
+  candidates (KilledPlayer: Hello 1, Laugh 0.5, VoiceLine 0.15; Streak: Laugh, VoiceLine, a little Hello; KilledBot and
+  EnemyUltReady: VoiceLine; an ally's Capture: GroupUp, Affirmative, a little VoiceLine; an enemy's: VoiceLine, a little
+  Laugh; CaptureWithPlayer: Affirmative, a little GroupUp; the ultimate: AbilityStatus; MatchStart: Hello; Saved: Thanks;
+  never a team-only emote for an enemy) × the temperament's weights (Friendly: Hello, Thanks, GroupUp × 2, Laugh × 0.3;
+  Joker: Laugh, VoiceLine × 2; Hype: AbilityStatus, GroupUp × 2, VoiceLine × 1.5; Trash-talker: Laugh × 2.5 after killing the
+  player, × 1.5 otherwise, VoiceLine × 1.3, Hello × 0.7) × 2 for Laugh on a revenge × 0.5 for the bot's last emote (a mild
+  preference, not a rule: no forced alternation) × 0.3 when another bot used it in the last 10 s. The delay: 2 to 3.5 s after
+  a kill (the game's own kill voice line plays at once; its length is data, so this is an estimate), 0.6 to 2.5 s otherwise;
+  the reaction waits up to 4 s past its time (6 s after a kill of the player) for every gate, then is dropped.
+- **At send time** (the gates): the bot is alive (checked first, before anything that reads its health), its emote component
+  is known (`no emote component`), an AbilityStatus's charge is still at the level that triggered it (else `ultimate used`:
+  the game would send the lower charge), the bot has no panic and no healing need and saw no target in the last 1.5 s
+  (`danger`), the player took or dealt no damage in the last 4 s (`player fighting`; the reaction to killing the player is
+  exempt: the player is dead), at least the level's spacing since the last emote of the match (`spacing`), fewer than the
+  level's cap in the last 60 s (`rate`).
+
+| Level (`embedded.bots.emotes`) | Chance × | Per rolling minute (whole match) | Spacing | Match budget | Per bot | Per-bot cooldown × | Ultimate callout per ally bot |
+|---|---|---|---|---|---|---|---|
+| off | (no draw) | 0 | | | | | |
+| calm | 0.5 | 1 | 20 s | 10 | 2 | 1.5 | once per 6 min |
+| normal (default) | 1 | 3 | 8 s | 24 | 4 | 1 | once per 4 min |
+| lively | 1.6 | 5 | 5 s | 40 | 7 | 0.7 | once per 2.5 min |
+
+The per-bot cooldown is the temperament's (Stoic 90 s, Friendly 40, Joker 35, Hype 35, Trash-talker 40, unknown 50) × the
+level's factor × a draw between 0.7 and 1.3. Every emote counts against the same cap (ally first-person lines included). In the
+10-minute simulation (`TenMinutesOfEventsStayInsideEveryLimitAtEveryLevel`, 40 matches per level, a synthetic event stream
+heavier than a real match: a kill of the player per minute, a bot kill every 8 s, the player fighting half the time) normal
+sent 0.86 emotes per minute on average (calm 0.33, lively 1.41), never more than 3 in a minute; these are figures of the
+simulation, not of a match.
+
+- **The probe** (`embedded.bots.emoteProbe`, false): the first enemy bot seen alive in a match waves (Hello) 1.5 s after the
+  once-per-second poll first sees it alive (its first spawn) and laughs 2 s after its first kill of the player, outside the model (no draw, budget, spacing, rate or danger
+  gate; it still needs the bot alive and its emote component). One line per probe emote says whether it was sent and whether
+  the GS broadcast it (the GS raises its emote event inside `SendEmote` when the engine's limit lets it through); the match
+  line says how many emotes arrived on the player's World ("seen": the emote event there, from any character but the
+  player's own). The device test then tells whether the icon, the voice line and the wave arrive.
+- **Lifetimes.** Per-bot state is weakly keyed by the bot's PlayerComponent; the emote components by their character (weak);
+  the match by its GS World (a WeakReference), closed at the match clock's period change or when a new GS World appears; then
+  `UnhookWorld`, `UnhookZone`/`UnhookToken` and `UnhookSeen` run, the queue is cleared, and the World of an ended match is not
+  reopened. The player's World's emote event is subscribed at the first BT_Root tick on that World (`BotPersonaHooks
+  .WorldSeen`), once per World. Nothing about the bots is saved or sent to the server: emotes are the game's own unreliable
+  messages to the clients.
+
+- **Settings** (both platforms, applied at the next start; written into settings.json; `settings embedded.bots.emotes normal,
+  embedded.bots.emoteProbe false (bots wave, laugh and call out now and then, sent from patch 'botpersona''s tick; needs patch
+  'botemotes')` at every start): Settings › Gameplay "Bot emotes" (`embedded.bots.emotes`: off, calm, normal, lively; normal)
+  and "Bot emote test" (`embedded.bots.emoteProbe`, false), after the bodyguard key.
+- **Log lines** (`[game]`, bootstrap.log; counts and merc ids only, never a player name or id; at most 200 lines per process):
+  at the match end, `bots: emotes match 2: level normal; sent 10 (Hello 4, Laugh 1, VoiceLine 5), by enemy bots 7, by ally bots
+  3, per bot max 3; broadcast on the GS 10, seen on the player's World 0; draws 133, silent 121; suppressed: cooldown 2, budget
+  0, rate 0, spacing 0, danger 0, player fighting 0, dead 0, ultimate used 0, no emote component 0, queue 0, failed 0; emote
+  component on 7 of 7 bots (patch 'botemotes')` (from a test on the fake game); with the probe, `bots: emote probe match 1:
+  Hello sent by the first enemy bot (merc 13), broadcast on the GS at its first spawn; whether it was seen on the player's World
+  is in the match's emotes line (embedded.bots.emoteProbe)` and the same for the Laugh, and the match line ends with `; probe:
+  Hello ..., Laugh ...`; once if a member is missing, `bots: emotes: the game's members were not found (...): no bot emotes
+  (patch 'botemotes' inert)`; the status part `bot emotes: N matches ended, sent ... (ended matches); embedded.bots.emotes
+  normal, embedded.bots.emoteProbe false` (`no match yet (or no 'botemotes' patch)` before the first); `[embedded] patch
+  witnesses: ..., botpersona yes, botemotes yes`.
+- **PC.** Game.dll is already redirected, so the install still writes six game DLLs; the PC plan has 27 patches, `botemotes`
+  last.
+
+**Evidence (tests).** `RealBotEmotesPatchTests` (real assemblies, both builds): the three fingerprints; no game method changes
+(every one of the 36,409 Android and 34,349 PC methods of the file patched with `botpersona` alone keeps its fingerprint; the
+only new type is the helper); the helper's members, the latch read first in every handler with its kind, the forwarder's
+target, the accessors (only the subscriptions take a handler's address, only `SendEmote` calls the game's `SendEmote`), the
+five routed GS events and the one of the player's World; the refusals (an already patched Game.dll, `botemotes` without
+`botpersona` before it, a server without `BotEmoteEvent`, the Steam file on Android); both default sets end with it (27 on PC)
+and it applies with `botmercs` and `botpersona`; ILVerify on Android (the helper's 48 methods verify; the whole Game.dll has
+237 findings with `botpersona` alone and with both) and on PC (the helper's 48 methods verify; 1 finding before and after);
+the handlers executed on net8 with the real `BotEmoteHooks` and without the server DLL (no exception; the latch set without
+it); the reflection contract on both builds: the host and the patch name the same 39 accessors and kinds, every accessor
+binds, a wrong object is an InvalidCastException, the `Emote` enum's names and values, the event args' fields and their types,
+every handler binds with `Delegate.CreateDelegate` to the real handler type of its event (`RoutedEventHandler<T>` of each
+static `RoutedEvent<T>`, `EventHandler<T>` of the two match events), our handlers added to and removed from real
+`ControlPointMatchComponent` and `UpholdMatchComponent` instances and a bare World, and `EmoteCharacter` of a component without
+a GameObject is null. `BotEmoteHookTests` (the model and a fake game behind the same bindings): the 10-minute simulation at
+every level over 40 seeds (the per-minute cap, the spacing, the budgets, the per-bot cooldowns, the ultimate callout at most
+once per 4 minutes per bot on normal, silent draws more than twice the sends, at least 4 distinct emotes per normal match on
+average, a bot may repeat an emote, nothing sent while the bot is dead or in danger or the player fights, no team-only emote
+from an enemy, off sends nothing); the temperament weights (a Trash-talker that last laughed still laughs most after a
+revenge kill, a Friendly enemy waves far more than it laughs, a Stoic reacts to about 9 % of the kills of the player, a kill
+reaction starts 2 to 3.5 s after it); the send-only-from-the-pump rule (source and run); a suicide ignored, a kill of the
+player answered by its killer at least 2 s later; the player fighting and the bot in danger hold a reaction until it is
+dropped; a dead bot's reaction dropped without reading `NeedHealing`; a bot that saw a target waits 1.5 s; captures filtered
+by the capturing team and alive, one bot per event, Affirmative or GroupUp with the player there; the ultimate polled and a
+callout dropped when the ultimate was used before it was due; the probe (wave at the first spawn, laugh at the first kill of
+the player by that bot only, its lines and the match line); the match line's format, every subscription removed at the end,
+the ended World not reopened; a bot without an emote component counted; part 2's tick calling the pump only on the GS World,
+when due, with the personalities off, without allocating, and a throwing pump never reaching the game. Updated: the patch
+lists and their tests (`PatchTests`, `ZipAndSigningTests`, `PatchPlanTests`, `RemovedPatchTests`, `PcBuild20UpgradeTests`,
+`RealFpsLimitPatchTests`, `RealFastSavePatchTests`, `RealBotSpawnPatchTests`, `RealBotMercsPatchTests`, `RealBotPersonaPatchTests`,
+`RealPcPatchTests` (`botemotes` applies "alone" together with `botpersona`), `RealGameTests`' note counts: 139 and 134),
+`AndroidOutputUnchangedTests` (a `Build36Emotes` pin; the older pins leave `botemotes` out), `PcHookContractTests` (the hook),
+`GamePatchProbeTests` (the witness), `SettingsSchemaTests`/`SettingsSchemaPlatformTests` (the two keys, both platforms),
+`EmbeddedHostTests` and `PcHostWiringTests` (the keys written, the settings line, the status part, the clock, the pump
+installed), the server fixtures (they also compile BotEmoteHooks.cs).
+
+**Tests (part 3).** All four suites in the foreground with `MCVS_REQUIRE_EMBEDDED=1 MCVS_REQUIRE_REAL_CLIENT=1`: Tests 1678 (1662
+passed), Embed 1631 (1628 passed; three runs: Patcher.Pc 197, the other Patcher tests 351, the rest 1083), PcKit 64 (all
+passed), PcSpike 62 (61 passed); the solution, the embedded DLL against the APK's assemblies and the PC server DLL built with
+no error. The 20 failures are the known environmental ones (as on `a6c180d` and parts 1 and 2): 13 need the Android data pack,
+2 real-client end-to-end tests fall back to the synthetic dump, and 5 read Steam files this partial copy lacks (Tests
+`RealPcDataPackDecodes`; Embed `TheDepotTopLevelIsTheRealInstalls`, `TheDepotNamesAreTheRealOnes`, `RealPcGameLoadTests`;
+PcSpike the data view). ILVerify ran (not skipped): the helper's 48 methods on both builds, the whole Game.dll's findings
+unchanged on both (237 on Android, 1 on PC). No APK or PC kit was built for this part, and no PC end to end was run.
+
+**Defaults after this part:** parts 1 and 2's, plus `embedded.bots.emotes` normal, `embedded.bots.emoteProbe` false and
+`botemotes` in the default patch sets of the APK and of the PC install (27 patches on PC).
+
+**Not checked:** on a phone or on Windows (the game was not run): whether the player sees the icon of an enemy bot's emote,
+hears its voice line and sees the wave (data: the merc templates' `MercVOComponent.EmoteComponent` and sound labels, and the
+retail Flash UI); whether every merc's character has the emote component (the match line counts it); how often the danger
+gate drops a reaction in real play (the `danger` count); whether the kill reaction's 2 s delay clears the game's kill voice
+line (its length is data; estimate); whether the match-start greeting reaches anyone (it fires 3 s after the first bot is
+alive, possibly still in the pre-battle phase); how loud the ducking is. No claim about how often emotes are heard or how they
+feel before a device log.
+
+**Checklist (S22, part 3):** first one session with "Bot emote test" on (`embedded.bots.emoteProbe` true), 2-3 bot matches:
+does the first enemy bot wave at its first spawn (do you see the wave, hear its line, see an icon or a feed entry?), and when
+it first kills you, do you hear and see it laugh? Send the `bots: emote probe match N` lines and the `bots: emotes match N`
+lines (sent, broadcast on the GS, seen on the player's World, `emote component on N of 7 bots`). If enemy emotes are seen on
+the player's World but neither heard nor shown, or not seen there at all, say so: the fallback is ally emotes only. Then the
+probe off and the default level, 3-5 matches: did anything feel spammy or did a callout drown a fight? Do allies call out their
+ultimate? The emotes lines of those matches.
+
+**Open (part 3):** the "match won" reaction of the plan is not done (at the match end the results screen takes over; whether an
+emote is still shown there is unknown); the "the player kills near the bot" variant of Thanks is reduced to "the player killed
+an enemy that hit that bot in the last 4 s"; tuning the chances and limits from the device's emotes lines; part 4.
 
 ## Build 35 (December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1); the match-end saves: no change could be proven safe, a diagnostic line instead (part 2); the diagnostics and docs fixes of the build-34 log (part 3)
 

@@ -101,6 +101,19 @@ namespace McvsOffline.Embed.Tests.Embedded
                                 "play style and a temperament at the same average strength; needs patch 'botpersona')", bootstrap);
                 Assert.Contains("\nbot personas: none drawn yet (or no 'botpersona' patch); embedded.bots.personalities true", host.DescribeState());
                 Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.BotPersonaHooks.MatchPeriod());
+                // Build 36 part 3 (patch 'botemotes'): the two switches with their defaults, the settings line, the status part, the clock,
+                // the temperaments from part 2, and the pump installed in part 2's tick (the level is not off).
+                Assert.Contains("\"emotes\": \"normal\"", settings);
+                Assert.Contains("\"emoteProbe\": false", settings);
+                Assert.Equal(McvsOffline.BotEmoteHooks.LevelNormal, McvsOffline.BotEmoteHooks.Level);
+                Assert.False(McvsOffline.BotEmoteHooks.Probe);
+                Assert.Contains("settings embedded.bots.emotes normal, embedded.bots.emoteProbe false (bots wave, laugh and call out now and then, sent from " +
+                                "patch 'botpersona''s tick; needs patch 'botemotes')", bootstrap);
+                Assert.Contains("\nbot emotes: no match yet (or no 'botemotes' patch); embedded.bots.emotes normal, embedded.bots.emoteProbe false", host.DescribeState());
+                Assert.Equal(McvsOffline.Embedded.Diagnostics.MatchClock.Period, McvsOffline.BotEmoteHooks.MatchPeriod());
+                Assert.NotNull(McvsOffline.BotEmoteHooks.TemperamentOf);
+                Assert.NotNull(McvsOffline.BotPersonaHooks.Extension);
+                Assert.NotNull(McvsOffline.BotPersonaHooks.WorldSeen);
                 Assert.False(McvsOffline.GameHooks.AllowNativeOnlineInit("mcvs"));
                 Assert.Contains("native online SDK init requested", string.Join("\n", host.Boot.Milestones()));
                 Assert.Contains("boot: ", host.DescribeState());
@@ -139,7 +152,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string witnesses = File.ReadAllLines(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"))
                                        .Single(l => l.Contains("[embedded] patch witnesses: "));
                 Assert.Contains("[embedded] patch witnesses: botmove ", witnesses);
-                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn ", ", botmercs ", ", botpersona " }) Assert.Contains(id, witnesses);
+                foreach (string id in new[] { ", crmtables ", ", jsonnorm ", ", templates ", ", gsautosave ", ", fastsave ", ", botspawn ", ", botmercs ", ", botpersona ", ", botemotes " }) Assert.Contains(id, witnesses);
             }
             finally
             {

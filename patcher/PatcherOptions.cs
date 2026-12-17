@@ -58,12 +58,13 @@ namespace McvsOffline.Patcher
         /// with a rare budgeted same-team duplicate (Patches.BotMercsPatch; settings embedded.bots.distinctOperators,
         /// avoidPlayerOperator, duplicateOperatorChance, dataDiagnostics). Build 36 part 2: "botpersona" gives every bot a play style
         /// and a temperament at the same average strength (Patches.BotPersonaPatch; settings embedded.bots.personalities,
-        /// personalityJitter, bodyguard).
+        /// personalityJitter, bodyguard). Build 36 part 3: "botemotes" lets bots use the game's emotes now and then, calmly, sent from
+        /// botpersona's tick (Patches.BotEmotesPatch; needs "botpersona"; settings embedded.bots.emotes, emoteProbe).
         /// </summary>
         public static readonly string[] DefaultPatches =
         {
             "nativeonline", "waits", "geo", "finder", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "graphics", "targetsdk", "game",
-            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona",
+            "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes",
         };
 
         /// <summary>
@@ -75,7 +76,7 @@ namespace McvsOffline.Patcher
         public static readonly string[] OptionalPatches =
         {
             "nativeonline", "waits", "geo", "finder", "lan", "store", "signatures", "inbox", "debloat", "adminpage", "adminlink", "targetsdk", "forum",
-            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona",
+            "graphics", "game", "botmove", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes",
         };
 
         /// <summary>

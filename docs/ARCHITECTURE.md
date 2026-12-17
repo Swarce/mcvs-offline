@@ -347,6 +347,34 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   its end (captures per style). Per-bot state is keyed weakly by the blackboard; the tick caches per BT_Root whether it is on
   the GS World and otherwise samples a bot at most once per second (a new character, the kills), with no allocation per
   frame. Logs: `bots: personas match N` at the draw, `bots: persona results match N` at the match end, a status part.
+  Build 36 part 3: the tick also runs part 3's pump (`BotPersonaHooks.Extension`, set by the host when `embedded.bots.emotes` is
+  not off or the probe is on) when the time the pump asked for has come, whether or not the personalities are on, and reports
+  each BT_Root's World at its first tick (`WorldSeen`); `TemperamentOf(bb)` gives part 3 a bot's temperament.
+- `botemotes` (default, build 36 part 3, Android and PC, `patcher/Patches/BotEmotesPatch.cs`, host
+  `hosts/embedded/BotEmoteHooks.cs`; needs `botpersona` earlier in the same run). No AI uses emotes in the game (the HUD is the
+  only caller of `CharacterEmoteComponent.SendEmote`). On the GS World `SendEmote` runs `SendEmoteRequest` locally (the server
+  is its callee): the engine's limit of 3 per 2 s per character, the emitter's ultimate charge for AbilityStatus, then
+  `BroadcastEmote`, which sends Hello, Laugh and VoiceLine to every client and GroupUp, AbilityStatus, Affirmative and Thanks
+  only to the human players of the emitter's team; the broadcast leaves the GS only when it is not called while the GS
+  executes an RPC (`RemoteUtil.ShouldInvoke`). No game method changes: the patch adds `Game.McvsBotEmotes` with eight latched
+  handlers that forward the event args and a kind to `BotEmoteHooks.BotEmoteEvent` (the routed `CharacterComponent
+  .CharacterDeathEvent`, `HealthComponent.DamageEvent`, `CharacterEmoteComponent`'s spawned, unspawned and emote events, built
+  in IL with `World.AddHandler<T>`; `ZoneBasedMatchComponent.ZoneCapturedEvent` and `UpholdMatchComponent.TokenCapturedEvent`),
+  the subscriptions (`HookWorld`/`UnhookWorld` on the GS World, `HookSeen`/`UnhookSeen` for the emote event alone on the
+  player's World, `HookZone`/`HookToken` per match) and 39 typed accessors bound once as delegates; `SendEmote`,
+  `SendEmoteRequest` and `BroadcastEmote` are fingerprinted (unchanged). The handlers only record and queue; the pump, called
+  from part 2's tick on the GS World's game thread, polls the bots once per second (first spawn, ultimate charge, whether each
+  bot's awareness saw a target) and sends at most one due emote; `Send` refuses outside the pump. The emote component is taken
+  from its spawned event (the character found as the game does: the first `CharacterComponent` of its GameObject and its
+  parents) and kept in a weak table. The reaction model (`BotEmoteHooks.Director`, pure, seeded): one bot at most per event; a
+  silence-heavy draw (base chance × level × temperament × fatigue); per-bot cooldown and budget, match budget, a cap per
+  rolling minute for the whole match (normal 3, ally first-person lines included), a minimum spacing, one ultimate callout per
+  ally bot per 4 minutes; at send time alive first (`NeedHealing` reads the bot's health), no panic or healing need, no target
+  seen in the last 1.5 s, the player without damage taken or dealt in the last 4 s (except a bot's reaction to killing the
+  player), a stale AbilityStatus (the ultimate used meanwhile) dropped; reactions to a kill start 2 to 3.5 s after it (the
+  game's own kill voice line plays at once). Per-match state is keyed by the GS World (weakly) and closed at the match end or
+  when a new GS World appears; every subscription is removed then. Logs: `bots: emotes match N` at the match end, the probe
+  lines, a status part.
 - `waits` (default, hardening with no observed trigger): the pumping `TaskExtension.WaitAndWork` helpers wait in 100 ms
   slices (`WaitAny(handles, 100)`). This bounds the two wake-up gaps in the shipped code: a context re-enabled by
   `World.OnLoadedScene` raises no `WorkItemAdded`, and the `NativeTaskAdded` accessors install and remove the native
@@ -547,7 +575,7 @@ from the background has its last minutes counted (nothing runs at a normal PC ex
 snapshots gets a CPU baseline at the watchdog's start and when the hitch probe is armed (the first HITCH snapshot's list was
 always empty). The `[exit]` history prints UTC with a `Z`. `CrashReporter` names each written report in bootstrap.log and the
 status line counts them. `GamePatchProbe.LaterWitnesses` reads the classes of `botmove`, `crmtables`, `jsonnorm`, `templates`,
-`gsautosave`, `fastsave`, `botspawn` and (build 36) `botmercs` and `botpersona` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
+`gsautosave`, `fastsave`, `botspawn` and (build 36) `botmercs`, `botpersona` and `botemotes` from the loaded assemblies for one `[embedded] patch witnesses:` line (the kit's install
 and verify do not check them). Android: each CPU cluster's `scaling_max_freq` (the cap now) and the CPU the game thread last ran
 on (`/proc/self/task/<tid>/stat` field 39) are read with the frequencies, on the watchdog thread. The status line's large
 normalizes are counted by the section whose `IsModified` handed them to the game's compare.

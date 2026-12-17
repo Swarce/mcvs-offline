@@ -127,6 +127,26 @@ namespace McvsOffline
         /// <summary>Tests: the seed of a match's draw (null: from the clock).</summary>
         internal static Func<int> Seed;
 
+        /// <summary>
+        /// Build 36 part 3 ('botemotes'): called from the tick on the GS World (the game thread, never inside an RPC) with a bot's
+        /// blackboard and the Stopwatch time when the time it last asked for has come; returns the time of its next call. Runs whether
+        /// or not the personalities are on. Null (the default): nothing; the host sets it to <c>BotEmoteHooks.Pump</c>.
+        /// </summary>
+        public static Func<object, long, long> Extension { get; set; }
+
+        /// <summary>Build 36 part 3: (root, its World, on the GS?) at a BT_Root's first tick (the host: <c>BotEmoteHooks.WorldSeen</c>).</summary>
+        public static Action<object, object, bool> WorldSeen { get; set; }
+
+        private static long extensionDue;   // the game thread only
+
+        /// <summary>The bot's temperament for part 3 (by its blackboard): the <see cref="Temperament"/> value, or -1 when it has no persona.</summary>
+        public static int TemperamentOf(object blackBoard)
+        {
+            BotState s;
+            if (blackBoard == null || !bots.TryGetValue(blackBoard, out s) || s.Persona == null) return -1;
+            return (int)s.Persona.Temperament;
+        }
+
         // =========================================================================================== the personas (pure)
 
         public enum Style
@@ -664,18 +684,35 @@ namespace McvsOffline
         /// </summary>
         public static void BotPersonaTick(object root)
         {
-            if (!enabled || root == null) return;
+            if (root == null) return;
+            Func<object, long, long> extension = Extension;
+            if (!enabled && extension == null) return;
             RootState r;
             if (roots.TryGetValue(root, out r))
             {
                 if (!r.Server) return;
                 long now = Stopwatch.GetTimestamp();
-                if (now < r.NextSample) return;
+                if (extension != null && now >= extensionDue) RunExtension(extension, r.BlackBoard, now);
+                if (!enabled || now < r.NextSample) return;
                 r.NextSample = now + sampleTicks;
                 Sample(r.BlackBoard);
                 return;
             }
             FirstTick(root);
+        }
+
+        /// <summary>Part 3's pump (<see cref="Extension"/>): asked again in a quarter of a second unless it names its next time. Never throws.</summary>
+        private static void RunExtension(Func<object, long, long> extension, object blackBoard, long now)
+        {
+            extensionDue = now + sampleTicks / 4;
+            try
+            {
+                long next = extension(blackBoard, now);
+                if (next > now) extensionDue = next;
+            }
+            catch (Exception)
+            {
+            }
         }
 
         /// <summary>
@@ -738,6 +775,8 @@ namespace McvsOffline
                 if (r.Server) r.BlackBoard = b.RootBlackBoard(root);
                 if (r.Server && r.BlackBoard == null) return;   // not ready yet: asked again next frame
                 roots.Add(root, r);
+                Action<object, object, bool> seen = WorldSeen;
+                if (seen != null && world != null) seen(root, world, r.Server);
             }
             catch (Exception)
             {
@@ -1307,6 +1346,9 @@ namespace McvsOffline
             Interlocked.Exchange(ref jitterBits, BitConverter.DoubleToInt64Bits(DefaultJitter));
             Seed = null;
             MatchPeriod = null;
+            Extension = null;
+            WorldSeen = null;
+            extensionDue = 0;
         }
 
         /// <summary>Tests: a bot's state (null when none).</summary>

@@ -224,7 +224,9 @@ namespace McvsOffline.Patcher.Pc
             "                        operator no other player of the match uses, with a rare same-team duplicate; settings.json\n" +
             "                        embedded.bots.distinctOperators false gives the game's own order; botpersona: every\n" +
             "                        bot gets a play style and a temperament at the same average strength; settings.json\n" +
-            "                        embedded.bots.personalities false gives every bot the game's settings)\n" +
+            "                        embedded.bots.personalities false gives every bot the game's settings; botemotes:\n" +
+            "                        bots wave, laugh and call out now and then, calmly; settings.json\n" +
+            "                        embedded.bots.emotes off stops them)\n" +
             "  --dry-run             verify every patch site and print the SHA-256 of every file, write nothing\n" +
             "  --force               install on a build that is not the verified 6372049 (sites are still verified)\n" +
             "  --remove-data --yes   uninstall also deletes McvsOffline\\ (saves, settings, logs)\n\n" +

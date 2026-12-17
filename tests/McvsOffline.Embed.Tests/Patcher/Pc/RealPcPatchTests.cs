@@ -124,7 +124,9 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             foreach (IlPatch patch in plan)
             {
                 var notes = new List<string>();
-                Dictionary<string, byte[]> alone = RealPc.Patch(pc, PcHookServer.Compile(), notes, Pc, patch);
+                // Build 36 part 3: 'botemotes' needs 'botpersona' (its tick) earlier in the same run, so it goes with it.
+                IlPatch[] run = patch is BotEmotesPatch ? new IlPatch[] { new BotPersonaPatch(), patch } : new[] { patch };
+                Dictionary<string, byte[]> alone = RealPc.Patch(pc, PcHookServer.Compile(), notes, Pc, run);
                 Assert.Equal(new[] { patch.AssemblyFile }, alone.Keys);
                 Assert.NotEmpty(notes);
                 output.WriteLine(patch.Id + ": " + string.Join(" | ", notes));

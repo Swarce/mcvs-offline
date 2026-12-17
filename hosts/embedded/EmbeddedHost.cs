@@ -270,6 +270,7 @@ namespace McvsOffline.Embedded
                 sb.Append('\n').Append(GameDataHooks.Describe());
                 sb.Append('\n').Append(BotMercHooks.Describe());
                 sb.Append('\n').Append(BotPersonaHooks.Describe());
+                sb.Append('\n').Append(BotEmoteHooks.Describe());
                 sb.Append('\n').Append(GraphicsHooks.Describe());
                 string args = argsWarning;
                 if (args != null) sb.Append('\n').Append(args);
@@ -442,6 +443,10 @@ namespace McvsOffline.Embedded
             // Build 36 part 2 (patch 'botpersona'): the personas line when a match's personas are drawn, the results line when it ends.
             BotPersonaHooks.Configure(line => dataLog.Info(line));
             BotPersonaHooks.MatchPeriod = () => MatchClock.Period;
+            // Build 36 part 3 (patch 'botemotes'): the emotes line when a match ends; the bots' temperaments come from part 2.
+            BotEmoteHooks.Configure(line => dataLog.Info(line));
+            BotEmoteHooks.MatchPeriod = () => MatchClock.Period;
+            BotEmoteHooks.TemperamentOf = BotPersonaHooks.TemperamentOf;
             // Build 33 (issue #21): the json normalize line names the thread and the status line counts the saves per match.
             // Build 34: the matches are the GS Worlds' (MatchClock: from a GS World's creation until the player left it; a volatile
             // read), not the GS lobbyconfigs requests (two per automatch); a match's closing lines are written when it ends.
@@ -452,6 +457,7 @@ namespace McvsOffline.Embedded
                 GameHooks.MatchPeriodChanged(before, now);
                 BotMercHooks.MatchPeriodChanged(before, now);
                 BotPersonaHooks.MatchPeriodChanged(before, now);
+                BotEmoteHooks.MatchPeriodChanged(before, now);
             };
             GameDataHooks.MatchPeriod = () => MatchClock.Period;
             GameDataHooks.PeriodSpan = MatchClock.Span;
@@ -794,6 +800,14 @@ namespace McvsOffline.Embedded
                      BotPersonaHooks.Jitter.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + ", " + BotPersonaHooks.BodyguardKey + " " +
                      (bodyguardOn ? "true" : "false") + (personalities ? " (each bot gets a play style and a temperament at the same average strength; needs patch 'botpersona')"
                                                                        : " (every bot keeps the game's settings)"));
+            // Build 36 part 3 (patch 'botemotes'): the emotes are sent from part 2's tick (BotPersonaHooks.Extension), installed only
+            // when there is something to send, so "off" without the probe costs nothing per frame.
+            BotEmoteHooks.ConfigureBotEmotes(Settings.GetString(BotEmoteHooks.LevelKey, BotEmoteHooks.DefaultLevel), Settings.GetBool(BotEmoteHooks.ProbeKey, false));
+            BotPersonaHooks.Extension = BotEmoteHooks.Active ? BotEmoteHooks.Pump : (Func<object, long, long>)null;
+            BotPersonaHooks.WorldSeen = BotEmoteHooks.Active ? BotEmoteHooks.WorldSeen : (Action<object, object, bool>)null;
+            Log.Info("settings " + BotEmoteHooks.LevelKey + " " + BotEmoteHooks.LevelName + ", " + BotEmoteHooks.ProbeKey + " " + (BotEmoteHooks.Probe ? "true" : "false") +
+                     (BotEmoteHooks.Level == BotEmoteHooks.LevelOff ? " (bots never emote" + (BotEmoteHooks.Probe ? ", except the probe" : "") + ")"
+                                                                    : " (bots wave, laugh and call out now and then, sent from patch 'botpersona''s tick; needs patch 'botemotes')"));
         }
 
         /// <summary>
@@ -1355,6 +1369,9 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(BotPersonaHooks.PersonalitiesKey, true);
             changed |= AddDefault(BotPersonaHooks.JitterKey, BotPersonaHooks.DefaultJitter);
             changed |= AddDefault(BotPersonaHooks.BodyguardKey, false);
+            // Build 36 part 3 (patch 'botemotes'): both platforms; calm emotes, no probe.
+            changed |= AddDefault(BotEmoteHooks.LevelKey, BotEmoteHooks.DefaultLevel);
+            changed |= AddDefault(BotEmoteHooks.ProbeKey, false);
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS

@@ -141,6 +141,15 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             ["Game.dll"] = new[] { "915f922fb0645ae41c34aa206d2f61d29d67716dd969ff7af5ec81eb30c87954", "ead9d23736eec4da710e8113d308bc1f7a9e397f3455972d071f2672d22afd5c", "11fafe05aec076176fd52e638b8ebfa0a75aa52cf9126632e968f2de72a1d2ea" },
         };
 
+        /// <summary>
+        /// Build 36 (part 3): Game.dll also patched by 'botemotes' (no game method changes; the McvsBotEmotes helper with its event
+        /// handlers, subscriptions and typed accessors, a reference to BotEmoteHooks.BotEmoteEvent); every other file is build 35's.
+        /// </summary>
+        private static readonly Dictionary<string, string[]> Build36Emotes = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["Game.dll"] = new[] { "39c0f8cc30fb7aa5fb3f5b669052ec7ba3c9cbb0b8d5b53e6ef6b7e5e5fae7f9", "e10b436dd56bd30603506e1a9ccd168055d9fda385a86eed4589ca987c2675f0", "a864467e58f7e8e00a313a160e987bc6e9b1d1832e745e756c8884107be4bd42" },
+        };
+
         private readonly ITestOutputHelper output;
 
         public AndroidOutputUnchangedTests(ITestOutputHelper output)
@@ -154,7 +163,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         {
             string refs = Refs();
             if (refs == null) return;
-            AssertOutput(PatchDefault(refs, true, true, "inbox", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona"), Expected);
+            AssertOutput(PatchDefault(refs, true, true, "inbox", "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes"), Expected);
         }
 
         /// <summary>
@@ -216,7 +225,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         }
 
         /// <summary>The build-30 and later default patches (hitch fixes): the earlier tests leave them out and keep their pinned values.</summary>
-        private static readonly string[] Build30Patches = { "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona" };
+        private static readonly string[] Build30Patches = { "crmtables", "jsonnorm", "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes" };
 
         /// <summary>
         /// Build 30's default set: build 26's output except Gameloft.Engine.dll ('crmtables': Database.set_Changer and the
@@ -231,7 +240,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             if (refs == null) return;
             Assert.Contains("crmtables", new PatcherOptions().Patches);
             Assert.Contains("jsonnorm", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "templates", "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -264,7 +273,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("templates", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "gsautosave", "fastsave", "botspawn", "botmercs", "botpersona", "botemotes");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -288,7 +297,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("gsautosave", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "fastsave", "botspawn", "botmercs", "botpersona");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "fastsave", "botspawn", "botmercs", "botpersona", "botemotes");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -315,7 +324,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("fastsave", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "botspawn", "botmercs", "botpersona");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "botspawn", "botmercs", "botpersona", "botemotes");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -343,7 +352,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("botspawn", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "botmercs", "botpersona");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "botmercs", "botpersona", "botemotes");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -375,7 +384,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("botmercs", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "botpersona");
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "botpersona", "botemotes");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -408,7 +417,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             string refs = Refs();
             if (refs == null) return;
             Assert.Contains("botpersona", new PatcherOptions().Patches);
-            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false);
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false, "botemotes");
             var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
             foreach (var pair in Build21) expected[pair.Key] = pair.Value;
             foreach (var pair in Build30) expected[pair.Key] = pair.Value;
@@ -426,6 +435,39 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             {
                 Assert.NotNull(game.GetType(BotPersonaPatch.HelperNamespace + "." + BotPersonaPatch.HelperType));
                 Assert.NotNull(game.GetType(BotMercsPatch.HelperNamespace + "." + BotMercsPatch.HelperType));
+            }
+        }
+
+        /// <summary>
+        /// Build 36's default set (part 3): build 36 part 2's output except Game.dll ('botemotes' adds the Game.McvsBotEmotes helper: the
+        /// event handlers, the subscriptions and the typed accessors, and a reference to BotEmoteHooks.BotEmoteEvent; no game method
+        /// changes; the method fingerprints cover the new helper too), pinned in <see cref="Build36Emotes"/>; every other file is build 35's.
+        /// </summary>
+        [Fact]
+        public void TheBuild36Part3DefaultOutputIsThePart2OutputPlusTheBotEmotesPatch()
+        {
+            string refs = Refs();
+            if (refs == null) return;
+            Assert.Contains("botemotes", new PatcherOptions().Patches);
+            Dictionary<string, byte[]> patched = PatchDefault(refs, false, false);
+            var expected = new Dictionary<string, string[]>(Expected, StringComparer.Ordinal);
+            foreach (var pair in Build21) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build30) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build31) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build32) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build33) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build34) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build35) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build36) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build36Persona) expected[pair.Key] = pair.Value;
+            foreach (var pair in Build36Emotes) expected[pair.Key] = pair.Value;
+            AssertOutput(patched, expected);
+            Assert.NotEqual(Build36Persona["Game.dll"][0], Build36Emotes["Game.dll"][0]);
+            Assert.NotEqual(Build36Persona["Game.dll"][2], Build36Emotes["Game.dll"][2]);
+            using (ModuleDefinition game = ModuleDefinition.ReadModule(new MemoryStream(patched["Game.dll"]), new ReaderParameters { InMemory = true }))
+            {
+                Assert.NotNull(game.GetType(BotEmotesPatch.HelperNamespace + "." + BotEmotesPatch.HelperType));
+                Assert.NotNull(game.GetType(BotPersonaPatch.HelperNamespace + "." + BotPersonaPatch.HelperType));
             }
         }
 
@@ -475,7 +517,8 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
                                                     FixtureCompiler.RepoSource("hosts", "embedded", "PortHooks.cs"),
                                                     FixtureCompiler.RepoSource("hosts", "embedded", "GameDataHooks.cs"),
                                                     FixtureCompiler.RepoSource("hosts", "embedded", "BotMercHooks.cs"),
-                                                    FixtureCompiler.RepoSource("hosts", "embedded", "BotPersonaHooks.cs"));
+                                                    FixtureCompiler.RepoSource("hosts", "embedded", "BotPersonaHooks.cs"),
+                                                    FixtureCompiler.RepoSource("hosts", "embedded", "BotEmoteHooks.cs"));
             var ids = new PatcherOptions().Patches;
             foreach (string id in without) Assert.True(ids.Remove(id), id + " is not a default patch");
             List<IlPatch> patches = ApkPatcher.SelectPatches(ids);

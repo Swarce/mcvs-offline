@@ -311,8 +311,11 @@ team (setting "Chance of a repeated operator in a team", 0.02 per bot). The log 
 operators, and once per start a line about the game's bot data, which the next parts (personalities, emotes, cheaper bot
 profiles) depend on. Its second part gives every bot a play style and a temperament (setting "Bot personalities", on by
 default): bots of one match behave differently from one another, at the same average strength (aim still follows the game's
-difficulty for your level, only spread a little inside each team), and react to how the match goes. Not tried on a phone or
-on Windows yet.
+difficulty for your level, only spread a little inside each team), and react to how the match goes. Its third part lets
+bots use the game's emotes now and then (setting "Bot emotes", normal by default): an enemy bot may wave or sometimes laugh
+after it killed you, ally bots may call out their ultimate, a capture or a thank-you; silence is the usual outcome, never
+while you are fighting, and at most 3 emotes per minute for the whole match on "normal". The log gets one line per match
+with the emote counts. Not tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

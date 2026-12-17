@@ -581,9 +581,11 @@ namespace McvsOffline
             SyntaxTree mercs = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotMercHooks.cs"), parse);
             // Build 36 part 2: the bot persona hooks ('botpersona') too (System only).
             SyntaxTree persona = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotPersonaHooks.cs"), parse);
+            // Build 36 part 3: and the bot emote hooks ('botemotes').
+            SyntaxTree emotes = CSharpSyntaxTree.ParseText(FixtureCompiler.RepoSource("hosts", "embedded", "BotEmoteHooks.cs"), parse);
             var bcl = new List<MetadataReference> { MetadataReference.CreateFromFile(Path.Combine(refs, "mscorlib.dll")) };
             if (File.Exists(Path.Combine(refs, "System.dll"))) bcl.Add(MetadataReference.CreateFromFile(Path.Combine(refs, "System.dll")));
-            CSharpCompilation compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, data, mercs, persona }, bcl,
+            CSharpCompilation compilation = CSharpCompilation.Create("McvsOffline.Server", new[] { tree, data, mercs, persona, emotes }, bcl,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
             using (var stream = new MemoryStream())
             {

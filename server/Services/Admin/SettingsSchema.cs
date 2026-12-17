@@ -223,6 +223,19 @@ namespace McvsOffline.Server.Services.Admin
         public const string BotBodyguardKey = "embedded.bots.bodyguard";
 
         /// <summary>
+        /// Build 36 part 3 (patch 'botemotes'): how often bots use the game's emotes (wave, laugh, voice line, and for ally bots the
+        /// team callouts): off, calm, normal (the default: at most 3 per minute for the whole match, ally callouts included, silence
+        /// the usual outcome) or lively. Read by the embedded host at start (McvsOffline.BotEmoteHooks). Both platforms.
+        /// </summary>
+        public const string BotEmotesKey = "embedded.bots.emotes";
+
+        /// <summary>
+        /// Build 36 part 3 (patch 'botemotes'): a device test (default false): the first enemy bot of a match waves at its first spawn
+        /// and laughs at its first kill of the player, outside the limits, and the log says whether each was sent. Both platforms.
+        /// </summary>
+        public const string BotEmoteProbeKey = "embedded.bots.emoteProbe";
+
+        /// <summary>
         /// Read by the embedded host (AdminHost.SettingsMenuTrim) each time the game's Settings menu opens: SOCIAL MEDIA, FORUM,
         /// CUSTOMER CARE (and MORE GAMES) hidden and the tiles left centred (docs/design/settings-menu.md §3.2). Both platforms.
         /// </summary>
@@ -878,6 +891,17 @@ namespace McvsOffline.Server.Services.Admin
                 Bool("gameplay", BotBodyguardKey, "A bodyguard bot in your team", false, Restart,
                      "On: one bot of your own team may be a bodyguard that follows you and protects you. Off (the default): no "
                      + "bodyguard. Enemy bots never follow or protect anyone. Needs 'Bot personalities' on."),
+                // Read by the embedded host at start (BotEmoteHooks.ConfigureBotEmotes; patch 'botemotes', build 36).
+                Choice("gameplay", BotEmotesKey, "Bot emotes", "normal", Restart,
+                       "How often bots use the game's emotes. An enemy bot may wave or laugh after it killed you; ally bots may call out "
+                       + "their ultimate, a capture or a thank-you. Most of the time a bot stays silent, never while you are fighting. "
+                       + "Normal (the default): at most 3 per minute for the whole match. Calm: at most 1 per minute. Lively: up to 5 per "
+                       + "minute. Off: bots never emote. While an emote's voice line plays, the game lowers its other sounds a little. Needs "
+                       + "a build with the 'botemotes' patch (build 36 or later).",
+                       "off", "calm", "normal", "lively"),
+                Bool("gameplay", BotEmoteProbeKey, "Bot emote test", false, Restart,
+                     "A test for bug reports: the first enemy bot of each match waves when it first appears and laughs the first time "
+                     + "it kills you, and the log says whether each was sent. Off (the default) for normal play."),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "

@@ -206,6 +206,16 @@ bodyguard bot in your team** (`embedded.bots.bodyguard`, off); each applies at t
 personas match N: ...` line per match and one `[game] bots: persona results match N: ...` line at its end (style names and
 counts only). The patch edits `Game.dll`, which the install already redirects. Not tried on Windows yet.
 
+**Bot emotes (build 36).** The `botemotes` patch (in the default set, the 27th; it needs `botpersona`) lets bots use the
+game's emotes now and then: an enemy bot may wave or sometimes laugh after it killed you, ally bots may call out their
+ultimate (at most once per bot every 4 minutes), a capture or a thank-you. Most events get no emote, never while a bot is in
+danger or while you are fighting (you took or dealt damage in the last 4 seconds; a bot that just killed you is the
+exception), and on "normal" there are at most 3 per minute for the whole match, ally callouts included. Settings › Gameplay:
+**Bot emotes** (`embedded.bots.emotes`: off, calm, normal (the default), lively) and **Bot emote test**
+(`embedded.bots.emoteProbe`, off: the first enemy bot of each match waves when it first appears and laughs the first time it
+kills you, for a bug report); each applies at the next start. The log gets one `[game] bots: emotes match N: ...` line at the
+end of a match (counts only). The patch edits `Game.dll`, which the install already redirects. Not tried on Windows yet.
+
 **Physics step timing (build 33).** The `physics:` part of every `[status]` line now counts the physics steps on the game
 thread and on other threads (their time, the waits at the step gate, the steps that overlapped) for the whole start and
 the current match, and each match ends with one `[game] physics: match N (...)` line (since build 34 when the match ends,
@@ -220,7 +230,7 @@ the `[status]` lines say `device: not measured on this platform`, and the other 
 **More log lines (build 35).** Minimizing the game (or opening the MCVS Encore page) writes one `[status] at a pause (...)`
 line and writes the log files out, so minimize the game before you copy `McvsOffline\logs\` (closing the game writes
 nothing: no code runs at its exit). One `[embedded] patch witnesses: botmove yes, crmtables yes, jsonnorm yes, templates yes,
-gsautosave yes, fastsave yes, botspawn yes` line (since build 36 also `botmercs yes, botpersona yes`) names the patches the `[boot] patches:`
+gsautosave yes, fastsave yes, botspawn yes` line (since build 36 also `botmercs yes, botpersona yes, botemotes yes`) names the patches the `[boot] patches:`
 line does not (a patch your install did not apply says `off (not applied)`); the kit's `verify` does not check these yet. Every error report written to
 `McvsOffline\logs\` gets a `[crash] report written: <file>` line, and the `[status]` lines count them (`exception reports
 written: N`).
