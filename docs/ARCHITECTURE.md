@@ -315,11 +315,13 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   allocation of ours per call; the game's own `ActivePlayers` enumerator is the only allocation. Per-bot state lives in a
   `ConditionalWeakTable` keyed by the bot's PlayerComponent; the match is the GS World (held by a `WeakReference`), closed
   at `MatchClock`'s period change or when a new GS World appears; a dead bot's refresh on a closed match's World gets the
-  game's results and opens no new match (the operators line shows each player's merc at the last bot event, not at the
-  match end). Off the GS World (`SceneExtentions.IsServer` false) every
+  game's results and opens no new match. Since build 38 the operators line is one look at every player of the match's GS
+  World at the match clock's period change (ConfirmedMercId, else the merc it is about to play), whatever the switch, with
+  "snapshot at +N s"; a match closed by a new World keeps the last look a hook took. Off the GS World (`SceneExtentions.IsServer` false) every
   hook returns the game's result. Settings `embedded.bots.distinctOperators` (true; false = the game's order, the operators line
   still written), `embedded.bots.avoidPlayerOperator` (true), `embedded.bots.duplicateOperatorChance` (0.02, clamped 0-1),
-  `embedded.bots.dataDiagnostics` (true). Log lines: one `bots: operators match N: Arc [...], Korp [...]; distinct n/7 bots;
+  `embedded.bots.dataDiagnostics` (false since build 38; a stored true without `embedded.bots.dataDiagnosticsVersion` is
+  turned off once by `EmbeddedHost.AddEmbeddedDefaults`). Log lines: one `bots: operators match N: Arc [...], Korp [...]; distinct n/7 bots;
   same-team duplicates ... (chance ..., granted ...); realized so far k of m matches (...); pool ...; re-picks while dead:
   clash j, cooldown k; cooldown swaps s (routed r); orderings ...` line per match (merc ids and team names only, the player's
   marked `player merc`; at most 200 per process), a status part `bot operators: ...`, and once per start a `bots: data` line
@@ -634,6 +636,19 @@ status line counts them. `GamePatchProbe.LaterWitnesses` reads the classes of `b
 and verify do not check them). Android: each CPU cluster's `scaling_max_freq` (the cap now) and the CPU the game thread last ran
 on (`/proc/self/task/<tid>/stat` field 39) are read with the frequencies, on the watchdog thread. The status line's large
 normalizes are counted by the section whose `IsModified` handed them to the game's compare.
+Build 38 part 2 (no IL change): the Downloads copies (`PublicMirror.CopyNow`) are also made at once by the exit's "flush the
+logs" step, after each saved settings POST (`IAdminLogCopy`, optional on the `IAdminHost`), after each page report and at the
+start of each pause (one worker thread); each status line (periodic and at a pause) carries the device monitor's readings
+since the previous one (`DeviceMonitor.TakeWindow`: mean MHz, lowest cap, the game thread's share on the fastest cluster;
+Android only); `MatchClock` names a match's level (`World.CurrentLevelPath`) on its closing line; `SlowHookCalls` gives one
+`bots: slow hook calls match N` line with the time and kind of every timed bot hook call of 8 ms or more (the hook files reach
+it through a `SlowCall` delegate); the watchdog reads the background flags during a page lease, so a background that began
+under the lease still gets its lines; the settings page sends one `POST page/report` when it hides (`PageReportApi`, one INFO
+line per report, at most 50 per start). Build 38 review: the in-game browser pauses the game's activity (`Interrupted` is
+true under the page on Android), so the watchdog does not read the background flags under the lease while the browser is
+open, and after the lease a flag still set counts as a background only after a 3 s grace; `page/report` does not renew the
+page lease; the exit copy waits for the mirror's lock only for what is left of the flush's 2000 ms; the mirror's first scan
+at a start covers the previous session's copies again.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

@@ -65,6 +65,7 @@ namespace McvsOffline.Tests.Admin
             "admin.ui", "admin.session.open", "admin.ping", "admin.status", "admin.settings.get", "admin.settings.set", "admin.codes",
             "admin.saves.list", "admin.saves.backups", "admin.saves.export", "admin.saves.importFiles", "admin.saves.paste",
             "admin.saves.stage", "admin.saves.unstage", "admin.logs.list", "admin.logs.tail", "admin.logs.zip",
+            "admin.page.report",   // build 38: the page session report
         };
 
         private readonly ITestOutputHelper output;
@@ -348,6 +349,28 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal("reduced", Nested(settings, SettingsSchema.MotionKey));
             Assert.Equal(false, Nested(settings, SettingsSchema.DistinctOperatorsKey));
             Assert.Equal("off", Nested(settings, SettingsSchema.BotEmotesKey));
+            // Build 38: the spawn speedups are Faster match start's, which Dynamic bots off leaves on; the emote test stays off.
+            foreach (string key in new[] { SettingsSchema.FastSpawnKey, SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotCheapUnlockKey })
+                Assert.NotEqual((object)false, NestedOrNull(settings, key));
+            Assert.NotEqual((object)true, NestedOrNull(settings, SettingsSchema.BotEmoteProbeKey));
+
+            // Build 38: the hidden page's session report is one INFO line of the server log (the harness's phone-portrait size).
+            Assert.True(live.Context.Logger.Flush(5000));
+            string serverLog = string.Join("\n", Directory.GetFiles(live.Context.DataDir, "server.log", SearchOption.AllDirectories).Select(File.ReadAllText));
+            Assert.Contains("INFO  [admin] admin: page report 1 of this start (the page hid; its report 1): boot ", serverLog);
+            Assert.Contains("; layout phone portrait, viewport 409x689; look frosted (blur @supports: not testable), motion reduced; page errors 0; frames: ", serverLog);
+        }
+
+        private static object NestedOrNull(Dictionary<string, object> root, string key)
+        {
+            object node = root;
+            foreach (string part in key.Split('.'))
+            {
+                var map = node as Dictionary<string, object>;
+                if (map == null || !map.ContainsKey(part)) return null;
+                node = map[part];
+            }
+            return node;
         }
 
         /// <summary>A dotted key of settings.json, which stores "a.b" as {"a": {"b": …}}.</summary>

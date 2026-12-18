@@ -47,6 +47,16 @@ namespace McvsOffline.Server.Services.Admin
         List<string> RecentProblems(int max);
     }
 
+    /// <summary>
+    /// Build 38: optional on an <see cref="IAdminHost"/> (the embedded host's): the log lines just written matter (a settings save,
+    /// the page's session report), so copy the logs where the player can read them (Download/MCVS-Offline on Android) soon, off
+    /// the calling thread. Never throws, never blocks.
+    /// </summary>
+    public interface IAdminLogCopy
+    {
+        void LogsChanged();
+    }
+
     public sealed class AdminHostInfo
     {
         public string Platform { get; set; }          // "android", "windows", "directory"

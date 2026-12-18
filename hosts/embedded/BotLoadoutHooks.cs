@@ -76,6 +76,9 @@ namespace McvsOffline
         private static volatile bool bindTried;
         // ---- the current room (under gate; only the room's thread calls in)
         private static Room room;
+
+        /// <summary>Build 38 review: the number of the current room once a bot of it was generated or faulted, else 0 (read without the lock).</summary>
+        private static volatile int generatedRoom;
         [ThreadStatic] private static Prepared pending;
         // ---- generated bot profiles, weakly keyed by the bot's profile component (for L3)
         private static ConditionalWeakTable<object, BotRecord> generated = new ConditionalWeakTable<object, BotRecord>();
@@ -550,6 +553,7 @@ namespace McvsOffline
                     {
                         r.Generated++;
                         r.WriteTicks += Stopwatch.GetTimestamp() - started;
+                        if (ReferenceEquals(r, room)) generatedRoom = r.Number;
                     }
                 }
                 return true;
@@ -708,18 +712,20 @@ namespace McvsOffline
         /// Build 37 review: whether this patch gave at least one bot of room <paramref name="roomNumber"/> a generated profile so far
         /// (a fault counts, as on the room's part). Asked by the host's slow-bot line during the room; the room is not forgotten.
         /// </summary>
+        /// <remarks>
+        /// Build 38 review: no lock. The watchdog's STALL and HITCH snapshot asks this (GameDataHooks.SpawnContext) while the game
+        /// thread may hold <c>gate</c> (the one-time bind by reflection at the first room); the snapshot must not wait for it. The
+        /// room number is written under the lock where a bot of the room is generated or faults, and cleared where the room is
+        /// forgotten.
+        /// </remarks>
         public static bool RoomGenerated(int roomNumber)
         {
-            lock (gate)
-            {
-                Room r = room;
-                return r != null && r.Number == roomNumber && (r.Generated > 0 || r.Faults > 0);
-            }
+            return roomNumber > 0 && generatedRoom == roomNumber;
         }
 
         /// <summary>
         /// The host (GameDataHooks' room line, patch 'botspawn') asks at the end of CloseRoom <paramref name="roomNumber"/>: "profile:
-        /// generated (...)" or "profile: copied (reason)", or null when this patch saw no bot in that room. Forgets the room.
+        /// generated (...)" or "profile: the full profile (reason)", or null when this patch saw no bot in that room. Forgets the room.
         /// </summary>
         public static string RoomProfilePart(int roomNumber)
         {
@@ -730,6 +736,7 @@ namespace McvsOffline
                 r = room;
                 if (r == null || r.Number != roomNumber) return null;
                 room = null;
+                generatedRoom = 0;
             }
             try
             {
@@ -748,7 +755,8 @@ namespace McvsOffline
             sb.Append("profile: ");
             if (r.Generated == 0 && r.Faults == 0)
             {
-                sb.Append("copied (").Append(r.CopyReason ?? "no bot reached the fill").Append(')');
+                // Build 38: "the full profile" (the player's whole profile for each bot); "copies" means only botspawn's copies of the shared read.
+                sb.Append("the full profile (").Append(r.CopyReason ?? "no bot reached the fill").Append(')');
                 return sb.ToString();
             }
             sb.Append("generated");
@@ -767,7 +775,7 @@ namespace McvsOffline
             if (!cheapUnlockOn) sb.Append(" (" + CheapUnlockKey + " false)");
             sb.Append("; profiles initialized before InitBotPlayer ").Append(r.InitializedBeforeUnlock.ToString(CultureInfo.InvariantCulture)).Append(" of ")
               .Append(r.UnlockCalls.ToString(CultureInfo.InvariantCulture)).Append(')');
-            if (r.Copied > 0) sb.Append("; copied ").Append(r.Copied.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(r.CopyReason ?? "?").Append(')');
+            if (r.Copied > 0) sb.Append("; the full profile for ").Append(r.Copied.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(r.CopyReason ?? "?").Append(')');
             if (r.Faults > 0) sb.Append("; a fault while filling ").Append(r.Faults.ToString(CultureInfo.InvariantCulture)).Append(" (those bots keep DefaultProfile.tx's own values)");
             return sb.ToString();
         }
@@ -821,7 +829,11 @@ namespace McvsOffline
             lock (gate)
             {
                 faults++;
-                if (r != null && filled) r.Faults++;
+                if (r != null && filled)
+                {
+                    r.Faults++;
+                    if (ReferenceEquals(r, room)) generatedRoom = r.Number;
+                }
                 if (latch == null) latch = e.GetType().Name + " while " + what;
                 if (!faultLogged)
                 {
@@ -833,7 +845,7 @@ namespace McvsOffline
             if (line != null) Info(line);
         }
 
-        /// <summary>"bot loadouts: generated 14 bots in 2 rooms, copied 0; ...".</summary>
+        /// <summary>"bot loadouts: 2 rooms, generated 14 bots, the full profile 0; ...".</summary>
         public static string Describe()
         {
             lock (gate)
@@ -842,7 +854,7 @@ namespace McvsOffline
                                   WeaponVarietyKey + " " + (weaponVarietyOn ? "true" : "false") + ", " + CheapUnlockKey + " " + (cheapUnlockOn ? "true" : "false");
                 if (roomsSeen == 0) return "bot loadouts: no bot room yet (or no 'botloadout' patch); " + settings;
                 return "bot loadouts: " + roomsSeen.ToString(CultureInfo.InvariantCulture) + (roomsSeen == 1 ? " room, " : " rooms, ") + "generated " +
-                       botsGenerated.ToString(CultureInfo.InvariantCulture) + " bots, copied " + botsCopied.ToString(CultureInfo.InvariantCulture) +
+                       botsGenerated.ToString(CultureInfo.InvariantCulture) + " bots, the full profile " + botsCopied.ToString(CultureInfo.InvariantCulture) +
                        (lastCopyReason != null ? " (last: " + lastCopyReason + ")" : "") + ", faults " + faults.ToString(CultureInfo.InvariantCulture) +
                        (latch != null ? " (copy path for the session)" : "") + "; unlock without the game's build " + cheapUnlocks.ToString(CultureInfo.InvariantCulture) +
                        ", the game's " + gameUnlocks.ToString(CultureInfo.InvariantCulture) + "; " + settings;
@@ -855,6 +867,7 @@ namespace McvsOffline
             lock (gate)
             {
                 room = null;
+                generatedRoom = 0;
                 latch = null;
                 componentsLogged = faultLogged = bindFailedLogged = false;
                 generated = new ConditionalWeakTable<object, BotRecord>();

@@ -176,8 +176,10 @@ What the patches do:
   different operators" (`embedded.bots.distinctOperators`, on), "Bots avoid your operator"
   (`embedded.bots.avoidPlayerOperator`, on) and "Chance of a repeated operator in a team"; each takes effect at the next
   start. The log gets one `bots: operators match N` line per match (operator ids by team, yours marked `player merc`) and,
-  once per start, a `bots: data` line about the game's bot tables (Settings page, Diagnostics, "Bot data line in the log",
-  `embedded.bots.dataDiagnostics`). Not yet tried on a phone.
+  once per start, a `bots: data` line about the game's bot tables (Settings page, Developer, "Bot data line in the log",
+  `embedded.bots.dataDiagnostics`; off by default since build 38, and a stored "on" of builds 36-37 is turned off once).
+  Since build 38 the operators line lists every player's operator at the match end, with the time of that look. Not yet
+  tried on a phone.
 - **botpersona** (build 36): in the game every bot of a match plays with the same settings, apart from its difficulty
   (chosen from your rating). With the patch each bot gets a play style (for example a rusher who closes in, a marksman who
   keeps its distance, a bot that plays the objective, a careful survivor, a flanker, a hot-head, or the game's own style)
@@ -205,7 +207,8 @@ What the patches do:
   other sounds a little. It needs `botpersona` (it runs in its per-bot update and uses the bots' temperaments). The settings
   (Settings page, Gameplay): "Bot emotes" (`embedded.bots.emotes`: off, calm (at most 1 per minute), normal (the default),
   lively (up to 5 per minute)) and "Bot emote test" (`embedded.bots.emoteProbe`, off; for a bug report: the first enemy bot
-  of each match waves when it first appears and laughs the first time it kills you); each takes effect at the next start.
+  of each match waves when it first appears and laughs the first time it kills you; since build 38 turning Dynamic bots off
+  turns it off too); each takes effect at the next start.
 - **botloadout** (build 36): when a match with bots starts, the game used to give every bot a copy of your whole profile
   (build 35 already read it only once per match). With the patch each bot's profile is the game's own starter profile
   (`DefaultProfile.tx`) plus only what a bot uses of yours: your operators with their levels, upgrades, weapons, accessories,
@@ -385,7 +388,10 @@ in yet), the game says the code does not exist and nothing changes; the server l
 **MCVS-Offline**. Every game start writes its own copies there, named after the start time:
 `<date>-<time>-bootstrap.log.txt`, `-server.log.txt`, `-game.log.txt`, plus `crash-*.txt` when the game crashed. The
 copies are refreshed every 30 seconds while the game runs, and this start and the previous one are kept (setting
-`logging.keepStarts`, see §8); older copies are deleted at the next start. Since build 35, **put the game in the background
+`logging.keepStarts`, see §8); older copies are deleted at the next start. Since build 38 they are also refreshed at once
+when the page restarts the game, after each Save on the MCVS Encore page and when the game goes to the background or the
+page opens (build 37's copies missed the last seconds of every start); at the next start the previous start's copies are
+announced to the phone's file index again, so the Files app should not show them with an old size or 0 bytes. Since build 35, **put the game in the background
 (Home) before you copy the logs**: that writes one last `[status] at a pause (the game went to the background)` line, which
 counts the last minutes of the session, and writes the files to storage at once. Send the files of the newest start with your
 bug report; if the game broke and you restarted it, the previous start's files (and usually the `.1` copies) hold the
@@ -398,6 +404,10 @@ start begins new `bootstrap.log`, `server.log`, `game.log` and `unknown-endpoint
 usually the `.1` files; a log that grew past 5 MB during a start has more numbered files for it), and the log files, crash, exception, thread-dump and exit files of older starts are deleted (one
 `[logs]` line in `bootstrap.log` says what went). So send the logs of a problem before you start the game twice more,
 or raise `logging.keepStarts` first. Saves, settings and the logs zips you saved or shared are never deleted.
+
+**Prefer the files in Downloads (or the page's Logs › Share) for bug reports.** The system log (logcat) carries the
+game's own lines without the redaction our log files apply: among them the offline server's local access token
+(127.0.0.1 only, so the risk is low) and your player ids. Send a logcat only when asked for one.
 
 **The full system log with LogFox** (no PC; LogFox needs the `READ_LOGS` permission, granted once with adb or Shizuku,
 see its own instructions):
@@ -533,8 +543,9 @@ on the left, on a phone in portrait a tab bar at the bottom, on a desktop browse
 Encore build 37"; the player and the last save by the game; what needs attention; quick actions; the details of the
 server and the game host, recent problems, storage usage), **Settings**, **Saves**, **Logs** and **More** (Actions and
 About). Settings has four main tabs, Gameplay, Graphics & performance, Progress and System, with one switch per feature.
-Some switches drive several settings at once: **Dynamic bots** (every bot feature), **Smoother matches** (the match and
-save fixes), **Tidy game menus**, **Live events**, **Special Events**, **Redeem codes**, **Diagnostics for bug reports**,
+Some switches drive several settings at once: **Dynamic bots** (how bots play: operators, personalities, emotes, skins;
+off also turns the emote test off), **Faster match start** (build 38: the three spawn speedups, on by default; off brings
+back a freeze of several seconds when a match with bots starts), **Smoother matches** (the match and save fixes), **Tidy game menus**, **Live events**, **Special Events**, **Redeem codes**, **Diagnostics for bug reports**,
 **Automatic backups**, and **Rewards pace** (Standard, Relaxed, Fast, or Custom). Their parts and values are on the
 fine-tune tabs (Bot behaviour, Graphics details, Economy, Live ops, Menus & codes, Diagnostics); a switch whose parts were
 changed there shows **Custom**, and tapping it asks whether to turn all of it on or off. A value whose switch is off says

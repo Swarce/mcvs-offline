@@ -245,11 +245,20 @@ namespace McvsOffline.Embedded
         /// <summary>Context for crash reports and the status line: boot trace, watchdog, log files.</summary>
         public string DescribeState()
         {
+            return DescribeState(false);
+        }
+
+        /// <summary>
+        /// Build 38: <paramref name="statusLine"/> for the status lines (periodic and at a pause): the watchdog's part then carries the
+        /// device's readings since the previous status line (and starts a new window); crash reports and the page do not take it.
+        /// </summary>
+        public string DescribeState(bool statusLine)
+        {
             var sb = new System.Text.StringBuilder();
             try
             {
                 if (Boot != null) sb.Append("boot: ").Append(Boot.Describe()).Append('\n');
-                if (Watchdog != null) sb.Append("watchdog: ").Append(Watchdog.Describe()).Append('\n');
+                if (Watchdog != null) sb.Append("watchdog: ").Append(Watchdog.Describe(statusLine)).Append('\n');
                 else sb.Append("watchdog: ").Append(watchdogOff ?? "not started yet").Append('\n');
                 sb.Append(DescribeDevice()).Append('\n');
                 sb.Append("diagnostics: ").Append(DescribeDiagnosticsMode()).Append('\n');
@@ -303,6 +312,83 @@ namespace McvsOffline.Embedded
 
         /// <summary>One line on the phone-readable copy of the logs (set by the platform's diagnostics), or null.</summary>
         public Func<string> MirrorStatus { get; set; }
+
+        /// <summary>
+        /// Build 38: one copy of the logs to Download/MCVS-Offline now (PublicMirror.CopyNow, the argument bounds the wait for its
+        /// lock); set by the Android diagnostics, null elsewhere (Windows: the logs are plain files).
+        /// </summary>
+        public Func<int, bool> MirrorCopyNow { get; set; }
+
+        /// <summary>Build 38: how long a copy on demand waits for the periodic copy's lock.</summary>
+        public const int MirrorCopyWaitMs = 1000;
+
+        /// <summary>Build 38 review: how many times a worker of <see cref="CopyLogsSoon"/> asks again for a copy whose lock was busy.</summary>
+        public const int MirrorCopyRetries = 2;
+
+        private int mirrorCopyBusy;
+        private int mirrorCopyAgain;
+
+        /// <summary>
+        /// Build 38 (the build-37 report: the Downloads copies missed the end of every start): flushes the logs, then copies them to
+        /// Download/ now, on the calling thread. The exit's "flush the logs" step. True when a copy was made. Never throws.
+        /// </summary>
+        public bool CopyLogsNow(int budgetMs)
+        {
+            try
+            {
+                Func<int, bool> copy = MirrorCopyNow;
+                if (copy == null) return false;
+                FlushLogs(budgetMs);
+                return copy(budgetMs);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Build 38: the same off the calling thread (after a settings save of the page, at the start of a pause): one worker at a
+        /// time; a request while it runs makes it copy once more. Never throws, never blocks.
+        /// </summary>
+        public void CopyLogsSoon()
+        {
+            try
+            {
+                if (MirrorCopyNow == null) return;
+                Interlocked.Exchange(ref mirrorCopyAgain, 1);
+                if (Interlocked.CompareExchange(ref mirrorCopyBusy, 1, 0) != 0) return;
+                var worker = new Thread(() =>
+                {
+                    int retries = 0;
+                    for (;;)
+                    {
+                        while (Interlocked.Exchange(ref mirrorCopyAgain, 0) == 1)
+                        {
+                            // Review fix: a copy that gave up because the periodic cycle held the lock for the whole wait is
+                            // asked for again, at most MirrorCopyRetries times per worker (a mirror that is off answers at once
+                            // and is not retried).
+                            int start = Environment.TickCount;
+                            bool copied = CopyLogsNow(MirrorCopyWaitMs);
+                            if (!copied && unchecked(Environment.TickCount - start) >= MirrorCopyWaitMs && retries < MirrorCopyRetries)
+                            {
+                                retries++;
+                                Interlocked.Exchange(ref mirrorCopyAgain, 1);
+                            }
+                        }
+                        Interlocked.Exchange(ref mirrorCopyBusy, 0);
+                        if (Interlocked.CompareExchange(ref mirrorCopyAgain, 0, 0) == 0 || Interlocked.CompareExchange(ref mirrorCopyBusy, 1, 0) != 0) return;
+                    }
+                });
+                worker.IsBackground = true;
+                worker.Name = "mcvs-mirror-now";
+                worker.Start();
+            }
+            catch (Exception)
+            {
+                Interlocked.Exchange(ref mirrorCopyBusy, 0);
+            }
+        }
 
         /// <summary>Why the server could not start, or null.</summary>
         public Exception ServerError { get { return serverError; } }
@@ -471,7 +557,12 @@ namespace McvsOffline.Embedded
                 BotMercHooks.MatchPeriodChanged(before, now);
                 BotPersonaHooks.MatchPeriodChanged(before, now);
                 BotEmoteHooks.MatchPeriodChanged(before, now);
+                SlowHookCalls.MatchPeriodChanged(before, now);   // build 38: after the bot lines of the match
             };
+            SlowHookCalls.Configure(line => dataLog.Info(line));
+            BotPersonaHooks.SlowCall = SlowHookCalls.Note;
+            BotMercHooks.SlowCall = SlowHookCalls.Note;
+            BotEmoteHooks.SlowCall = SlowHookCalls.Note;
             GameDataHooks.MatchPeriod = () => MatchClock.Period;
             GameDataHooks.PeriodSpan = MatchClock.Span;
             GameDataHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
@@ -591,7 +682,20 @@ namespace McvsOffline.Embedded
                         Func<string> mirror = this.MirrorStatus;
                         return mirror == null ? null : mirror();
                     },
-                    FlushLogs = this.FlushLogs,
+                    // Build 38: the AdminHost's exit flush (AdminHost.Exit, after its "admin: exit" line) also copies the logs to
+                    // Download/ (the build-37 report: each start's last seconds, its page save and restart among them, were missing
+                    // there). Review fix: the wait for the mirror's lock gets only what is left of the flush's budget, so flush and
+                    // wait together stay within it (the copy itself, a few small files, is not bounded). AdminHost.Exit can run on
+                    // the game thread (the game's PERFORMANCE restart prompt).
+                    FlushLogs = ms =>
+                    {
+                        int start = Environment.TickCount;
+                        bool ok = this.FlushLogs(ms);
+                        Func<int, bool> copy = this.MirrorCopyNow;
+                        if (copy != null) copy(Math.Max(0, ms - unchecked(Environment.TickCount - start)));
+                        return ok;
+                    },
+                    CopyLogsSoon = this.CopyLogsSoon,
                 };
                 created.Context.Features.Set<IAdminHost>(admin);
                 adminHost = admin;
@@ -798,7 +902,7 @@ namespace McvsOffline.Embedded
             bool distinctOperators = Settings.GetBool(BotMercHooks.DistinctKey, true);
             bool avoidPlayer = Settings.GetBool(BotMercHooks.AvoidPlayerKey, true);
             double duplicateChance = Settings.GetDouble(BotMercHooks.DuplicateChanceKey, BotMercHooks.DefaultDuplicateChance);
-            bool dataDiagnostics = Settings.GetBool(BotMercHooks.DiagnosticsKey, true);
+            bool dataDiagnostics = Settings.GetBool(BotMercHooks.DiagnosticsKey, false);
             BotMercHooks.ConfigureBotMercs(distinctOperators, avoidPlayer, duplicateChance, dataDiagnostics);
             Log.Info("settings " + BotMercHooks.DistinctKey + " " + (distinctOperators ? "true" : "false") + ", " + BotMercHooks.AvoidPlayerKey + " " +
                      (avoidPlayer ? "true" : "false") + ", " + BotMercHooks.DuplicateChanceKey + " " +
@@ -1161,6 +1265,8 @@ namespace McvsOffline.Embedded
                                                       javaStacks, 1000, null, threadDump)
                     {
                         Notice = s => watchdogLog.Info(WithoutTag(s, "[watchdog] ")),
+                        // Build 38: a STALL or HITCH inside a room's bot spawn says so (the spawn speedups' state included).
+                        Context = GameDataHooks.SpawnContext,
                         // Build 30: the 1-5 s blocks of the owner's results screen and match start are under the first stall
                         // report; a hitch notice (INFO) says where the game thread is, the first two with the native stacks.
                         // Armed at the first match (the first GS lobbyconfigs request, the automatch's, about 2 s before the GS World:
@@ -1186,6 +1292,13 @@ namespace McvsOffline.Embedded
                         // Encore page opened. The build-34 log ended 26 s after its last status line, with 2 hitches, a save and a
                         // listener fault in no counter.
                         Paused = StatusAtPause,
+                        // Build 38 review: the in-game browser pauses the game's activity (Interrupted is true under the page), so
+                        // the background flags are not tracked under the page's lease while it is open.
+                        BrowserOpen = () =>
+                        {
+                            IAdminPlatform admin = adminPlatform;
+                            return admin != null && admin.IsInGameBrowserOpen();
+                        },
                     };
                     if (extensions != null)
                     {
@@ -1250,9 +1363,10 @@ namespace McvsOffline.Embedded
             {
                 if (Interlocked.Increment(ref pauseStatusLines) > PauseStatusLimit) return;
                 ProbeLaterPatches();
-                Logger.For("status").Info(PauseStatusLine(why, DescribeState()));
+                Logger.For("status").Info(PauseStatusLine(why, DescribeState(true)));
                 Interlocked.Increment(ref pauseStatusWritten);
                 FlushLogs(1000);
+                CopyLogsSoon();   // build 38: the copy in Download/ too (off this watchdog's thread)
             }
             catch (Exception)
             {
@@ -1316,7 +1430,7 @@ namespace McvsOffline.Embedded
                     bool early = Environment.TickCount - started < 10 * 60 * 1000;
                     Thread.Sleep(early ? intervalMs : 10 * 60 * 1000);
                     ProbeLaterPatches();
-                    status.Info(DescribeState().Replace("\n", "; "));
+                    status.Info(DescribeState(true).Replace("\n", "; "));
                 }
                 catch (Exception)
                 {
@@ -1389,7 +1503,21 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(BotMercHooks.DistinctKey, true);
             changed |= AddDefault(BotMercHooks.AvoidPlayerKey, true);
             changed |= AddDefault(BotMercHooks.DuplicateChanceKey, BotMercHooks.DefaultDuplicateChance);
-            changed |= AddDefault(BotMercHooks.DiagnosticsKey, true);
+            // Build 38: the bot data line is off by default (the owner's build-37 log showed the corrected component check; it cost
+            // about 30 ms inside the hitch after every start's first bot spawn). Builds 36 and 37 wrote true into every settings.json
+            // with this default, so a stored true without the marker is turned off once; turned on again (Developer) it stays on.
+            changed |= AddDefault(BotMercHooks.DiagnosticsKey, false);
+            if (Settings.Get(BotMercHooks.DiagnosticsVersionKey) == null)
+            {
+                if (Settings.Get(BotMercHooks.DiagnosticsKey) is bool on && on)
+                {
+                    Settings.Set(BotMercHooks.DiagnosticsKey, false);
+                    Log.Info("settings: " + BotMercHooks.DiagnosticsKey + " turned off once (build 38: the bot data line is off by default; builds 36 " +
+                             "and 37 stored true). Turn Developer, 'Bot data line in the log' on again to keep it.");
+                }
+                Settings.Set(BotMercHooks.DiagnosticsVersionKey, BotMercHooks.DiagnosticsVersion);
+                changed = true;
+            }
             // Build 36 part 2 (patch 'botpersona'): both platforms; personalities with the aim at each team's average, no bodyguard.
             changed |= AddDefault(BotPersonaHooks.PersonalitiesKey, true);
             changed |= AddDefault(BotPersonaHooks.JitterKey, BotPersonaHooks.DefaultJitter);

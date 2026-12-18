@@ -143,6 +143,7 @@ namespace McvsOffline.Tests.Admin
             string State(Dictionary<string, object> b, string id) =>
                 (string)((List<object>)((Dictionary<string, object>)b["layout"])["masters"]).Cast<Dictionary<string, object>>().Single(m => (string)m["id"] == id)["state"];
             Assert.Equal("on", State(body, "dynamicBots"));
+            Assert.Equal("on", State(body, "fasterMatchStart"));
             Assert.Equal("standard", State(body, "rewardsPace"));
             Assert.Equal("off", State(body, "bugReportMode"));
 
@@ -152,6 +153,7 @@ namespace McvsOffline.Tests.Admin
             }).StatusCode);
             body = AdminTestClient.Json(rig.Client.Get("settings"));
             Assert.Equal("custom", State(body, "dynamicBots"));
+            Assert.Equal("on", State(body, "fasterMatchStart"));   // build 38: the spawn speedups are not Dynamic bots
             Assert.Equal("fast", State(body, "rewardsPace"));
             Assert.Equal("solid", JsonPath.Get(rig.Disk(), "admin.appearance"));
             Assert.Equal("reduced", Entry(body, "admin.motion")["value"]);
@@ -504,6 +506,24 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(200, unknown.StatusCode);
             Assert.Null(AdminTestClient.At(unknown, "backup"));
             Assert.Single((List<object>)AdminTestClient.At(unknown, "warnings"));
+        }
+
+        /// <summary>
+        /// Build 38 (the build-37 report, item 2): each saved settings POST asks the host to copy the logs where the player reads
+        /// them (IAdminLogCopy), after its log lines; a refused POST does not.
+        /// </summary>
+        [Fact]
+        public void ASavedChangeAsksTheHostToCopyTheLogs()
+        {
+            using var rig = new Rig();
+            var host = new FakeAdminHost();
+            rig.Server.Context.Features.Set<IAdminHost>(host);
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }).StatusCode);
+            Assert.Equal(1, host.LogsChangedCount);
+            Assert.Equal(400, rig.Save(new Dictionary<string, object> { ["no.such.key"] = 1L }).StatusCode);
+            Assert.Equal(1, host.LogsChangedCount);
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 1.0 }).StatusCode);
+            Assert.Equal(2, host.LogsChangedCount);
         }
 
         [Fact]

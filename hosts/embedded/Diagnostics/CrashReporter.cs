@@ -73,8 +73,8 @@ namespace McvsOffline.Embedded.Diagnostics
 
         /// <summary>
         /// Build 34: where the INFO line of a filtered listener fault goes once the host has its logs (bootstrap.log, "[crash]");
-        /// the line also goes to logcat (SelfLog), which was its only place before (the build-33 device logs could not say whether
-        /// build 32 had any).
+        /// before it is set the line goes to logcat (SelfLog), which was its only place before build 34 (the build-33 device logs
+        /// could not say whether build 32 had any); since build 38 not to both (the host's log reaches logcat too).
         /// </summary>
         public static Action<string> InfoLine;
 
@@ -200,6 +200,28 @@ namespace McvsOffline.Embedded.Diagnostics
         public const int ListenerAbortLines = 10;
 
         /// <summary>
+        /// Build 38 (the build-37 report's cleanup): a filtered fault's line goes to the host's log (<see cref="InfoLine"/>, which
+        /// reaches logcat as well) and only to logcat (SelfLog) when the host has no log yet or its write failed: it was written
+        /// twice to logcat before. Never throws.
+        /// </summary>
+        private static void FaultLine(string line)
+        {
+            try
+            {
+                Action<string> info = InfoLine;
+                if (info != null)
+                {
+                    info(line);
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            SelfLog.Write(SelfLog.Info, line);
+        }
+
+        /// <summary>
         /// An unobserved task fault: a report, unless it is the game's own listener loop whose stream was closed on purpose
         /// (build 30: the owner's log had two "exception" files, each an AggregateException of an IOException "Operation aborted"
         /// in <c>StreamReader.ReadLineAsync</c> over a chunked HTTP stream: <c>ChatRoom.Listen</c> / <c>Alerts.StartListen</c>
@@ -217,15 +239,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 if (n <= ListenerAbortLines)
                 {
                     string line = "unobserved task fault: " + kind + ", not reported (" + n.ToString(CultureInfo.InvariantCulture) + " this start)";
-                    SelfLog.Write(SelfLog.Info, line);
-                    try
-                    {
-                        Action<string> info = InfoLine;
-                        if (info != null) info(line);
-                    }
-                    catch (Exception)
-                    {
-                    }
+                    FaultLine(line);
                 }
                 return;
             }
@@ -236,15 +250,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 if (n <= ListenerAbortLines)
                 {
                     string line = "unobserved task fault: " + purchase + ", not reported (" + n.ToString(CultureInfo.InvariantCulture) + " this start)";
-                    SelfLog.Write(SelfLog.Info, line);
-                    try
-                    {
-                        Action<string> info = InfoLine;
-                        if (info != null) info(line);
-                    }
-                    catch (Exception)
-                    {
-                    }
+                    FaultLine(line);
                 }
                 return;
             }

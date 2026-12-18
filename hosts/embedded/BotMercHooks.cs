@@ -33,7 +33,7 @@ namespace McvsOffline
     /// (default true; false: the game's order, the operators line still written), <c>embedded.bots.avoidPlayerOperator</c> (default
     /// true; false: the player's operator does not count) and <c>embedded.bots.duplicateOperatorChance</c> (default 0.02 per bot, at
     /// most one per match). One <c>bots: operators match N</c> line per match (merc ids by team only), and once per start a
-    /// <c>bots: data</c> line of the AI tables and DefaultProfile.tx (settings <c>embedded.bots.dataDiagnostics</c>, default true) that
+    /// <c>bots: data</c> line of the AI tables and DefaultProfile.tx (settings <c>embedded.bots.dataDiagnostics</c>, default false since build 38) that
     /// the later parts of build 36 depend on. The game's members are read through typed accessors the patch emits into Game.dll,
     /// bound once per process as delegates (<see cref="Bindings"/>): no reflection per call (the game's trimmed mscorlib cannot make
     /// a generic delegate over the game's types). All calls come from the GS World's game thread; another World returns at once.
@@ -52,6 +52,15 @@ namespace McvsOffline
         /// <summary>settings.json key: the one-time data diagnostics line (default true).</summary>
         public const string DiagnosticsKey = "embedded.bots.dataDiagnostics";
 
+        /// <summary>
+        /// Build 38: marker of the change of <see cref="DiagnosticsKey"/>'s default from true to false (the host's defaults wrote true
+        /// into every settings.json in builds 36 and 37): a stored true without it is turned off once.
+        /// </summary>
+        public const string DiagnosticsVersionKey = "embedded.bots.dataDiagnosticsVersion";
+
+        /// <summary>The value of <see cref="DiagnosticsVersionKey"/>: the build whose default (false) the stored value follows.</summary>
+        public const long DiagnosticsVersion = 38;
+
         /// <summary>The default of <see cref="DuplicateChanceKey"/>: with 7 bots about 1 match in 8 may get one.</summary>
         public const double DefaultDuplicateChance = 0.02;
 
@@ -62,7 +71,7 @@ namespace McvsOffline
         public const int MaxPlayers = 32;
 
         // ---- settings (written at start, read on the game thread)
-        private static volatile bool distinct = true, avoidPlayer = true, diagnostics = true;
+        private static volatile bool distinct = true, avoidPlayer = true, diagnostics;
         private static long duplicateBits = BitConverter.DoubleToInt64Bits(DefaultDuplicateChance);
         private static volatile Action<string> info;
 
@@ -83,13 +92,34 @@ namespace McvsOffline
 
         internal static long ClashCalls { get { return clashCalls; } }
 
-        private static void Spent(ref long calls, ref long ticks, ref long max, long started)
+        private static void Spent(ref long calls, ref long ticks, ref long max, long started, string kind)
         {
             long spent = Stopwatch.GetTimestamp() - started;
             calls++;
             ticks += spent;
             if (spent > max) max = spent;
+            if (spent >= SlowCallTicks)
+            {
+                // Build 38: when and which (the host's slow-call line; this file compiles alone in the tests' fixtures).
+                try
+                {
+                    Action<string, long, long> note = SlowCall;
+                    if (note != null) note(kind, started, spent);
+                }
+                catch (Exception)
+                {
+                }
+            }
         }
+
+        internal const string SlowOrder = "operators order (includes the once-per-start data line when it ran)", SlowRepick = "operators re-pick check",
+                              SlowSwap = "operators cooldown swap";
+
+        /// <summary>Build 38: the host's note of a timed call of 8 ms or more (kind, Stopwatch start, Stopwatch ticks), or null.</summary>
+        public static Action<string, long, long> SlowCall;
+
+        /// <summary>Build 38: 8 ms in Stopwatch ticks.</summary>
+        internal static long SlowCallTicks = (long)(Stopwatch.Frequency * 0.008);
         // ---- process counters (under gate)
         private static int matchesLogged, matchesWithDuplicate, duplicatesGranted, operatorLines, totalRepicksClash, totalRepicksCooldown,
                            totalSwaps, totalSwapsRouted, totalDistinctMatches;
@@ -324,6 +354,9 @@ namespace McvsOffline
             public readonly bool[] Humans = new bool[MaxPlayers];
             public readonly int[] Mercs = new int[MaxPlayers];
             public bool Distinct;
+            // Build 38: when the look was taken (Stopwatch), and whether it is the match end's own look (every player, whatever the switch).
+            public long LookedAt;
+            public bool FinalLook;
         }
 
         /// <summary>Per-thread scratch of one call (no allocation per call).</summary>
@@ -367,7 +400,7 @@ namespace McvsOffline
         {
             long started = Stopwatch.GetTimestamp();
             object result = OrderCore(mercs, player);
-            Spent(ref orderCalls, ref orderTicks, ref orderMax, started);
+            Spent(ref orderCalls, ref orderTicks, ref orderMax, started, SlowOrder);
             return result;
         }
 
@@ -421,7 +454,7 @@ namespace McvsOffline
             if (unbalanced || !distinct) return unbalanced;
             long started = Stopwatch.GetTimestamp();
             bool result = ClashCore(root);
-            Spent(ref clashCalls, ref clashTicks, ref clashMax, started);
+            Spent(ref clashCalls, ref clashTicks, ref clashMax, started, SlowRepick);
             return result;
         }
 
@@ -495,7 +528,7 @@ namespace McvsOffline
             if (!distinct) return merc;
             long started = Stopwatch.GetTimestamp();
             int result = NextCore(merc, player);
-            Spent(ref nextCalls, ref nextTicks, ref nextMax, started);
+            Spent(ref nextCalls, ref nextTicks, ref nextMax, started, SlowSwap);
             return result;
         }
 
@@ -553,12 +586,67 @@ namespace McvsOffline
             try
             {
                 if (now % 2 != 0) return;
+                MatchState m;
+                lock (gate)
+                {
+                    m = current;
+                }
+                if (m != null) LookAtTheEnd(m);
                 string line;
                 lock (gate)
                 {
                     line = CloseMatchLocked();
                 }
                 if (line != null) Info(line);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Build 38, at the match end on the game thread: one look at every player of the match's GS World (each one's ConfirmedMercId,
+        /// else the merc it is about to play), whatever <c>distinctOperators</c> says, so the operators line's "distinct" is counted
+        /// over the same moment in every match. Build 37 kept the last look a hook took, and with the switch off the re-pick and swap
+        /// hooks return before they look, so its lists came from different moments and an A/B's counts were not comparable. Keeps the
+        /// last look when the World or the players cannot be read. Never throws.
+        /// </summary>
+        private static void LookAtTheEnd(MatchState m)
+        {
+            try
+            {
+                Bindings b = bound;
+                object world = m.World == null ? null : m.World.Target;
+                if (b == null || world == null) return;
+                object multiplayer = b.Multiplayer(world);
+                IEnumerable players = multiplayer == null ? null : b.ActivePlayers(multiplayer) as IEnumerable;
+                if (players == null) return;
+                var squads = new string[MaxPlayers];
+                var humans = new bool[MaxPlayers];
+                var mercs = new int[MaxPlayers];
+                int count = 0;
+                foreach (object q in players)
+                {
+                    if (q == null) continue;
+                    if (count >= MaxPlayers) break;
+                    bool ai = b.IsAI(q);
+                    int confirmed = b.ConfirmedMercId(q), pending = ai ? b.MercId(q) : b.PreselectedMercId(q);
+                    if (!ai && pending <= 0) pending = b.MercId(q);
+                    squads[count] = b.Squad(q) as string;
+                    humans[count] = !ai;
+                    mercs[count] = confirmed > 0 ? confirmed : pending;
+                    count++;
+                }
+                if (count == 0) return;
+                lock (gate)
+                {
+                    m.Players = count;
+                    Array.Copy(squads, m.Squads, count);
+                    Array.Copy(humans, m.Humans, count);
+                    Array.Copy(mercs, m.Mercs, count);
+                    m.LookedAt = Stopwatch.GetTimestamp();
+                    m.FinalLook = true;
+                }
             }
             catch (Exception)
             {
@@ -716,6 +804,7 @@ namespace McvsOffline
                 match = current;
                 match.Players = s.Count;
                 match.Distinct = distinct;
+                match.LookedAt = Stopwatch.GetTimestamp();
                 for (int i = 0; i < s.Count; i++)
                 {
                     match.Squads[i] = s.Squads[i];
@@ -809,7 +898,9 @@ namespace McvsOffline
             allDistinct = bots > 0 && botsDistinct == bots;
             int realized = matchesWithDuplicate + (hasDuplicate ? 1 : 0);
             sb.Append("; distinct ").Append(botsDistinct.ToString(CultureInfo.InvariantCulture)).Append('/').Append(bots.ToString(CultureInfo.InvariantCulture))
-              .Append(" bots (an operator no other player plays)");
+              .Append(" bots (an operator no other player plays; snapshot at +")
+              .Append((m.LookedAt > m.Started ? (m.LookedAt - m.Started) / (double)Stopwatch.Frequency : 0).ToString("0.0", CultureInfo.InvariantCulture))
+              .Append(m.FinalLook ? " s, at the match end)" : " s, the last look a hook took)");
             sb.Append("; same-team duplicates ").Append(duplicates.ToString(CultureInfo.InvariantCulture)).Append(" bots (chance ")
               .Append(DuplicateChance.ToString("0.###", CultureInfo.InvariantCulture)).Append(" per bot, granted ")
               .Append(m.DuplicateGranted ? "1" : "0").Append("); realized so far ").Append(realized.ToString(CultureInfo.InvariantCulture))
@@ -888,7 +979,8 @@ namespace McvsOffline
             }
             bound = null;
             bindTried = false;
-            distinct = avoidPlayer = diagnostics = true;
+            distinct = avoidPlayer = true;
+            diagnostics = false;
             Interlocked.Exchange(ref duplicateBits, BitConverter.DoubleToInt64Bits(DefaultDuplicateChance));
             Draw = null;
             InSpawnRoom = null;

@@ -42,6 +42,10 @@ namespace McvsOffline.Embed.Tests.Embedded
                          lines.Single());
             Assert.Equal(1, gs.Server.Subscribers);
 
+            // Build 38: once the GS World has loaded its level, the status part and the closing line name it.
+            gs.CurrentLevelPath = "Levels/Rooftop/Rooftop.level";
+            Assert.Matches(@"^matches: 1, now match 1 \(its GS World created \d+\.\d s ago, level Levels/Rooftop/Rooftop\.level\)$", MatchClock.Describe());
+
             // The results screen's "continue" (or the pause menu's leave): the last connection closes.
             gs.Server.Close();
             Assert.Equal(2, MatchClock.Period);
@@ -49,7 +53,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal("after match 1", MatchClock.Name(2));
             Assert.Equal("match 1 (from the creation of its GS World until the player left it)", MatchClock.Span(1));
             Assert.Equal("after match 1 (until the next match's GS World)", MatchClock.Span(2));
-            Assert.Matches(@"^match 1 ended: the player left its GS World \(the results screen or the pause menu\), \d+\.\d s after its GS World was created; " +
+            Assert.Matches(@"^match 1 ended \(level Levels/Rooftop/Rooftop\.level\): the player left its GS World \(the results screen or the pause menu\), \d+\.\d s after its GS World was created; " +
                            @"its closing lines follow, and the counters count 'after match 1' until the next match$", lines[1]);
             Assert.Equal("matches: 1, now after match 1 (until the next match's GS World)", MatchClock.Describe());
 
@@ -65,7 +69,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             app.Remove(second);
             Assert.Equal(4, MatchClock.Period);
             Assert.Equal("match 2 (from the creation of its GS World until it was removed)", MatchClock.Span(3));
-            Assert.StartsWith("match 2 ended: its GS World was removed, ", lines.Last());
+            Assert.StartsWith("match 2 ended (level not known): its GS World was removed, ", lines.Last());
             Assert.Equal(new[] { "0->1", "1->2", "2->3", "3->4" }, changes);
         }
 
@@ -75,10 +79,11 @@ namespace McvsOffline.Embed.Tests.Embedded
             var lines = new List<string>();
             GameApplication app = MatchClockFakes.Attached(lines);
             World first = app.Add(true, "gs");
+            first.CurrentLevelPath = "Levels/DogDays/DogDays.level";
             World second = app.Add(true, "gs");                      // no end seen for match 1
             Assert.Equal(3, MatchClock.Period);
             Assert.Equal("match 1 (from the creation of its GS World until the next match's GS World was created (no end seen))", MatchClock.Span(1));
-            Assert.Contains("match 1 ended: the next match's GS World was created (no end seen before)", lines);
+            Assert.Contains("match 1 ended (level Levels/DogDays/DogDays.level): the next match's GS World was created (no end seen before)", lines);
 
             // Match 1's World goes away late (its connection, then the World): match 2 goes on.
             first.Server.Close();

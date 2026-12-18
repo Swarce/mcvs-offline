@@ -53,10 +53,10 @@ namespace McvsOffline.Patcher.Patches
         public const string UnlockHook = "BotLoadoutUnlock";
 
         /// <summary>
-        /// <c>MultiplayerComponent.CreateBotWithProfile</c> as 'botspawn' leaves it (its 18 marks; the shipped body is
+        /// <c>MultiplayerComponent.CreateBotWithProfile</c> as 'botspawn' leaves it (its marks, build 38's FedId and signature-list marks included; the shipped body is
         /// <see cref="BotSpawnPatch.CreateBotFingerprint"/>, which 'botspawn' checks in the same run). The same on both builds.
         /// </summary>
-        public const string PatchedCreateBotFingerprint = "66cc449361103796054d34353cd1789bacc00e5fee25802c84c496168528ac09";
+        public const string PatchedCreateBotFingerprint = "635d291341d5f45db281d61629961e263fa29a58cd3707603bc98c00966ae63b";
         public const string PcPatchedCreateBotFingerprint = PatchedCreateBotFingerprint;
         /// <summary><c>MultiplayerComponent.InitBotPlayer</c> as shipped.</summary>
         public const string InitBotFingerprint = "1f7998344efbf9d850b312abed10b86cdb5b0cd7359bce222b4f64c951cb458f";

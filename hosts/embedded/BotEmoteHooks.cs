@@ -160,6 +160,28 @@ namespace McvsOffline
         /// <summary>Tests: the clock of the event handlers (Stopwatch ticks); the pump gets its time from the tick.</summary>
         internal static Func<long> Now = Stopwatch.GetTimestamp;
 
+        // Build 38 (the build-37 report, item 8): a pump or handler call of 8 ms or more goes to the host's slow-call line (this
+        // file compiles alone in the tests' fixtures, so the host sets a delegate).
+        internal const string SlowPump = "emote pump (its lock wait not counted)", SlowHandler = "emote handler";
+
+        /// <summary>Build 38: the host's note of a slow call (kind, Stopwatch start, Stopwatch ticks), or null.</summary>
+        public static Action<string, long, long> SlowCall;
+
+        /// <summary>Build 38: 8 ms in Stopwatch ticks.</summary>
+        internal static long SlowCallTicks = (long)(Stopwatch.Frequency * 0.008);
+
+        private static void NoteSlow(string kind, long started, long spent)
+        {
+            try
+            {
+                Action<string, long, long> note = SlowCall;
+                if (note != null) note(kind, started, spent);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         /// <summary>Tests: the seed of a match's draws (null: from the clock).</summary>
         internal static Func<int> Seed;
 
@@ -649,11 +671,11 @@ namespace McvsOffline
             public int ClientRootTicks;
             public int PlayerDeaths, PlayerKilledByBots, Pending;
             public long RealStart;                    // Stopwatch.GetTimestamp() at the match's first look (the cost per second)
-            public long PumpCalls0, PumpTicks0, HandlerCalls0, HandlerTicks0;
+            public long PumpCalls0, PumpTicks0, PumpWaitTicks0, HandlerCalls0, HandlerTicks0;
         }
 
         // ---- build 37: the cost of this patch's work on the game thread (Stopwatch ticks; no allocation)
-        private static long pumpCalls, pumpTicks, pumpMax, handlerCalls, handlerTicks, handlerMax;
+        private static long pumpCalls, pumpTicks, pumpMax, handlerCalls, handlerTicks, handlerMax, pumpWaitTicks, pumpWaitMax;
 
         /// <summary>Tests: the pump's and the handlers' calls so far (the process).</summary>
         internal static long PumpCalls { get { lock (gate) return pumpCalls; } }
@@ -686,6 +708,7 @@ namespace McvsOffline
                         handlerCalls++;
                         handlerTicks += spent;
                         if (spent > handlerMax) handlerMax = spent;
+                        if (spent >= SlowCallTicks) NoteSlow(SlowHandler, started, spent);   // build 38
                     }
                 }
             }
@@ -730,12 +753,15 @@ namespace McvsOffline
             Bindings b = Bind(blackBoard);
             if (b == null) return now + Ticks(60);
             pumping++;
-            long started = Stopwatch.GetTimestamp();
+            // Build 38: the pump's time starts once the lock is taken; the wait for it (the status thread's Describe takes the same
+            // lock) is counted apart. Build 37 timed both together, so a 35 ms max could be a wait rather than work.
+            long asked = Stopwatch.GetTimestamp(), started = 0;
             string line = null, hookLine = null;
             try
             {
                 lock (gate)
                 {
+                    started = Stopwatch.GetTimestamp();
                     object world = b.World(blackBoard);
                     if (world == null || !b.IsServer(world)) return idle;
                     MatchState m = Match(b, world, now, out line);
@@ -766,13 +792,18 @@ namespace McvsOffline
             finally
             {
                 pumping--;
-                long spent = Stopwatch.GetTimestamp() - started;
+                long end = Stopwatch.GetTimestamp();
+                if (started == 0) started = end;
+                long spent = end - started, waited = started - asked;
                 lock (gate)
                 {
                     pumpCalls++;
                     pumpTicks += spent;
                     if (spent > pumpMax) pumpMax = spent;
+                    pumpWaitTicks += waited;
+                    if (waited > pumpWaitMax) pumpWaitMax = waited;
                 }
+                if (spent >= SlowCallTicks) NoteSlow(SlowPump, started, spent);   // build 38
                 if (line != null) Info(line);
                 if (hookLine != null) Info(hookLine);
             }
@@ -1300,6 +1331,15 @@ namespace McvsOffline
             b.SendEmote(e.Component, item.Emote);
             if (item.Probe)
             {
+                // Build 38: the bot's merc now, at the send (build 37 named the merc read at the match's first look, before the bots'
+                // first PreBattle choice, so the line could name a merc the bot never played).
+                try
+                {
+                    r.MercId = b.MercId(player);
+                }
+                catch (Exception)
+                {
+                }
                 string result = "sent by the first enemy bot (merc " + r.MercId.ToString(CultureInfo.InvariantCulture) + ")" +
                                 (m.Broadcast[item.Emote] > before ? ", broadcast on the GS" : ", not broadcast on the GS (the engine's limit?)");
                 if (item == m.ProbeHelloItem) m.ProbeHello = result;
@@ -1342,9 +1382,10 @@ namespace McvsOffline
             m.RealStart = Stopwatch.GetTimestamp();
             m.PumpCalls0 = pumpCalls;
             m.PumpTicks0 = pumpTicks;
+            m.PumpWaitTicks0 = pumpWaitTicks;
             m.HandlerCalls0 = handlerCalls;
             m.HandlerTicks0 = handlerTicks;
-            pumpMax = handlerMax = 0;
+            pumpMax = handlerMax = pumpWaitMax = 0;
             current = m;
             return current;
         }
@@ -1447,7 +1488,7 @@ namespace McvsOffline
             sb.Append("; sent ").Append(d.SentTotal.ToString(CultureInfo.InvariantCulture));
             AppendCounts(sb, d.Sent);
             sb.Append(", by enemy bots ").Append(d.ByEnemy.ToString(CultureInfo.InvariantCulture)).Append(", by ally bots ").Append(d.ByAlly.ToString(CultureInfo.InvariantCulture))
-              .Append(", per bot max ").Append(d.BotMax.ToString(CultureInfo.InvariantCulture));
+              .Append(", per bot max ").Append(d.BotMax.ToString(CultureInfo.InvariantCulture)).Append(" (probes not counted)");
             int broadcast = 0, seen = 0;
             for (int e = 0; e < EmoteCount; e++)
             {
@@ -1488,14 +1529,18 @@ namespace McvsOffline
             }
             if (!anyTrigger) sb.Append(" none");
             sb.Append("; player deaths ").Append(m.PlayerDeaths.ToString(CultureInfo.InvariantCulture)).Append(" (by bots ")
-              .Append(m.PlayerKilledByBots.ToString(CultureInfo.InvariantCulture)).Append("), deaths without a killer ").Append(m.Suicides.ToString(CultureInfo.InvariantCulture));
+              .Append(m.PlayerKilledByBots.ToString(CultureInfo.InvariantCulture)).Append("), deaths without a killer ").Append(m.Suicides.ToString(CultureInfo.InvariantCulture))
+              .Append(" (bots and the player)");
             sb.Append("; emote component on ").Append(m.BotsWithComponent.ToString(CultureInfo.InvariantCulture)).Append(" of ")
               .Append(m.BotsSeen.ToString(CultureInfo.InvariantCulture)).Append(" bots");
             // Build 37: what this patch's work cost on the game thread during the match.
             double matchSeconds = (Stopwatch.GetTimestamp() - m.RealStart) / (double)Stopwatch.Frequency;
             sb.Append("; cost: pump ");
             AppendCost(sb, pumpCalls - m.PumpCalls0, pumpTicks - m.PumpTicks0, pumpMax, matchSeconds);
-            sb.Append(", handlers ");
+            // Build 38: the pump's time is its work once it holds the lock; the wait for the lock (the status thread) apart.
+            double waitMs = (pumpWaitTicks - m.PumpWaitTicks0) * 1000.0 / Stopwatch.Frequency, waitMax = pumpWaitMax * 1000.0 / Stopwatch.Frequency;
+            sb.Append(", lock wait ").Append(waitMs.ToString("0.00", CultureInfo.InvariantCulture)).Append(" ms (max ")
+              .Append(waitMax.ToString("0.00", CultureInfo.InvariantCulture)).Append(" ms), handlers ");
             AppendCost(sb, handlerCalls - m.HandlerCalls0, handlerTicks - m.HandlerTicks0, handlerMax, matchSeconds);
             if (probe) sb.Append("; probe: Hello ").Append(m.ProbeHello).Append(", Laugh ").Append(m.ProbeLaugh).Append(" (probe emotes ").Append(d.Probes.ToString(CultureInfo.InvariantCulture)).Append(", counted in sent; not held by the limits, but later emotes wait for them as for any other)");
             sb.Append(" (patch 'botemotes')");
@@ -1542,6 +1587,8 @@ namespace McvsOffline
                 }
                 sb.Append("bot emotes: ").Append(matchesClosed.ToString(CultureInfo.InvariantCulture)).Append(" matches ended, sent ").Append(sent.ToString(CultureInfo.InvariantCulture));
                 AppendCounts(sb, counts);
+                // Build 38: only "sent" adds the match in progress; the other totals are the ended matches'.
+                if (current != null) sb.Append(" (this match included)");
                 sb.Append(", broadcast on the GS ").Append(totalBroadcast.ToString(CultureInfo.InvariantCulture)).Append(", seen on the player's World ")
                   .Append(totalSeen.ToString(CultureInfo.InvariantCulture)).Append(", suppressed ").Append(totalSuppressed.ToString(CultureInfo.InvariantCulture))
                   .Append(" (ended matches); the player's World subscribed ").Append(seenHooks.ToString(CultureInfo.InvariantCulture))
@@ -1565,7 +1612,7 @@ namespace McvsOffline
                 seenWorld = null;
                 seenSource = null;
                 seenHookedAt = clientRootTicks = seenOutsideMatch = seenHooks = 0;
-                pumpCalls = pumpTicks = pumpMax = handlerCalls = handlerTicks = handlerMax = 0;
+                pumpCalls = pumpTicks = pumpMax = handlerCalls = handlerTicks = handlerMax = pumpWaitTicks = pumpWaitMax = 0;
                 matchCounter = lines = matchesClosed = 0;
                 for (int e = 0; e < EmoteCount; e++) totalSent[e] = 0;
                 totalBroadcast = totalSeen = totalSuppressed = refusedOutsidePump = 0;

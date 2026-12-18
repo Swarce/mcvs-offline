@@ -332,8 +332,27 @@ namespace McvsOffline.Embed.Tests.Embedded
             for (int i = 0; i < bots.Count; i++) bots[i].Squad = i < 3 ? "Arc" : "Korp";
             foreach (FakeBot b in bots.Skip(3)) Row(b, 9);
             Assert.All(bots, b => Assert.Null(BotPersonaHooks.StateOf(b.BB).Persona));   // no character yet: nothing drawn
-            // The first spawn draws the whole match.
-            game.Spawn(bots[0]);
+            // The first spawn draws the whole match. Build 38: with every call counted as slow, the slow-call line names the draw.
+            McvsOffline.SlowHookCalls.ResetForTests();
+            McvsOffline.SlowHookCalls.ThresholdTicks = 0;
+            long slowTicks = BotPersonaHooks.SlowCallTicks;
+            BotPersonaHooks.SlowCallTicks = 0;
+            BotPersonaHooks.SlowCall = McvsOffline.SlowHookCalls.Note;
+            try
+            {
+                McvsOffline.SlowHookCalls.BeginForTests(System.Diagnostics.Stopwatch.GetTimestamp());
+                game.Spawn(bots[0]);
+                game.Spawn(bots[1]);
+                string slow = McvsOffline.SlowHookCalls.Line(1);
+                Assert.Contains(" s persona Apply (it drew the match's personas) ", slow);
+                Assert.Contains(" s persona Apply ", slow.Substring(slow.IndexOf("drew the match", System.StringComparison.Ordinal)));   // the second spawn: no draw
+            }
+            finally
+            {
+                BotPersonaHooks.SlowCallTicks = slowTicks;
+                BotPersonaHooks.SlowCall = null;
+                McvsOffline.SlowHookCalls.ResetForTests();
+            }
             Assert.All(bots, b => Assert.NotNull(BotPersonaHooks.StateOf(b.BB).Persona));
             string personas = Assert.Single(lines);
             output.WriteLine(personas);
@@ -341,7 +360,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains("difficulty row Arc 2 (terminator no), Korp 9 (terminator yes)", personas);
             Assert.Contains("aim team mean (errors/rotation) Arc 1.00/1.00, Korp 1.00/1.00", personas);
             Assert.Contains("embedded.bots.bodyguard false", personas);
-            foreach (FakeBot b in bots.Skip(1)) game.Spawn(b);
+            foreach (FakeBot b in bots.Skip(2)) game.Spawn(b);
 
             // Snapshot the live knobs; respawns (reused characters) and table reloads change nothing.
             foreach (FakeBot b in bots) b.Floats["Health"] = 100f;   // a column the fake table load writes
@@ -598,11 +617,11 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains(style0 + " (" + same.Count + (same.Count == 1 ? " bot)" : " bots)") + " kills " + same.Sum(b => b.KillsCount) + ", deaths " +
                             same.Sum(b => b.DeathsCount) + ", captures " + same.Sum(b => BotPersonaHooks.StateOf(b.BB).Captures), results);
             Assert.Contains("mood lives: cautious 0", results);
-            // Build 37: the hook calls are named so, next to the lives (a character and its respawn count, once each: the OnRespawn
-            // call sees the life that ended, so the respawned life is counted at the tick's next look), and the cost of the work.
-            Assert.Contains("; persona applied after rows 8, tables 8, OnRespawn hook calls 1; bot lives 8; cost: tick 0 calls 0.00 ms", results);
+            // Build 37: the hook calls are named so, next to the lives, and the cost of the work. Build 38: the lives are the first
+            // lives plus the deaths (8 bots, 1 death: 9).
+            Assert.Contains("; persona applied after rows 8, tables 8, OnRespawn hook calls 1; bot lives 9; cost: tick 0 calls 0.00 ms", results);
             Assert.Matches(@", Sample \d+ calls [0-9.]+ ms \(max [0-9.]+ ms, [0-9.]+ ms per second of the match\), Apply \d+ calls [0-9.]+ ms \(max [0-9.]+ ms, [0-9.]+ ms per second of the match\), " +
-                           @"row/table/respawn sites 32 calls [0-9.]+ ms", results);
+                           @"row/table/respawn sites \(both entry points, every World\) 32 calls [0-9.]+ ms", results);
             Assert.DoesNotContain("Player", results);
             Assert.Contains("bot personas: 1 matches drawn (8 bots)", BotPersonaHooks.Describe());
             // The ended match's World is not reopened (its teardown): no second draw, no second line.
@@ -611,6 +630,100 @@ namespace McvsOffline.Embed.Tests.Embedded
             Excel(bots[3], null);
             Assert.Equal(count, lines.Count);
             Assert.Contains("bot personas: 1 matches drawn (8 bots)", BotPersonaHooks.Describe());
+        }
+
+        /// <summary>
+        /// Build 38: with personalities off the tick still runs for the emote pump (the emote test, or emotes on), and build 37 printed
+        /// its cost only on the persona results line, which such a match never writes. A match that drew no personas gets a tick cost
+        /// line of its own; a match with a draw keeps it on the results line (no second line).
+        /// </summary>
+        [Fact]
+        public void TheTickCostIsLoggedEvenWithPersonalitiesOff()
+        {
+            var game = new FakeGame();
+            BotPersonaHooks.UseBindings(game.Bindings());
+            BotPersonaHooks.ConfigureBotPersona(false, 0.15, false);
+            int pumped = 0;
+            BotPersonaHooks.Extension = (bb, now) => { pumped++; return now; };
+            List<FakeBot> bots = game.AddBots(Squads(2, 2));
+            foreach (FakeBot b in bots) game.Spawn(b);
+            BotPersonaHooks.MatchPeriodChanged(0, 1);   // match 1 begins
+            for (int i = 0; i < 50; i++)
+                foreach (FakeBot b in bots) BotPersonaHooks.BotPersonaTick(b.Root);
+            BotPersonaHooks.MatchPeriodChanged(1, 2);
+            string line = Assert.Single(lines);
+            output.WriteLine(line);
+            Assert.True(pumped > 0);
+            Assert.Matches(@"^bots: tick cost match 1: tick 196 calls [0-9.]+ ms \(max [0-9.]+ ms, [0-9.]+ ms per second of the match\) on the GS World \(includes the emote pump\), " +
+                           @"client World calls 0, not timed; no persona results line this match \(embedded\.bots\.personalities false\) \(patch 'botpersona'\)$", line);
+            // With personalities on and a draw, the results line carries the tick: no second line.
+            lines.Clear();
+            BotPersonaHooks.ConfigureBotPersona(true, 0.15, false);
+            BotPersonaHooks.MatchPeriod = () => 3;
+            var next = new FakeGame();
+            BotPersonaHooks.UseBindings(next.Bindings());
+            List<FakeBot> others = next.AddBots(Squads(2, 2));
+            BotPersonaHooks.MatchPeriodChanged(2, 3);
+            foreach (FakeBot b in others) next.Spawn(b);
+            foreach (FakeBot b in others) BotPersonaHooks.BotPersonaTick(b.Root);
+            BotPersonaHooks.MatchPeriodChanged(3, 4);
+            Assert.Contains(lines, l => l.StartsWith("bots: persona results match 2:", StringComparison.Ordinal));
+            Assert.DoesNotContain(lines, l => l.StartsWith("bots: tick cost", StringComparison.Ordinal));
+            // A match where the tick never ran: no line.
+            lines.Clear();
+            BotPersonaHooks.MatchPeriodChanged(4, 5);
+            BotPersonaHooks.MatchPeriodChanged(5, 6);
+            Assert.Empty(lines);
+        }
+
+        /// <summary>
+        /// Build 38 (the owner's build-37 log: "OnRespawn hook calls 81; bot lives 81" for 7 bots and 31 deaths): the game raises
+        /// Respawned before <c>RespawnCount++</c>, OnRespawn may run twice for one spawn, and a merc change spawns a new character; a
+        /// life is still counted once, on a change of the game's death count. 7 bots and 31 deaths are 38 lives, whatever the tick sees.
+        /// </summary>
+        [Fact]
+        public void BotLivesAreTheFirstLivesPlusTheDeathsWhateverTheRespawnHooksDo()
+        {
+            var game = new FakeGame();
+            BotPersonaHooks.UseBindings(game.Bindings());
+            BotPersonaHooks.MatchPeriod = () => 1;
+            List<FakeBot> bots = game.AddBots(Squads(3, 4));
+            game.Human("Arc");
+            foreach (FakeBot b in bots) Row(b, 2);
+            foreach (FakeBot b in bots) game.Spawn(b);
+            foreach (FakeBot b in bots) BotPersonaHooks.BotPersonaTick(b.Root);   // the first call caches the root
+            int deaths = 0;
+            for (int round = 0; deaths < 31; round++)
+            {
+                FakeBot b = bots[round % bots.Count];
+                game.Kill(b);
+                deaths++;
+                // While dead: a table load and the tick look at it (no life yet: the bot is dead).
+                Excel(b, null);
+                BotPersonaHooks.BotPersonaTick(b.Root);
+                if (round % 5 == 4)
+                {
+                    // A merc change: a new character (LoadCharacterComponents → LoadExcel), then OnRespawn on it.
+                    game.Spawn(b);
+                    BotPersonaHooks.BotPersonaAfter(b.BB, BotPersonaHooks.SiteSpawn, 0);
+                }
+                else
+                {
+                    // A reused character: OnRespawn twice for the one spawn, both before the game's RespawnCount++.
+                    b.Character.Dead = false;
+                    BotPersonaHooks.BotPersonaAfter(b.BB, BotPersonaHooks.SiteSpawn, 0);
+                    BotPersonaHooks.BotPersonaAfter(b.BB, BotPersonaHooks.SiteSpawn, 0);
+                    b.Character.Respawns++;
+                }
+                // The tick's look after the increment (a new respawn count on the same character).
+                BotPersonaHooks.BotPersonaTick(b.Root);
+            }
+            BotPersonaHooks.MatchPeriodChanged(1, 2);
+            string results = lines.Last();
+            output.WriteLine(results);
+            Assert.Equal(31, bots.Sum(b => b.DeathsCount));
+            Assert.Contains("; bot lives 38;", results);
+            Assert.Contains(", bot lives 38;", BotPersonaHooks.Describe());
         }
 
         // ================================================================================== the fake game

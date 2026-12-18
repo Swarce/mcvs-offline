@@ -81,11 +81,11 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("\"distinctOperators\": true", settings);
                 Assert.Contains("\"avoidPlayerOperator\": true", settings);
                 Assert.Contains("\"duplicateOperatorChance\": 0.02", settings);
-                Assert.Contains("\"dataDiagnostics\": true", settings);
+                Assert.Contains("\"dataDiagnostics\": false", settings);   // build 38: off by default
                 Assert.True(McvsOffline.BotMercHooks.DistinctOperators);
                 Assert.Equal(0.02, McvsOffline.BotMercHooks.DuplicateChance);
                 Assert.Contains("settings embedded.bots.distinctOperators true, embedded.bots.avoidPlayerOperator true, embedded.bots.duplicateOperatorChance 0.02, " +
-                                "embedded.bots.dataDiagnostics true (each bot prefers an operator no other player uses; needs patch 'botmercs')", bootstrap);
+                                "embedded.bots.dataDiagnostics false (each bot prefers an operator no other player uses; needs patch 'botmercs')", bootstrap);
                 Assert.Contains("\nbot operators: no bot match yet (or no 'botmercs' patch); embedded.bots.distinctOperators true", host.DescribeState());
                 Assert.NotNull(McvsOffline.BotMercHooks.InSpawnRoom);
                 Assert.False(McvsOffline.BotMercHooks.InSpawnRoom());
@@ -626,6 +626,43 @@ namespace McvsOffline.Embed.Tests.Embedded
             {
                 host.Server?.Dispose();
                 GameHooks.ConfigurePhysics(false, true, true, GameHooks.DefaultStepGateTimeoutMs);
+            }
+        }
+
+        /// <summary>
+        /// Build 38: <c>embedded.bots.dataDiagnostics</c> is off by default. Builds 36 and 37 wrote true into every settings.json, so a
+        /// stored true without the marker is turned off once (one line); with the marker (turned on again from build 38) it stays on;
+        /// a stored false stays false; a new file gets false and the marker.
+        /// </summary>
+        [Theory]
+        [InlineData("{\"embedded\": {\"bots\": {\"dataDiagnostics\": true}}}", false, true)]
+        [InlineData("{\"embedded\": {\"bots\": {\"dataDiagnostics\": true, \"dataDiagnosticsVersion\": 38}}}", true, false)]
+        [InlineData("{\"embedded\": {\"bots\": {\"dataDiagnostics\": false}}}", false, false)]
+        [InlineData(null, false, false)]
+        public void TheBotDataLineIsOffByDefaultAndAStoredTrueOfBuilds36And37IsTurnedOffOnce(string stored, bool inEffect, bool line)
+        {
+            string root = TestEnvironment.NewTempDir("datadiag");
+            Directory.CreateDirectory(Path.Combine(root, "McvsOffline"));
+            string settingsFile = Path.Combine(root, "McvsOffline", "settings.json");
+            if (stored != null) File.WriteAllText(settingsFile, stored);
+            EmbeddedHost host = EmbeddedHost.Start(new DirectoryPlatform(root, false),
+                                                   new EmbeddedHostOptions { Port = TestEnvironment.FreePort(), StatusIntervalMs = 0 });
+            try
+            {
+                Assert.True(host.WaitForServer(30000));
+                var saved = McvsOffline.Server.Core.Json.MiniJson.ParseObject(File.ReadAllText(settingsFile));
+                Assert.Equal(inEffect, McvsOffline.Server.Core.Json.JsonPath.Get(saved, McvsOffline.BotMercHooks.DiagnosticsKey));
+                Assert.Equal(38L, Convert.ToInt64(McvsOffline.Server.Core.Json.JsonPath.Get(saved, McvsOffline.BotMercHooks.DiagnosticsVersionKey),
+                                                  System.Globalization.CultureInfo.InvariantCulture));
+                Assert.True(host.FlushLogs(10000));
+                string bootstrap = File.ReadAllText(Path.Combine(root, "McvsOffline", "logs", "bootstrap.log"));
+                Assert.Contains("embedded.bots.dataDiagnostics " + (inEffect ? "true" : "false") + " (", bootstrap);
+                Assert.Equal(line, bootstrap.Contains("settings: embedded.bots.dataDiagnostics turned off once (build 38"));
+            }
+            finally
+            {
+                host.Server?.Dispose();
+                McvsOffline.BotMercHooks.ConfigureBotMercs(true, true, McvsOffline.BotMercHooks.DefaultDuplicateChance, false);
             }
         }
 

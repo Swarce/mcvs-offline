@@ -103,6 +103,10 @@ namespace McvsOffline
         private static long tickCalls, tickClientCalls, tickTicks, tickMax, sampleCalls, sampleSpent, sampleMax, applyCalls, applyTicks, applyMax,
                             siteCalls, siteTicks, siteMax;
 
+        // Build 38: the tick's counters when the match clock's current match began (the tick cost line of a match without a draw).
+        private static bool window;
+        private static long windowStarted, windowTickCalls0, windowTickTicks0, windowClientCalls0;
+
         /// <summary>Tests: the tick's calls so far (the process), GS World roots and client roots.</summary>
         internal static long TickCalls { get { return tickCalls; } }
 
@@ -110,13 +114,41 @@ namespace McvsOffline
 
         internal static long ApplyCalls { get { return applyCalls; } }
 
-        private static void Spent(ref long calls, ref long ticks, ref long max, long started)
+        private static void Spent(ref long calls, ref long ticks, ref long max, long started, string kind)
         {
             long spent = Stopwatch.GetTimestamp() - started;
             calls++;
             ticks += spent;
             if (spent > max) max = spent;
+            if (spent >= SlowCallTicks) NoteSlow(kind, started, spent);   // build 38: when and which
         }
+
+        // Build 38 (the build-37 report, item 8): a timed call of 8 ms or more goes to the host's slow-call line (when, which kind).
+        // The kinds are constant strings; the check is one comparison per call (this file compiles alone in the tests' fixtures,
+        // so the host sets a delegate).
+        internal const string SlowTick = "persona tick", SlowSample = "persona Sample", SlowApply = "persona Apply",
+                              SlowApplyDraw = "persona Apply (it drew the match's personas)", SlowSite = "persona row/table/respawn site";
+
+        /// <summary>Build 38: the host's note of a slow call (kind, Stopwatch start, Stopwatch ticks), or null.</summary>
+        public static Action<string, long, long> SlowCall;
+
+        /// <summary>Build 38: 8 ms in Stopwatch ticks (tests may lower it).</summary>
+        internal static long SlowCallTicks = (long)(Stopwatch.Frequency * 0.008);
+
+        private static void NoteSlow(string kind, long started, long spent)
+        {
+            try
+            {
+                Action<string, long, long> note = SlowCall;
+                if (note != null) note(kind, started, spent);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>Build 38: the current Apply drew the match's personas (the slow-call line says so). Game thread only.</summary>
+        private static bool applyDrew;
         private static bool bindFailedLogged;
         private static volatile Bindings bound;
         private static volatile bool bindTried;
@@ -623,7 +655,6 @@ namespace McvsOffline
             public bool DeadSinceLife;
             public Mood Mood;
             public long LastLife = NoLife;
-            public int LifeMatch = -1;
         }
 
         /// <summary>A BT_Root's cached facts for the tick: whether it is on the GS World, and its bot's state.</summary>
@@ -661,7 +692,7 @@ namespace McvsOffline
             if (!enabled || blackBoard == null) return;
             long started = Stopwatch.GetTimestamp();
             BeforeCore(blackBoard, site);
-            Spent(ref siteCalls, ref siteTicks, ref siteMax, started);
+            Spent(ref siteCalls, ref siteTicks, ref siteMax, started, SlowSite);
         }
 
         private static void BeforeCore(object blackBoard, int site)
@@ -699,7 +730,7 @@ namespace McvsOffline
             if (!enabled || blackBoard == null) return;
             long started = Stopwatch.GetTimestamp();
             AfterCore(blackBoard, site, value);
-            Spent(ref siteCalls, ref siteTicks, ref siteMax, started);
+            Spent(ref siteCalls, ref siteTicks, ref siteMax, started, SlowSite);
         }
 
         private static void AfterCore(object blackBoard, int site, int value)
@@ -769,7 +800,7 @@ namespace McvsOffline
                     r.NextSample = now + sampleTicks;
                     Sample(r.BlackBoard);
                 }
-                Spent(ref tickCalls, ref tickTicks, ref tickMax, now);
+                Spent(ref tickCalls, ref tickTicks, ref tickMax, now, SlowTick);
                 return;
             }
             FirstTick(root);
@@ -823,17 +854,59 @@ namespace McvsOffline
         {
             try
             {
-                if (now % 2 != 0) return;
-                string line;
+                if (now % 2 != 0)
+                {
+                    // Build 38: a match began: the tick's counters now, for the tick cost line of a match without a persona draw.
+                    lock (gate)
+                    {
+                        window = true;
+                        windowStarted = Stopwatch.GetTimestamp();
+                        windowTickCalls0 = tickCalls;
+                        windowTickTicks0 = tickTicks;
+                        windowClientCalls0 = tickClientCalls;
+                        tickMax = 0;
+                    }
+                    return;
+                }
+                string line, costLine = null;
                 lock (gate)
                 {
+                    bool drawn = current != null && current.Drawn;
                     line = CloseMatchLocked();
+                    if (window && !drawn) costLine = TickCostLineLocked(now / 2);
+                    window = false;
                 }
                 if (line != null) Info(line);
+                if (costLine != null) Info(costLine);
             }
             catch (Exception)
             {
             }
+        }
+
+        /// <summary>
+        /// Build 38, under <see cref="gate"/> at the end of a match that drew no personas (personalities off, or no draw): the tick's
+        /// cost since the match began, when it ran. With personalities off the tick still runs on every GS World BT_Root update to
+        /// carry the emote pump (patch 'botemotes', on when emotes or the emote probe are), and in build 37 its cost was printed only
+        /// on the persona results line, which such a match never writes. Null when the tick did not run or the limit is reached.
+        /// "bots: tick cost match 2: tick 148329 calls 218.00 ms (max 11.96 ms, 0.744 ms per second of the match) on the GS World
+        /// (includes the emote pump), client World calls 0, not timed; no persona results line this match (embedded.bots.personalities
+        /// false) (patch 'botpersona')".
+        /// </summary>
+        private static string TickCostLineLocked(int number)
+        {
+            long calls = tickCalls - windowTickCalls0, client = tickClientCalls - windowClientCalls0;
+            if (calls <= 0 && client <= 0) return null;
+            if (resultLines >= LineLimit) return null;
+            resultLines++;
+            double seconds = (Stopwatch.GetTimestamp() - windowStarted) / (double)Stopwatch.Frequency;
+            var sb = new StringBuilder(256);
+            sb.Append("bots: tick cost match ").Append(number.ToString(CultureInfo.InvariantCulture)).Append(": tick ");
+            AppendCost(sb, calls, tickTicks - windowTickTicks0, tickMax, seconds);
+            sb.Append(" on the GS World (includes the emote pump), client World calls ").Append(client.ToString(CultureInfo.InvariantCulture))
+              .Append(", not timed; no persona results line this match (").Append(PersonalitiesKey).Append(enabled ? " true, no personas drawn" : " false")
+              .Append(") (patch 'botpersona')");
+            return sb.ToString();
         }
 
         // =========================================================================================== the work
@@ -862,7 +935,7 @@ namespace McvsOffline
         {
             long started = Stopwatch.GetTimestamp();
             SampleCore(blackBoard);
-            Spent(ref sampleCalls, ref sampleSpent, ref sampleMax, started);
+            Spent(ref sampleCalls, ref sampleSpent, ref sampleMax, started, SlowSample);
         }
 
         private static void SampleCore(object blackBoard)
@@ -908,13 +981,14 @@ namespace McvsOffline
         private static void Apply(Bindings b, object world, object blackBoard, object awareness, BotState state, MatchState match)
         {
             long started = Stopwatch.GetTimestamp();
+            applyDrew = false;
             try
             {
                 ApplyCore(b, world, blackBoard, awareness, state, match);
             }
             finally
             {
-                Spent(ref applyCalls, ref applyTicks, ref applyMax, started);
+                Spent(ref applyCalls, ref applyTicks, ref applyMax, started, applyDrew ? SlowApplyDraw : SlowApply);
             }
         }
 
@@ -942,6 +1016,11 @@ namespace McvsOffline
                 int deaths = b.Deaths(stats);
                 if (deaths != state.MoodLife)
                 {
+                    // Build 38: a bot life is counted here, on a change of the game's death count (the first life of the match, then
+                    // one per death; a jump of several deaths between two looks counts each). Build 37 keyed a life on the character
+                    // and its RespawnCount, which the game raises only after OnRespawn (Respawned fires before RespawnCount++), so a
+                    // respawn was seen under two keys: the owner's build-37 log read "bot lives 81" for 7 bots and 31 deaths (38).
+                    match.Lives += state.MoodLife >= 0 && deaths > state.MoodLife ? deaths - state.MoodLife : 1;
                     int killsThisLife = kills - state.KillsAtLifeStart;
                     if (state.MoodLife >= 0)
                     {
@@ -960,14 +1039,8 @@ namespace McvsOffline
                     if (state.Mood.Push) match.Push++;
                 }
             }
-            long thisLife = ((long)RuntimeHelpers.GetHashCode(character) << 32) | (uint)b.RespawnCount(character);
-            if (thisLife != state.LastLife || state.LifeMatch != match.Number)
-            {
-                // Build 37: a bot life (a character and its respawn count) counted once, whichever site saw it first.
-                state.LifeMatch = match.Number;
-                match.Lives++;
-            }
-            state.LastLife = thisLife;
+            // The tick's "already applied to this character and respawn count" key (not the life count: see above).
+            state.LastLife = ((long)RuntimeHelpers.GetHashCode(character) << 32) | (uint)b.RespawnCount(character);
             // The behaviour: the team's Hunter cap (other bots of the team that hunt now; a sniper counts).
             bool sniper = false;
             object weapon = b.CurrentWeapon(character);
@@ -1229,6 +1302,7 @@ namespace McvsOffline
             }
             if (states.Count == 0) return;
             Persona[] personas = Draw(squads.ToArray(), human, bodyguard, Jitter, match.Rng);
+            applyDrew = true;
             lock (gate)
             {
                 match.Drawn = true;
@@ -1476,7 +1550,7 @@ namespace McvsOffline
               .Append(m.Confident.ToString(CultureInfo.InvariantCulture)).Append(", push ").Append(m.Push.ToString(CultureInfo.InvariantCulture));
             if (m.Late > 0) sb.Append("; joined late ").Append(m.Late.ToString(CultureInfo.InvariantCulture));
             // Build 37: "respawns" was the count of OnRespawn hook calls (69 for 28 bot deaths in the owner's build-36 log), not of
-            // lives: it is named so now, next to the bot lives the persona was applied to (a character and its respawn count, once).
+            // lives: it is named so now, next to the bot lives (build 38: the first lives plus the deaths the persona saw).
             sb.Append("; persona applied after rows ").Append(m.Rows.ToString(CultureInfo.InvariantCulture)).Append(", tables ")
               .Append(m.Tables.ToString(CultureInfo.InvariantCulture)).Append(", OnRespawn hook calls ").Append(m.Spawns.ToString(CultureInfo.InvariantCulture))
               .Append("; bot lives ").Append(m.Lives.ToString(CultureInfo.InvariantCulture));
@@ -1488,7 +1562,7 @@ namespace McvsOffline
             AppendCost(sb, sampleCalls - m.SampleCalls0, sampleSpent - m.SampleTicks0, sampleMax, seconds);
             sb.Append(", Apply ");
             AppendCost(sb, applyCalls - m.ApplyCalls0, applyTicks - m.ApplyTicks0, applyMax, seconds);
-            sb.Append(", row/table/respawn sites ");
+            sb.Append(", row/table/respawn sites (both entry points, every World) ");
             AppendCost(sb, siteCalls - m.SiteCalls0, siteTicks - m.SiteTicks0, siteMax, seconds);
             sb.Append(" (patch 'botpersona'; captures count zone modes only)");
             return sb.ToString();
@@ -1543,6 +1617,8 @@ namespace McvsOffline
                 totalRows = totalTables = totalSpawns = totalCautious = totalConfident = totalPush = totalLives = 0;
                 tickCalls = tickClientCalls = tickTicks = tickMax = sampleCalls = sampleSpent = sampleMax = applyCalls = applyTicks = applyMax = 0;
                 siteCalls = siteTicks = siteMax = 0;
+                window = false;
+                windowStarted = windowTickCalls0 = windowTickTicks0 = windowClientCalls0 = 0;
                 bindFailedLogged = false;
             }
             bound = null;

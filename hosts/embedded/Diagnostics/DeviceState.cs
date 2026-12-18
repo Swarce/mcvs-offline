@@ -661,6 +661,15 @@ namespace McvsOffline.Embedded.Diagnostics
         private int[] periodGameCpu;               // build 35: readings with the game thread on each cluster; the last slot: another CPU or not read
         private bool gameCpuOn;                    // reader thread only: GameThreadTid and the files are there
 
+        // Build 38: the window since the last status line (written on the reader thread, taken by the status line's thread; under windowGate).
+        private readonly object windowGate = new object();
+        private long[] windowMhzSum;
+        private int[] windowMhzCount;
+        private int[] windowCapMin;
+        private int windowReads;
+        private int windowGameReads;               // readings with the game thread's CPU known
+        private int windowGameTop;                 // of those, on the last (fastest) cluster
+
         public DeviceMonitor(IThermalSource thermal, CpuFreqReader cpu)
         {
             this.thermal = thermal;
@@ -721,7 +730,9 @@ namespace McvsOffline.Embedded.Diagnostics
                 if (!opened) Open();
                 DeviceSample last = current;
                 if (last != null && unchecked(now - last.Tick) < (fresh ? FreshMs : SampleIntervalMs)) return false;
-                Read(now);
+                // Build 38 review: a read only a hitch asked for (the regular one was not due) stays out of the status line's window,
+                // whose "the game thread on cluster N in X of Y reads" would otherwise lean toward moments the game thread is blocked.
+                Read(now, !(fresh && last != null && unchecked(now - last.Tick) < SampleIntervalMs));
                 return true;
             }
             catch (Exception)
@@ -806,7 +817,7 @@ namespace McvsOffline.Embedded.Diagnostics
                                       " s and at each hitch, by the watchdog thread only" : "nothing is shown"));
         }
 
-        private void Read(int now)
+        private void Read(int now, bool inWindow)
         {
             int status = -1;
             float headroom = DeviceSample.NoValue;
@@ -872,7 +883,7 @@ namespace McvsOffline.Embedded.Diagnostics
             current = sample;
             Interlocked.Increment(ref samples);
             if (status > highestThermal) highestThermal = status;
-            AddToPeriod(sample);
+            AddToPeriod(sample, inWindow);
         }
 
         /// <summary>Build 35, reader thread: the CPU the game thread last ran on, or -1 (no tid yet, the file not readable). Never throws.</summary>
@@ -892,8 +903,102 @@ namespace McvsOffline.Embedded.Diagnostics
             }
         }
 
-        private void AddToPeriod(DeviceSample s)
+        private void AddToWindow(DeviceSample s)
         {
+            lock (windowGate)
+            {
+                windowReads++;
+                if (s.Mhz != null)
+                {
+                    if (windowMhzSum == null || windowMhzSum.Length != s.Mhz.Length)
+                    {
+                        windowMhzSum = new long[s.Mhz.Length];
+                        windowMhzCount = new int[s.Mhz.Length];
+                    }
+                    for (int i = 0; i < s.Mhz.Length; i++)
+                    {
+                        if (s.Mhz[i] <= 0) continue;
+                        windowMhzSum[i] += s.Mhz[i];
+                        windowMhzCount[i]++;
+                    }
+                }
+                if (s.CapMhz != null)
+                {
+                    if (windowCapMin == null || windowCapMin.Length != s.CapMhz.Length)
+                    {
+                        windowCapMin = new int[s.CapMhz.Length];
+                        for (int i = 0; i < windowCapMin.Length; i++) windowCapMin[i] = -1;
+                    }
+                    for (int i = 0; i < s.CapMhz.Length; i++)
+                    {
+                        int v = s.CapMhz[i];
+                        if (v > 0 && (windowCapMin[i] < 0 || v < windowCapMin[i])) windowCapMin[i] = v;
+                    }
+                }
+                if (gameCpuOn && cpu != null && s.GameCpu >= 0)
+                {
+                    int cluster = cpu.ClusterOf(s.GameCpu);
+                    if (cluster >= 0)
+                    {
+                        windowGameReads++;
+                        if (cluster == cpu.Clusters.Count - 1) windowGameTop++;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Build 38 (the build-37 report, item 8: one cap reading per minute, so a window's frame times could not be put next to its
+        /// clocks): the readings since the last call, for the status line's frames part, then a new window. Any thread (the status
+        /// line's); only the counters are read. "cpu since the last status line (12 reads): MHz mean 1069/1643/1805, lowest cap
+        /// 1363/1555/1843, the game thread on cluster 7 in 9 of 12 reads (75%)"; null when the CPU is not read on this device.
+        /// </summary>
+        public string TakeWindow()
+        {
+            if (!cpuOn || cpu == null) return null;
+            lock (windowGate)
+            {
+                try
+                {
+                    var sb = new StringBuilder("cpu since the last status line (");
+                    sb.Append(windowReads.ToString(CultureInfo.InvariantCulture)).Append(windowReads == 1 ? " read)" : " reads)");
+                    if (windowReads == 0) return sb.Append(": no reading").ToString();
+                    sb.Append(':');
+                    if (windowMhzCount != null)
+                    {
+                        var mean = new int[windowMhzCount.Length];
+                        for (int i = 0; i < mean.Length; i++) mean[i] = windowMhzCount[i] > 0 ? (int)(windowMhzSum[i] / windowMhzCount[i]) : -1;
+                        sb.Append(" MHz mean ").Append(CpuFreqReader.Join(mean));
+                    }
+                    else
+                    {
+                        sb.Append(" MHz not read");
+                    }
+                    if (windowCapMin != null) sb.Append(", lowest cap ").Append(CpuFreqReader.Join(windowCapMin));
+                    if (gameCpuOn && cpu.Clusters.Count > 0)
+                    {
+                        sb.Append(", the game thread on cluster ").Append(cpu.Clusters[cpu.Clusters.Count - 1].Label).Append(" in ")
+                          .Append(windowGameTop.ToString(CultureInfo.InvariantCulture)).Append(" of ").Append(windowGameReads.ToString(CultureInfo.InvariantCulture))
+                          .Append(" reads");
+                        if (windowGameReads > 0) sb.Append(" (").Append((windowGameTop * 100 / windowGameReads).ToString(CultureInfo.InvariantCulture)).Append("%)");
+                    }
+                    return sb.ToString();
+                }
+                finally
+                {
+                    windowMhzSum = null;
+                    windowMhzCount = null;
+                    windowCapMin = null;
+                    windowReads = 0;
+                    windowGameReads = 0;
+                    windowGameTop = 0;
+                }
+            }
+        }
+
+        private void AddToPeriod(DeviceSample s, bool inWindow)
+        {
+            if (inWindow) AddToWindow(s);
             periodReads++;
             if (s.Thermal > periodHighestThermal) periodHighestThermal = s.Thermal;
             if (s.CapMhz != null)

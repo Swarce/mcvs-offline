@@ -58,7 +58,8 @@ namespace McvsOffline.Patcher.Patches
     /// at the start of <c>CloseRoom</c>'s own <c>catch (Exception) {}</c> (an exception ended the room);
     /// <c>SpawnBot</c>'s first instruction and after its <c>CreateBotWithProfile</c> call; in <c>CreateBotWithProfile</c> its first
     /// instruction and around its calls (the Player object, the profile template, the profile object, InitPlayer, AllSignatures,
-    /// the two FinishCreate, InitBotPlayer, OnPlayerListChanged). <c>GameDataHooks.BotSpawnMark</c> charges the time between two
+    /// the two FinishCreate, InitBotPlayer, OnPlayerListChanged; build 38: the profile's FedId set by reflection, and the three
+    /// GetSignature*List calls with their picks after AllSignatures). <c>GameDataHooks.BotSpawnMark</c> charges the time between two
     /// marks to the phase the first one started and writes one line per room.</item>
     /// </list>
     /// Both go through [NoInlining] forwarders into McvsOffline.Server.dll with one <c>hooksMissing</c> latch: without the server
@@ -75,6 +76,7 @@ namespace McvsOffline.Patcher.Patches
         public const string NodeType = "Gameloft.Templates.TNode";
         public const string ObjectType = "Gameloft.Templates.TObject";
         public const string GameObjectType = "Gameloft.Engine.GameObject";
+        public const string ProfileType = "Game.PlayerProfileComponent";
         public const string HelperNamespace = "Game";
         public const string HelperType = "McvsBotSpawn";
         public const string HooksType = "McvsOffline.GameDataHooks";
@@ -152,6 +154,18 @@ namespace McvsOffline.Patcher.Patches
         /// there, so the kept read is dropped and no later bot of that thread counts into a room that is over.
         /// </summary>
         public const int MarkRoomFailed = 21;
+        /// <summary>
+        /// Build 38 (the owner's build-37 log: "the rest of CreateBotWithProfile" was 1424 ms with generated profiles and 75 ms without):
+        /// before <c>typeof(PlayerProfileComponent).GetFieldOrProperty("FedId")</c> (its <c>ldstr "FedId"</c>), the profile's FedId set
+        /// by reflection; <see cref="MarkCreateRest"/> follows its <c>SetValue</c>.
+        /// </summary>
+        public const int MarkFedId = 22;
+        /// <summary>
+        /// Build 38: right after <c>AllSignatures</c> (in place of build 35's <see cref="MarkCreateRest"/> there), the three
+        /// <c>GetSignature*List()</c> calls and their picks (where a bot's first <c>GetDatabase()</c> may build its profile
+        /// database when AllSignatures did not); <see cref="MarkCreateRest"/> follows <c>set_KillSignatureSoundId</c>.
+        /// </summary>
+        public const int MarkSignatureLists = 23;
 
         public override string Id => "botspawn";
 
@@ -235,6 +249,23 @@ namespace McvsOffline.Patcher.Patches
             Instruction[] order = { fromFile, templateCall, addObject, initPlayer, signatures, finishes.ElementAtOrDefault(0), finishes.ElementAtOrDefault(1), initBot, listChanged };
             if (finishes.Length != 2 || order.Zip(order.Skip(1), (a, b) => Index(created, a) < Index(created, b)).Any(ok => !ok) || createBot.Body.HasExceptionHandlers)
                 throw new PatchException(createBot.FullName + ": the timed calls are not where the fingerprint says:\n" + Dump(createBot));
+            // Build 38: the FedId set (ldtoken PlayerProfileComponent; call GetTypeFromHandle; ldstr "FedId"; ...; callvirt
+            // FieldOrPropertyInfo::SetValue) between AddGameObject and InitPlayer, and the three signature lists right after
+            // AllSignatures (ldloc; callvirt GetSignatureBackgroundsList ... callvirt set_KillSignatureSoundId) before the first FinishCreate.
+            Instruction[] fedIds = created.Where(i => i.OpCode == OpCodes.Ldstr && (i.Operand as string) == "FedId").ToArray();
+            Instruction setValue = One(createBot, "Gameloft.Util.FieldOrPropertyInfo", "SetValue");
+            Instruction backgrounds = One(createBot, ProfileType, "GetSignatureBackgroundsList");
+            Instruction avatars = One(createBot, ProfileType, "GetSignatureAvatarsList");
+            Instruction sounds = One(createBot, ProfileType, "GetSignatureSoundsList");
+            Instruction soundSet = One(createBot, ProfileType, "set_KillSignatureSoundId");
+            Instruction fedId = fedIds.Length == 1 ? fedIds[0] : null;
+            Instruction[] inner = { addObject, fedId, setValue, initPlayer, signatures, backgrounds, avatars, sounds, soundSet, finishes[0] };
+            if (fedId == null || fedId.Previous == null || !IsCall(fedId.Previous, "System.Type", "GetTypeFromHandle") || fedId.Previous.Previous == null ||
+                fedId.Previous.Previous.OpCode != OpCodes.Ldtoken || inner.Zip(inner.Skip(1), (a, b) => Index(created, a) < Index(created, b)).Any(ok => !ok) ||
+                signatures.Next == null || backgrounds.Previous != signatures.Next || !IsLdloc(signatures.Next) ||
+                PatchSites.BranchesTo(createBot.Body, signatures.Next).Count > 0 || PatchSites.BranchesTo(createBot.Body, fedId.Previous.Previous).Count > 0)
+                throw new PatchException(createBot.FullName + ": the FedId set or the signature lists are not where the fingerprint says:\n" + Dump(createBot));
+            Instruction fedIdStart = fedId.Previous.Previous;
 
             // GetProfileTemplate: ...; ldarg.1; callvirt get_GameProfileSection; callvirt GameProfileSection::GetTemplate(); ret
             Instruction readSite = One(profileTemplate, SectionType, "GetTemplate");
@@ -301,10 +332,13 @@ namespace McvsOffline.Patcher.Patches
             MarkAfter(createBot, templateCall, MarkCreateRest, mark);
             MarkBefore(createBot, addObject, MarkProfileObject, mark);
             MarkAfter(createBot, addObject, MarkCreateRest, mark);
+            MarkBefore(createBot, fedIdStart, MarkFedId, mark);
+            MarkAfter(createBot, setValue, MarkCreateRest, mark);
             MarkBefore(createBot, initPlayer, MarkInitPlayer, mark);
             MarkAfter(createBot, initPlayer, MarkCreateRest, mark);
             MarkBefore(createBot, signatures, MarkSignatures, mark);
-            MarkAfter(createBot, signatures, MarkCreateRest, mark);
+            MarkAfter(createBot, signatures, MarkSignatureLists, mark);
+            MarkAfter(createBot, soundSet, MarkCreateRest, mark);
             MarkBefore(createBot, finishes[0], MarkPlayerFinish, mark);
             MarkBefore(createBot, finishes[1], MarkProfileFinish, mark);
             MarkBefore(createBot, initBot, MarkInitBot, mark);
@@ -342,6 +376,12 @@ namespace McvsOffline.Patcher.Patches
             if (load == null || load.OpCode != OpCodes.Ldarg_0 || field.OpCode != OpCodes.Ldfld || !(field.Operand is FieldReference f) || f.Name != "<>4__this")
                 throw new PatchException(method.FullName + ": the call at IL_" + call.Offset.ToString("x4") + " is not on <>4__this:\n" + Dump(method));
             return load;
+        }
+
+        private static bool IsLdloc(Instruction i)
+        {
+            Code c = i.OpCode.Code;
+            return c == Code.Ldloc || c == Code.Ldloc_S || c == Code.Ldloc_0 || c == Code.Ldloc_1 || c == Code.Ldloc_2 || c == Code.Ldloc_3;
         }
 
         private static bool IsStloc(Instruction i)

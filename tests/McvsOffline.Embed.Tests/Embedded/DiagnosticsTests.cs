@@ -559,7 +559,9 @@ namespace McvsOffline.Embed.Tests.Embedded
             string p = mirror.SessionPrefix;
             Assert.True(File.Exists(Path.Combine(target, p + "session.txt")));
             Assert.Empty(Directory.GetFiles(target, "*.tmp"));
-            Assert.Equal(new[] { Path.Combine(target, p + "session.txt") }, Assert.Single(scans));
+            // Build 38 review: the first scan also lists the newest other session's copies again (its exit's scan may not have run).
+            Assert.Equal(new[] { Path.Combine(target, p + "session.txt"), Path.Combine(target, "20200107-000000-bootstrap.log.txt") }.OrderBy(x => x),
+                         Assert.Single(scans).OrderBy(x => x));
             // 5 sessions kept (ours and the four newest old ones), 20 diagnostics, the foreign file untouched.
             Assert.Contains("[mirror] keeping 5 starts: deleted 8 copies (0.0 MB)", lines);
             Assert.Equal(4, Directory.GetFiles(target, "2020010?-000000-bootstrap.log.txt").Length);
@@ -662,6 +664,50 @@ namespace McvsOffline.Embed.Tests.Embedded
         {
             [DllImport("libc", SetLastError = true)]
             public static extern int link(string oldpath, string newpath);
+        }
+
+        /// <summary>
+        /// Build 38: <see cref="McvsOffline.Embedded.Android.PublicMirror.CopyNow"/> copies at once from any thread, waits at most its
+        /// budget for the periodic cycle's lock, and does nothing while the mirror is off.
+        /// </summary>
+        [Fact]
+        public void TheLogMirrorCopiesNowOnlyWhenItsLockIsFreeInTime()
+        {
+            string downloads = TestEnvironment.NewTempDir("mirror-copynow");
+            string logs = TestEnvironment.NewTempDir("mirror-copynow-logs");
+            string server = Path.Combine(logs, "server.log");
+            File.WriteAllText(server, "line 1\n");
+            var off = new McvsOffline.Embedded.Android.PublicMirror(new[] { server }, logs, null) { SdkInt = () => 29, DownloadsDir = () => downloads };
+            Assert.False(off.CopyNow(0));   // not opened
+            Assert.False(off.Open());
+            Assert.False(off.CopyNow(0));   // off before Android 11
+
+            var mirror = new McvsOffline.Embedded.Android.PublicMirror(new[] { server }, logs, null) { SdkInt = () => 34, DownloadsDir = () => downloads };
+            Assert.True(mirror.Open());
+            string copy = Path.Combine(downloads, "MCVS-Offline", mirror.SessionPrefix + "server.log.txt");
+            Assert.True(mirror.CopyNow(0));
+            Assert.Equal("line 1\n", File.ReadAllText(copy));
+            File.AppendAllText(server, "the last line before the exit\n");
+            Assert.True(mirror.CopyNow(0));
+            Assert.Equal("line 1\nthe last line before the exit\n", File.ReadAllText(copy));
+            Assert.Equal(2, mirror.CopiesOnDemand);
+
+            // The periodic cycle (here: the crash path) holds the lock: CopyNow gives up after its budget.
+            var gate = (object)typeof(McvsOffline.Embedded.Android.PublicMirror)
+                .GetField("gate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(mirror);
+            using (var held = new ManualResetEventSlim(false))
+            using (var release = new ManualResetEventSlim(false))
+            {
+                var holder = new Thread(() => { lock (gate) { held.Set(); release.Wait(); } });
+                holder.Start();
+                Assert.True(held.Wait(5000));
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                Assert.False(mirror.CopyNow(200));
+                Assert.InRange(watch.ElapsedMilliseconds, 150, 5000);
+                release.Set();
+                holder.Join();
+            }
+            Assert.Equal(2, mirror.CopiesOnDemand);
         }
 
         [Fact]

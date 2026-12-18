@@ -183,7 +183,7 @@ namespace McvsOffline.Embed.Tests.Patcher
             // The marks, in order.
             Assert.Equal(new[] { 0, 1, 2, 3, 21 }, Marks(CloseRoom(patched)));
             Assert.Equal(new[] { 4, 5 }, Marks(SpawnBot(patched)));
-            Assert.Equal(new[] { 6, 7, 8, 9, 8, 14, 8, 15, 8, 16, 8, 17, 18, 19, 20, 8 }, Marks(CreateBot(patched)));
+            Assert.Equal(new[] { 6, 7, 8, 9, 8, 14, 8, 22, 8, 15, 8, 16, 23, 8, 17, 18, 19, 20, 8 }, Marks(CreateBot(patched)));   // build 38: 22 and 23
             // Apart from them, the three bodies are the shipped ones (branches, handlers and all).
             Assert.Equal(Shipped(CloseRoom(original)), WithoutMarks(CloseRoom(patched)));
             Assert.Equal(Shipped(SpawnBot(original)), WithoutMarks(SpawnBot(patched)));
@@ -548,14 +548,14 @@ namespace McvsOffline.Embed.Tests.Patcher
                 output.WriteLine(line);
                 Assert.Contains("profile template: 1 read of a " + text.Length + "-char text (", line);
                 Assert.Contains(", 1 check (", line);
-                Assert.Contains(", 8 copies (", line);
+                Assert.Contains(", 8 copies of the shared read (", line);
                 Assert.Contains("embedded.bots.fastSpawn: the bots share one read, each gets its own copy", line);
                 Assert.Contains("the game's reads of the profile text ", line);
                 Assert.Contains("copies of the kept read (TNode.Copy) ", line);
                 Assert.Contains("(patch 'botspawn')", line);
                 string status = bots.Status;
                 Assert.Contains("; bot spawns: 1 CloseRoom, 7 bots, ", status);
-                Assert.Contains("profile template reads 1, copies 8; embedded.bots.fastSpawn true", status);
+                Assert.Contains("profile template reads 1, copies of the shared read 8; embedded.bots.fastSpawn true", status);
 
                 // A new room reads again (the cache was emptied), once.
                 bots.Mark(BotSpawnPatch.MarkRoomBegin);

@@ -299,7 +299,9 @@ the repository; the ones the page follows are summed up here.
   `getBoundingClientRect()` (the lens, the shell fit, the dialog's origin; the harness answers 0),
   `setTimeout/clearTimeout/setInterval/clearInterval`, `XMLHttpRequest`, `location.hash/pathname`,
   `history.replaceState`/`history.pushState`/`history.back` (feature-tested), `navigator.userAgent`, `navigator.clipboard`
-  (feature-tested), `document.execCommand('copy')` (feature-tested). No `classList`, `querySelector`, `matchMedia` or
+  (feature-tested), `document.execCommand('copy')` (feature-tested), and since build 38 for the session report (§4.8)
+  `window.requestAnimationFrame`, `window.innerWidth` and `window.innerHeight` (each tested with `in window`) and
+  `CSS.supports` (tested with `typeof CSS`). No `classList`, `querySelector`, `matchMedia` or
   `innerHTML` templates: the media queries do the layouts, and rows, bars and lenses are updated in place.
 * Dynamic text is always set with `textContent`; numbers and dates are formatted in JS (dates from ISO 8601 UTC to the
   phone's local time with `new Date(iso)` and manual padding; no `Intl`). Sizes are shown in KB/MB with one decimal.
@@ -385,7 +387,7 @@ settings.json keeps the key; nothing reads it.)
 | Gameplay | `embedded.bots.personalityJitter` | How much bots of one style differ | number 0–0.3, step 0.01 | 0.15 | restart | Build 36 part 2 (patch `botpersona`). "How much two bots of the same play style differ from each other … Aim is not affected." |
 | Gameplay | `embedded.bots.bodyguard` | A bodyguard bot in your team | bool | false | restart | Build 36 part 2 (patch `botpersona`). "On: one bot of your own team may be a bodyguard that follows you and protects you … Enemy bots never follow or protect anyone." |
 | Gameplay | `embedded.bots.emotes` | Bot emotes | enum off/calm/normal/lively | normal | restart | Build 36 part 3 (patch `botemotes`), embedded host only (Android and PC). "How often bots use the game's emotes. An enemy bot may wave or laugh after it killed you; ally bots may call out their ultimate, a capture or a thank-you. Most of the time a bot stays silent, never while you are fighting. Normal (the default): at most 3 per minute for the whole match …" |
-| Gameplay | `embedded.bots.emoteProbe` | Bot emote test | bool | false | restart | Build 36 part 3 (patch `botemotes`). "A test for bug reports: the first enemy bot of each match waves when it first appears and laughs the first time it kills you, and the log says whether each was sent." |
+| Gameplay | `embedded.bots.emoteProbe` | Bot emote test | bool | false | restart | Build 36 part 3 (patch `botemotes`). "A test for bug reports: the first enemy bot of each match waves when it first appears and laughs the first time it kills you, and the log says whether each was sent." Build 38: Dynamic bots off turns it off too (an off-only member). |
 | Gameplay | `embedded.bots.generatedProfile` | Lighter bot profiles | bool | true | restart | Build 36 part 4 (patch `botloadout`), embedded host only (Android and PC). Each bot's profile is DefaultProfile.tx plus the player's merc entries, gears and numbers; checked per room at run time (a failed check: build 35's copy for that room, with the reason on the `bots: CloseRoom` line). The help says a pause of a few seconds remains. |
 | Gameplay | `embedded.bots.loadoutVariety` | Bots wear different skins | bool | true | restart | Build 36 part 4. Each bot's skin and weapon camo drawn from the ones the player owns for that operator. |
 | Gameplay | `embedded.bots.weaponVariety` | Bots use different weapons | bool | false | restart | Build 36 part 4. A different weapon the player owns for that operator; off by default because it can change a bot's strength. |
@@ -420,7 +422,7 @@ settings.json keeps the key; nothing reads it.)
 | Live ops | `liveops.arenaMap` | Special Event map | enum `Random`, `Snow`, `Desert`, `Favelas`, `Rooftop`, `DogDays`, `Port`, `Stadium`, `Stadium2` | `Random` | menu | |
 | Live ops | `crm.newsfeedLink` | Inbox message for this page | bool | true | menu | The "MCVS Encore" inbox message (§9.1). Off removes it at the next CRM fetch. |
 | Diagnostics | `diagnostics.mode` | Diagnostics mode (for bug reports) | bool | false | restart | Build 33 (issue #21), embedded host only (Android and PC; the standalone server ignores it). "For the next 3 starts: server.log at debug detail (every request and response) and, on Android, thread dumps of the first 3 hitches of each start. Then it turns itself off. ..." The host counts the starts in `diagnostics.modeStartsLeft` (not on the page; `Settings.BeginDiagnosticsModeStart`; a save that turns the switch on or off clears it, `Settings.SetAndSave`) and passes the debug level to the server as `ServerOptions.FileLevelAtLeast`, so `logging.fileLevel` is never changed by it. |
-| Diagnostics | `embedded.bots.dataDiagnostics` | Bot data line in the log | bool | true | restart | Build 36 part 1 (patch `botmercs`), embedded host only. "On (the default): once per start, at the first bot match, the log gets one line about the game's bot data (the size of the bot tables, the operator cooldown, the default bot profile's parts). It reads data only and helps the next builds. Off: no such line." |
+| Diagnostics | `embedded.bots.dataDiagnostics` | Bot data line in the log | bool | false (true up to build 37) | restart | Build 36 part 1 (patch `botmercs`), embedded host only. Build 38: off by default; a stored true without the marker `embedded.bots.dataDiagnosticsVersion` (written by builds 36-37's defaults) is turned off once by the embedded host, with one line. "On: once per start, at the first bot match, the log gets one line about the game's bot data (...). It reads data only and costs about 30 ms once, inside the pause after the bots spawn. Off (the default since build 38): no such line." |
 | Diagnostics | `storage.backups.keep` | Automatic backups kept | int 0–200 | 20 | live | Per account. Counts only the automatic backups taken every N minutes; backups before imports, restores, risky settings and events, and your own backups are kept separately (§6.3). 0: no new automatic backups (existing ones stay). `confirmWhen: decrease`: "Older automatic backups beyond the new number are deleted at the next automatic backup." |
 | Diagnostics | `storage.backups.intervalMinutes` | Minutes between automatic backups | int 5–1440 | 30 | live | |
 | Diagnostics | `storage.autoRestoreCorrupt` | Repair unreadable saves | bool | true | live | An unreadable save file is replaced by its newest readable backup (the broken file is kept). |
@@ -485,12 +487,25 @@ back to its default); the Cosmetic crate's `economy.collector.*` keys in the sam
 
 ### 3.4 Layout and master switches (build 37, `server/Services/Admin/SettingsLayout.cs`)
 
+Build 38 (owner decision "Keep spawn speedups on"): Dynamic bots controls only how bots play; the three spawn speedups
+(`fastSpawn`, `generatedProfile`, `cheapUnlock`) moved to their own master, **Faster match start** (on by default; Gameplay's
+new Matches section; its rows in Bot behaviour's Match loading section). Nothing was migrated: a `settings.json` saved
+with Dynamic bots off in build 37 shows both masters off, and one tap turns Faster match start back on. Dynamic bots off
+also stages the emote test (`embedded.bots.emoteProbe`) off, as an off-only member, so off is a clean "the game's own bots"
+baseline (the build-37 A/B ran with the test on); turning Dynamic bots on never turns the test on. The row note was the
+alternative; the member was chosen because the layout already had members that count for nothing (`counts` false) and the
+page needed one line (skip a member without an `on` value when turning on). Build 38 review: an off-only member's own edit
+(Developer › Bot emote test) does not mark the master's row "Unsaved" nor set its apply badge; and `generatedProfile`
+carries the note "Bots then wear what you equipped: their skins need the lighter bot profiles." for the Custom state (the
+master's off note covers fully off), since Dynamic bots' skins (`loadoutVariety`) need the lighter profiles.
+
 The build-37 page (the owner's "Liquid glass, redesigned") is laid out in two layers, from the server's layout table; the
 page still keeps no key list of its own. **No key is renamed, removed or added for the layout**: a master switch has no
 key of its own, so `settings.json`, saves and older builds stay compatible. The only new keys are `admin.appearance` and
 `admin.motion` (§3.1).
 
-* **Feature tabs** (kind `feature`): Gameplay, Graphics & performance, Progress, System. Plain switches, the few plain
+* **Feature tabs** (kind `feature`): Gameplay (build 38: two sections, Matches and Bots and rivals), Graphics &
+  performance, Progress, System. Plain switches, the few plain
   choices (graphics profile, the PC frame rate limit, Appearance, Motion) and the master switches.
 * **Fine-tune tabs** (kind `finetune`): Bot behaviour, Graphics details, Economy, Live ops, Menus & codes, Diagnostics.
   Every value and sub-switch, in titled sections.
@@ -506,16 +521,17 @@ key (Live events = `liveops.enabled`, Special Events = `liveops.arenaEvents`) is
 the one of §3.1/§3.2 (`SettingsSchema.IsShownOn`): a hidden key's row, a hidden member of a master, a master with no
 member left and an empty section or tab are left out.
 
-**Master switches.** Each lists its members (key, `on` = the preset value, `off` = the value turning it off stages or
-`null` = left as it is, optional `onValues` that also count as on, optional `onMin` for numbers, `counts` = whether the
-key decides the state), its family's value keys (never changed by the master), its fine-tune tab and section, and its
+**Master switches.** Each lists its members (key, `on` = the preset value, or `null` for an off-only member (build 38:
+turning the master on leaves the key as it is), `off` = the value turning it off stages or `null` = left as it is,
+optional `onValues` that also count as on, optional `onMin` for numbers, `counts` = whether the key decides the state), its family's value keys (never changed by the master), its fine-tune tab and section, and its
 apply badge (the slowest member's: restart, then menu, then live). The page shows that badge until the master stages
 edits; then it shows the slowest of the members it actually stages (build 37 review: a master with a live member and a
 restart member would otherwise say "After a restart" when only the live one changes).
 
 | Id | Label (tab) | Members (on → off) | Values | Badge |
 |---|---|---|---|---|
-| `dynamicBots` | Dynamic bots (Gameplay) | `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `personalities`, `generatedProfile`, `loadoutVariety`, `cheapUnlock`, `fastSpawn` true → false; `emotes` normal (calm, lively also on) → off | `duplicateOperatorChance`, `personalityJitter`, `bodyguard`, `weaponVariety` | restart |
+| `dynamicBots` | Dynamic bots (Gameplay › Bots and rivals) | `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `personalities`, `loadoutVariety` true → false; `emotes` normal (calm, lively also on) → off; `emoteProbe` off-only (→ false, not counted; on leaves it) | `duplicateOperatorChance`, `personalityJitter`, `bodyguard`, `weaponVariety` | restart |
+| `fasterMatchStart` | Faster match start (Gameplay › Matches; build 38) | `embedded.bots.fastSpawn`, `generatedProfile` (with a note when off at Custom), `cheapUnlock` true → false (fine-tune: Bot behaviour › Match loading) | | restart |
 | `smootherMatches` | Smoother matches (Graphics & performance) | `embedded.profile.gsMatchAutoSave` false → true (inverted), `embedded.profile.fastSave`, `embedded.bots.moveFromRest` true → false | | restart |
 | `tidyMenus` | Tidy game menus (System) | `admin.settingsMenu.trim`, `sameFrame`, `aboutCentre` (Android), `admin.accountMenu.hideDeadButtons` (Android) true → false | | live |
 | `rewardsPace` | Rewards pace (Progress; a preset choice) | the five economy keys of §3.3; Standard / Relaxed / Fast, any other combination is Custom | | menu |
@@ -605,6 +621,7 @@ Package = who implements the route.
 | POST | `logs/share` | `admin.logs.share` | S | 1 KiB | `IAdminHost.ShareFile` | WP3 |
 | GET | `logs/bundle?scope=recent\|all` | `admin.logs.download` | S | – | `LogsZip` (attachment, PC/standalone) | WP3 |
 | POST | `logs/share-text` | `admin.logs.shareText` | S | 8 KiB | `IAdminHost.ShareText` | WP3 |
+| POST | `page/report` (build 38, §4.8) | `admin.page.report` | S | 4 KiB | one INFO line; `IAdminLogCopy.LogsChanged` | WP2 |
 | any | `_mcvs/api/{*rest}` (catch-all, `Router.CatchAllOrder`) | `admin.api.unknown` | – | – | 404 `not_found` (no unknown-endpoint logging) | WP2 |
 
 Literal routes are registered before templated ones with the same shape (`saves/import/*` and `saves/staged*` before
@@ -962,6 +979,51 @@ plain-text report (status summary, last 300 WARN+ entries of server.log, bootstr
 previous start's last file of each as "previous start" (§7.7), the newest crash
 file's first 200 lines; total ≤ 100,000 characters) through `IAdminHost.ShareText`; 501 when unavailable, in which case
 the page shows the same text in a read-only box for copying (returned in `text`).
+
+### 4.8 The page session report (build 38)
+
+Why: the build-37 device log could not say how long the page took to its first settings render, which layout ran,
+whether the `@supports` blur was on, whether the page had script errors (they show only as a toast), or how its frames
+went (the page's GETs and POSTs are logged at Debug). The owner's own report was "looks fine and performs well".
+
+`POST page/report` (route `admin.page.report`, session, 4 KiB, the usual `X-MCVS: 1` and JSON rules; it counts in the
+shared write limit of 60 a minute). Unlike every other session route it does not renew the watchdog's page lease (§8.5;
+`AdminApi.SessionMode.RequiredNoLease`, build 38 review): the page sends it while it hides, often after a Save now closed
+the browser and ended the lease, and renewing it then would pause the watchdog through the game's save. The page sends it when it hides (`visibilitychange` with `document.hidden`; the
+game's browser closing and the app leaving the screen both hide it), at most 3 times per page load, and once before
+`actions/restart` (then no more: the browser closes next). Body, numbers and known words only:
+
+```json
+{"why": "hidden"|"restart", "seq": 1, "statusMs": 290, "settingsMs": 812, "openMs": 23400,
+ "layout": "landscape"|"phone portrait"|"desktop", "width": 409, "height": 689,
+ "look": "glass"|"frosted"|"solid", "motion": "auto"|"full"|"reduced", "blur": true|false|null,
+ "errors": 0, "firstError": null, "frames": 512, "frameMeanMs": 16.9, "framesOver20": 16, "framesOver50": 2, "frameMaxMs": 120}
+```
+
+* `statusMs`, `settingsMs`: from the start of the page script to the first status answer and to the end of the first
+  render with the settings (`-1`: not yet). `openMs`: to the report.
+* `layout`: the CSS layout by the same breakpoints as the media queries (§2.1), from `window.innerWidth`/`innerHeight`.
+* `look`, `motion`: the values in effect (pending edits included, as the page shows them). `blur`: `CSS.supports` of
+  `backdrop-filter` or `-webkit-backdrop-filter` (`null` where `CSS.supports` is missing).
+* `errors`: the page errors of this load; `firstError`: the first one's message, at most 160 characters.
+* Frames: the gaps between `requestAnimationFrame` callbacks, sampled only for 5 s after the first settings render,
+  2 s after each screen or settings-tab change and 1 s after each scroll (at most 3000 gaps per load; no loop runs
+  otherwise, and none while the page is hidden): count, mean, over 20 ms, over 50 ms, longest. Hiding the page ends the
+  window and forgets the last frame, so the first gap after the page shows again (which spans the hidden time) is not
+  counted (build 38 review).
+
+The server writes one INFO line (category `admin`) and answers `{"ok": true, "logged": true|false}`; unknown words become
+`?`, numbers out of range are dropped, the error text keeps printable characters only (control characters, line and
+paragraph separators, format characters such as the bidi controls, private-use and unassigned code points become spaces). At most 50 lines per start, then
+one `admin: page reports: more than 50 this start: no more are logged`. After a logged report the host copies the logs to
+Download/ (§7, `IAdminLogCopy`). Nothing personal is sent: no names, ids, other setting values (only `look` and `motion`) or typed text.
+
+```
+admin: page report 1 of this start (the page hid; its report 1): boot 812 ms to the first settings render (status 290 ms;
+from the page script's start), open 23.4 s; layout phone portrait, viewport 409x689; look glass (blur @supports: yes),
+motion auto; page errors 0; frames: 512 gaps sampled (requestAnimationFrame, for a few seconds after the first render and
+each screen, tab or scroll), mean 16.9 ms, over 20 ms 3.1% (16), over 50 ms 0.4% (2), longest 120 ms
+```
 
 ## 5. Security
 
@@ -1551,6 +1613,10 @@ scan during the rewrite records 0. Change, Android 11+ only (the mirror's existi
    line when something was deleted (`keeping 2 starts: deleted 9 copies (12.1 MB); 3 from an earlier install are not
    ours`).
 5. Leftover `*.tmp` from a killed copy are deleted at the next start.
+6. Build 38: the exit, each settings save of the page and the start of each pause also copy at once (`CopyNow`). A copy
+   made just before the process ends asks for its scan too late: on Android 10 and later `scanFile` only queues the scan
+   on a thread of the app, which may never run, and the file is then listed with its old size or 0 bytes. So `Open` also
+   scans the newest other session's copies again, in the start's first scan request (build 38 review).
 
 Confirm on the device before and after (§12, C13):
 `adb shell content query --uri content://media/external/file --projection _data:_size:is_pending --where "_data LIKE '%MCVS-Offline%'"`.
@@ -1924,6 +1990,12 @@ Build 35: the start of a lease is also a pause for the host's status line: one `
 open): ...` line (INFO) and the log files flushed, once per lease however often it is renewed (the activity going to the
 background under it counts as the same pause); the game going to the background without a lease gives `[status] at a pause
 (the game went to the background): ...`.
+Build 38 review: the in-game browser pauses the game's activity (the build-37 logcat: `XamarinMainActivity` stopped and its
+surface destroyed when the page opened; `GameApplication.OnAppMinimized` sets `Interrupted`), so on Android the watchdog
+does not read the background flags under the lease while the browser is open, and after a lease a flag still set is a
+background only once it has lasted 3 s (`LeaseGraceMs`; a Save now ends the lease before the activity resumes). Then:
+`[watchdog] the game is still in the background N s after the page's pause ended (…)`, the pause's status line, and at the
+return `back from the background after N s` (from the lease's end). `POST page/report` does not renew the lease (§4.8).
 
 ### 8.6 Share sheet, clipboard, toast over JNI, and the JNI table (`AndroidShare.cs`, `AndroidJni.cs`, WP5)
 

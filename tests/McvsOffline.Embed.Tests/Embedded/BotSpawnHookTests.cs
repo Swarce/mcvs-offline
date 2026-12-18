@@ -66,7 +66,7 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
 
         /// <summary>The marks of one bot as the patched IL makes them, with the template's marks of a read and its copy (first bot) or a copy.</summary>
-        private static void Bot(bool first, Action insideProfileObject = null)
+        private static void Bot(bool first, Action insideProfileObject = null, Action insideSignatureLists = null)
         {
             Mark(BotSpawnPatch.MarkBotBegin);
             Mark(BotSpawnPatch.MarkCreate);
@@ -83,9 +83,13 @@ namespace McvsOffline.Embed.Tests.Embedded
             Mark(BotSpawnPatch.MarkProfileObject);
             insideProfileObject?.Invoke();
             Mark(BotSpawnPatch.MarkCreateRest);
+            Mark(BotSpawnPatch.MarkFedId);              // build 38
+            Mark(BotSpawnPatch.MarkCreateRest);
             Mark(BotSpawnPatch.MarkInitPlayer);
             Mark(BotSpawnPatch.MarkCreateRest);
             Mark(BotSpawnPatch.MarkSignatures);
+            Mark(BotSpawnPatch.MarkSignatureLists);     // build 38: in place of the CreateRest after AllSignatures
+            insideSignatureLists?.Invoke();
             Mark(BotSpawnPatch.MarkCreateRest);
             Mark(BotSpawnPatch.MarkPlayerFinish);
             Mark(BotSpawnPatch.MarkProfileFinish);
@@ -107,12 +111,61 @@ namespace McvsOffline.Embed.Tests.Embedded
                                               .ToDictionary(f => f.Name.Substring(4), f => (int)f.GetRawConstantValue());
             var hooks = typeof(GameDataHooks).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral && f.Name.StartsWith("BotMark", StringComparison.Ordinal) && f.Name != "BotMarkCount")
                                              .ToDictionary(f => f.Name.Substring(7), f => (int)f.GetRawConstantValue());
-            Assert.Equal(22, patch.Count);
+            Assert.Equal(24, patch.Count);
             Assert.Equal(patch.Count, hooks.Count);
-            Assert.Equal(22, GameDataHooks.BotMarkCount);
+            Assert.Equal(24, GameDataHooks.BotMarkCount);
             // The same numbers under the same names (the hooks say InitBot where the patch says InitBot, and so on).
             foreach (var kv in patch) Assert.True(hooks.ContainsKey(kv.Key) && hooks[kv.Key] == kv.Value, "Mark" + kv.Key + " = " + kv.Value);
-            Assert.Equal(Enumerable.Range(0, 22), patch.Values.OrderBy(v => v));
+            Assert.Equal(Enumerable.Range(0, 24), patch.Values.OrderBy(v => v));
+        }
+
+        /// <summary>
+        /// Build 38: the two new phases inside "the rest of CreateBotWithProfile" (the FedId set, and the three signature lists after
+        /// AllSignatures, where a generated bot's first profile database is likely built) are on the room's line; a status written
+        /// in the middle of the room says the room is in progress; the watchdog's context names the room, the bot and the phase.
+        /// </summary>
+        [Fact]
+        public void TheFedIdAndTheSignatureListsAreTimedAndAMidRoomStatusAndStallSaySo()
+        {
+            Func<int, bool> generated = GameDataHooks.BotRoomGenerated;
+            GameDataHooks.BotRoomGenerated = null;
+            try
+            {
+                FedIdAndSignatureLists();
+            }
+            finally
+            {
+                GameDataHooks.BotRoomGenerated = generated;
+            }
+        }
+
+        private void FedIdAndSignatureLists()
+        {
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkLoop);
+            string mid = null, context = null;
+            for (int i = 0; i < 3; i++)
+                Bot(i == 0, null, () =>
+                {
+                    Thread.Sleep(20);
+                    if (i == 1)
+                    {
+                        mid = GameDataHooks.Describe();
+                        context = GameDataHooks.SpawnContext();
+                    }
+                });
+            Mark(BotSpawnPatch.MarkBalance);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            string line = RoomLine();
+            Assert.Contains("the three GetSignature*List calls and their picks ", line);
+            // (the FedId phase is near 0 ms here: under the line's floor for a phase, so it is left out)
+            int perPhase = line.IndexOf("; per phase, all bots together (", StringComparison.Ordinal);
+            Assert.StartsWith("the three GetSignature*List calls and their picks ", line.Substring(line.IndexOf("): ", perPhase, StringComparison.Ordinal) + 3));
+            Assert.Contains(" (CloseRoom 1 in progress: its bots so far are counted, its time is not)", mid);
+            Assert.Equal("inside CloseRoom 1's bot spawn (bot 2 so far, now in: the three GetSignature*List calls and their picks; embedded.bots.fastSpawn true): " +
+                         "the bots' spawn, timed on the room's 'bots: CloseRoom' line", context);
+            Assert.DoesNotContain("in progress", GameDataHooks.Describe());
+            Assert.Null(GameDataHooks.SpawnContext());
         }
 
         [Fact]
@@ -128,7 +181,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains(" on thread ", line);
             Assert.Contains("; profile template: 1 read (", line);
             Assert.Contains(", 1 check (", line);
-            Assert.Contains(", 7 copies (", line);
+            Assert.Contains(", 7 copies of the shared read (", line);
             Assert.Contains("embedded.bots.fastSpawn: the bots share one read, each gets its own copy", line);
             // The profile object (the slept phase) is the longest, first, with its 7 entries.
             int perPhase = line.IndexOf("; per phase, all bots together (", StringComparison.Ordinal);
@@ -146,7 +199,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.DoesNotContain("no end seen", line);
             string status = GameDataHooks.Describe();
             Assert.Contains("; bot spawns: 1 CloseRoom, 7 bots, ", status);
-            Assert.Contains("profile template reads 1, copies 7; embedded.bots.fastSpawn true", status);
+            Assert.Contains("profile template reads 1, copies of the shared read 7; embedded.bots.fastSpawn true", status);
         }
 
         [Fact]

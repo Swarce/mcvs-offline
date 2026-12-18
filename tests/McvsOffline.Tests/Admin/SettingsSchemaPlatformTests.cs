@@ -202,7 +202,7 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(1.0, chance.Max);
             Assert.Contains("At most one such bot per match", chance.Help);
             SettingDefinition data = SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "diagnostics").Keys.Single(k => k.Key == SettingsSchema.BotDataDiagnosticsKey);
-            Assert.Equal(true, data.Default);
+            Assert.Equal(false, data.Default);   // build 38: off by default
             Assert.Equal(SettingsSchema.Restart, data.Apply);
             foreach (string key in new[] { SettingsSchema.DistinctOperatorsKey, SettingsSchema.AvoidPlayerOperatorKey, SettingsSchema.DuplicateOperatorChanceKey })
                 Assert.DoesNotContain(SettingsSchema.GroupsFor(platform).Single(v => v.Group.Id == "advanced").Advanced, kv => kv.Key == key);

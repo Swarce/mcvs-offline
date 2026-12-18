@@ -32,7 +32,7 @@ namespace McvsOffline.Embedded.Admin
     /// It is also the <see cref="ISettingsMenuHost"/> of the game's Settings menu natives (docs/design/settings-menu.md §3).
     /// Every member is thread-safe and never throws. The page's one-time ticket URL is never logged.
     /// </summary>
-    internal sealed class AdminHost : IAdminHost, ISettingsMenuHost
+    internal sealed class AdminHost : IAdminHost, ISettingsMenuHost, IAdminLogCopy
     {
         /// <summary>Watchdog lease per page open and per request of the page (it pings every 10 s).</summary>
         public const int PageLeaseMs = 45000;
@@ -108,6 +108,22 @@ namespace McvsOffline.Embedded.Admin
 
         /// <summary>Flushes the host, server and game logs (bounded by the argument in ms).</summary>
         public Func<int, bool> FlushLogs { get; set; }
+
+        /// <summary>Build 38: flushes the logs and copies them to Download/ off the calling thread (EmbeddedHost.CopyLogsSoon); may be null.</summary>
+        public Action CopyLogsSoon { get; set; }
+
+        /// <summary>Build 38 (<see cref="IAdminLogCopy"/>): after a settings save and the page's session report.</summary>
+        public void LogsChanged()
+        {
+            try
+            {
+                Action copy = CopyLogsSoon;
+                if (copy != null) copy();
+            }
+            catch (Exception)
+            {
+            }
+        }
 
         /// <summary>The notification permission's state for the status page (NotificationPrompt.Describe); null: no row.</summary>
         public Func<string> NotificationStatus { get; set; }

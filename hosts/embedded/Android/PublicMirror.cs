@@ -113,7 +113,9 @@ namespace McvsOffline.Embedded.Android
             if (directory == null || disabled) return state;
             int last = lastCopyTick;
             string age = last == 0 ? "no copy yet" : "last copy " + ((Environment.TickCount - last) / 1000).ToString(CultureInfo.InvariantCulture) + " s ago";
-            return "active, " + copies.ToString(CultureInfo.InvariantCulture) + " files, " + age;
+            int now = CopiesOnDemand;
+            return "active, " + copies.ToString(CultureInfo.InvariantCulture) + " files, " + age +
+                   (now > 0 ? ", " + now.ToString(CultureInfo.InvariantCulture) + " copies at an exit, a settings save or a pause" : "");
         }
 
         public void Start()
@@ -139,6 +141,48 @@ namespace McvsOffline.Embedded.Android
             }
             catch (Exception)
             {
+            }
+            finally
+            {
+                if (taken) Monitor.Exit(gate);
+            }
+        }
+
+        private int copiesOnDemand;
+
+        /// <summary>Build 38: <see cref="CopyNow"/> calls that copied (the page's status line).</summary>
+        public int CopiesOnDemand { get { return Interlocked.CompareExchange(ref copiesOnDemand, 0, 0); } }
+
+        /// <summary>
+        /// Build 38 (the build-37 report: the copies ran on a 30 s timer only, so every start's last seconds, its last page save,
+        /// restart and exit among them, were missing from Download/): one copy cycle now, from any thread, waiting at most
+        /// <paramref name="budgetMs"/> for the periodic cycle's lock (0: no wait). The exit's "flush the logs" step, each settings
+        /// save of the page and the start of each pause call it after the logs are flushed. False when the mirror is off, the lock
+        /// was not free in time or the copy failed (a failure is left to the next periodic cycle, which recreates a folder that is
+        /// gone or turns the mirror off). Never throws.
+        /// </summary>
+        public bool CopyNow(int budgetMs)
+        {
+            if (disabled || directory == null) return false;
+            bool taken = false;
+            try
+            {
+                // The game's trimmed mscorlib has only TryEnter(object, ref bool): poll it until the budget is spent.
+                int start = Environment.TickCount;
+                for (;;)
+                {
+                    Monitor.TryEnter(gate, ref taken);
+                    if (taken || unchecked(Environment.TickCount - start) >= budgetMs) break;
+                    Thread.Sleep(10);
+                }
+                if (!taken) return false;
+                CopyAll();
+                Interlocked.Increment(ref copiesOnDemand);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
             }
             finally
             {
@@ -246,6 +290,7 @@ namespace McvsOffline.Embedded.Android
                                      System.Text.Encoding.UTF8.GetBytes("MCVS Encore session " + sessionPrefix.TrimEnd('-') + "\n"));
                     directory = target;
                     Prune();
+                    RescanPreviousSession();
                     FlushScan();
                 }
                 state = "active";
@@ -399,6 +444,49 @@ namespace McvsOffline.Embedded.Android
             catch (Exception ex)
             {
                 log("[mirror] media scan failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Build 38 review (design §7.5, D7): the copies made at the end of a start (the exit's, a pause's before a swipe-away) ask
+        /// for their media scan just before the process ends; on Android 10 and later the scan only runs later on a thread of the
+        /// app, so it may never run, and the Files app then lists the old size or 0 bytes. At each start the newest other
+        /// session's copies are scanned again with this session's first scan. The caller holds the gate; never throws.
+        /// </summary>
+        private void RescanPreviousSession()
+        {
+            try
+            {
+                var newest = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+                string[] files = System.IO.Directory.GetFiles(directory);
+                foreach (string f in files)
+                {
+                    string prefix = SessionPrefixOf(Path.GetFileName(f));
+                    if (prefix == null || string.Equals(prefix, sessionPrefix, StringComparison.Ordinal) || f.EndsWith(".tmp", StringComparison.Ordinal)) continue;
+                    DateTime written = DateTime.MinValue;
+                    try { written = File.GetLastWriteTimeUtc(f); } catch (Exception) { }
+                    DateTime known;
+                    if (!newest.TryGetValue(prefix, out known) || written > known) newest[prefix] = written;
+                }
+                string previous = null;
+                DateTime previousTime = DateTime.MinValue;
+                foreach (KeyValuePair<string, DateTime> pair in newest)
+                {
+                    if (previous == null || pair.Value > previousTime || (pair.Value == previousTime && string.CompareOrdinal(pair.Key, previous) > 0))
+                    {
+                        previous = pair.Key;
+                        previousTime = pair.Value;
+                    }
+                }
+                if (previous == null) return;
+                foreach (string f in files)
+                {
+                    if (f.EndsWith(".tmp", StringComparison.Ordinal)) continue;
+                    if (string.Equals(SessionPrefixOf(Path.GetFileName(f)), previous, StringComparison.Ordinal) && File.Exists(f) && !changed.Contains(f)) changed.Add(f);
+                }
+            }
+            catch (Exception)
+            {
             }
         }
 

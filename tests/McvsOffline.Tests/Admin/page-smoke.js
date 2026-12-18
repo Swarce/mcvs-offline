@@ -408,8 +408,16 @@ class Page {
       },
     });
     const sandbox = {
-      document: strict('document', Object.assign(doc, { get hidden() { return false; } })),
+      // A getter of its own (Object.assign would copy its value once).
+      document: strict('document', Object.defineProperty(doc, 'hidden', { get: () => !!page.hiddenNow, enumerable: true })),
       window: strict('window', {
+        // Build 38 (the page session report): a phone-portrait WebView's size, and animation frames every 16 ms.
+        innerWidth: page.options.width || 409,
+        innerHeight: page.options.height || 689,
+        requestAnimationFrame: (fn) => {
+          page.rafCalls = (page.rafCalls || 0) + 1;
+          return timer('requestAnimationFrame')(() => fn(Date.now()), 16);
+        },
         addEventListener: (type, fn) => {
           if (type === 'resize') return; // the window never changes size here
           if (type !== 'popstate') page.surface('window.addEventListener', type);
@@ -549,6 +557,13 @@ class Page {
       }
     }
     fail(this.label + ': requests still pending after ' + (maxMs || 15000) + ' ms');
+  }
+
+  // Build 38: the page goes to the background (the game's browser closes or the app is left): visibilitychange with hidden.
+  async hide() {
+    this.hiddenNow = true;
+    for (const fn of this.listeners.visibilitychange) this.guard('visibilitychange', fn)();
+    await this.settle();
   }
 
   close() {
@@ -835,6 +850,46 @@ async function fullRun(url, jar, mode, fx) {
   check(checked(p, 'sw-dynamicBots') === 'true' && /No changes/.test(p.text('settings-dirty')), 'run 1: "Turn all on" did not restore the stored values (' + p.text('settings-dirty') + ')');
   check(p.backCloses(), 'run 1: after "Turn all on" hardware Back would not close the browser');
 
+  // Build 38: the emote test is an off-only member of Dynamic bots (off stages it off, on leaves it as it is), and the spawn
+  // speedups are their own master, Faster match start, which Dynamic bots does not touch.
+  await p.tap('tab-developer');
+  await p.tap('dev-open');
+  await p.tap('set-embedded-bots-emoteProbe');
+  check(checked(p, 'set-embedded-bots-emoteProbe') === 'true', 'run 1: the emote test did not turn on');
+  await p.tap('tab-gameplay');
+  check(checked(p, 'sw-fasterMatchStart') === 'true', 'run 1: Faster match start is not on by default (' + checked(p, 'sw-fasterMatchStart') + ')');
+  // Build 38 review: the emote test's own edit does not mark the Dynamic bots row (an off-only member is edited on its own row).
+  check(!/Unsaved/.test(p.text('feat-dynamicBots')), 'run 1: the emote test alone marks Dynamic bots Unsaved (' + p.text('feat-dynamicBots').slice(0, 160) + ')');
+  check(p.el('sec-gameplay-matches') && /Matches/.test(p.text('sec-gameplay-matches')) && p.el('feat-fasterMatchStart'), 'run 1: no Faster match start in Gameplay › Matches');
+  await p.tap('sw-dynamicBots');
+  check(checked(p, 'sw-dynamicBots') === 'false' && checked(p, 'sw-fasterMatchStart') === 'true', 'run 1: Dynamic bots off touched Faster match start (' + checked(p, 'sw-fasterMatchStart') + ')');
+  await p.tap('sw-dynamicBots');
+  check(checked(p, 'sw-dynamicBots') === 'true' && /No changes/.test(p.text('settings-dirty')),
+        'run 1: Dynamic bots off then on left changes (' + p.text('settings-dirty') + '): the emote test was not staged off, or on turned it on again');
+  await p.tap('tab-developer');
+  await p.tap('dev-open');
+  check(checked(p, 'set-embedded-bots-emoteProbe') === 'false', 'run 1: after Dynamic bots off and on the emote test reads ' + checked(p, 'set-embedded-bots-emoteProbe'));
+  await p.tap('tab-gameplay');
+  await p.tap('sw-fasterMatchStart');
+  check(checked(p, 'sw-fasterMatchStart') === 'false' && checked(p, 'sw-dynamicBots') === 'true' && /^(1 unsaved change|[23] unsaved changes)/.test(p.text('settings-dirty')),
+        'run 1: Faster match start off (' + checked(p, 'sw-fasterMatchStart') + ', ' + p.text('settings-dirty') + ')');
+  check(/Bots then wear what you equipped/.test(p.text('feat-fasterMatchStart')), 'run 1: Faster match start off shows no off note');
+  await p.tap('tab-bots');
+  check(/Off/.test(p.text('mstat-fasterMatchStart')) && /On/.test(p.text('mstat-dynamicBots')), 'run 1: the Bot behaviour status rows read ' +
+        p.text('mstat-fasterMatchStart') + ' / ' + p.text('mstat-dynamicBots'));
+  await p.tap('settings-discard');
+  check(/No changes/.test(p.text('settings-dirty')) && p.backCloses(), 'run 1: Discard after Faster match start left changes or a history entry');
+  await p.tap('tab-gameplay');
+  // Build 38 review: Faster match start at Custom with the lighter profiles off says why the bots wear what you equipped.
+  await p.tap('tab-bots');
+  await p.tap('set-embedded-bots-generatedProfile');
+  check(checked(p, 'set-embedded-bots-generatedProfile') === 'false', 'run 1: the lighter bot profiles did not turn off');
+  await p.tap('tab-gameplay');
+  check(checked(p, 'sw-fasterMatchStart') === 'mixed' && /Bots then wear what you equipped/.test(p.text('feat-fasterMatchStart')),
+        'run 1: Faster match start at Custom with the lighter profiles off shows no note (' + p.text('feat-fasterMatchStart').slice(0, 200) + ')');
+  await p.tap('settings-discard');
+  check(/No changes/.test(p.text('settings-dirty')), 'run 1: Discard after the lighter profiles left changes');
+
   // The Back guard on a plain switch, then Save.
   const pushesBefore = p.pushes;
   const before = checked(p, 'set-instantBots') === 'true';
@@ -959,6 +1014,31 @@ async function fullRun(url, jar, mode, fx) {
   check(!p.isShown('dialog') && p.backCloses(), 'run 1: with nothing open or unsaved, hardware Back would not close the browser at the end ('
         + p.index + ' entries above the page)');
   check(p.pageErrorsShown() === null, 'run 1: the page reported errors: ' + p.pageErrorsShown());
+
+  // Build 38: the page session report, one POST page/report when the page hides (at most 3 per page load).
+  check(p.rafCalls > 0, 'run 1: no animation frame was sampled after the first render');
+  // In the fixture run the restart of the extras already sent its report ("restart"): the browser closes next, so the hide
+  // sends nothing more; in the live run (no restart) the hide sends the first.
+  const restarted = mode === 'fixtures';
+  await p.hide();
+  const reports = p.requests.filter((r) => r.method === 'POST' && r.url === '/_mcvs/api/v1/page/report');
+  check(reports.length === 1 && reports[0].status === 200, 'run 1: the page sent ' + reports.length + ' reports (' + reports.map((r) => r.status).join(', ') + ')');
+  if (mode === 'fixtures') {
+    const r = fx.state.reports[0] || {};
+    check(fx.state.reports.length === 1 && r.why === (restarted ? 'restart' : 'hidden') && r.seq === 1 && r.layout === 'phone portrait' && r.width === 409 && r.height === 689,
+          'run 1: the report\'s layout part: ' + JSON.stringify(r));
+    check(r.settingsMs >= 0 && r.statusMs >= 0 && r.settingsMs >= r.statusMs && r.openMs >= r.settingsMs, 'run 1: the report\'s boot times: ' + JSON.stringify(r));
+    check(['glass', 'frosted', 'solid'].indexOf(r.look) >= 0 && ['auto', 'full', 'reduced'].indexOf(r.motion) >= 0 && r.blur === null,
+          'run 1: the report\'s look part (no CSS.supports here: null): ' + JSON.stringify(r));
+    check(r.errors === 0 && r.firstError === null && r.frames > 0 && r.frameMeanMs > 0 && r.frameMaxMs >= r.frameMeanMs,
+          'run 1: the report\'s errors and frames: ' + JSON.stringify(r));
+    const keys = Object.keys(r).sort().join(',');
+    check(keys === 'blur,errors,firstError,frameMaxMs,frameMeanMs,frames,framesOver20,framesOver50,height,layout,look,motion,openMs,seq,settingsMs,statusMs,why,width',
+          'run 1: the report carries other fields (nothing personal is allowed): ' + keys);
+  }
+  for (let i = 0; i < 4; i++) await p.hide();
+  const sent = p.requests.filter((r) => r.url === '/_mcvs/api/v1/page/report').length;
+  check(sent === (restarted ? 1 : 3), 'run 1: ' + sent + ' reports from one page load (at most 3; none after a restart\'s)');
   p.close();
 
   // Activity re-creation: the same URL (used ticket) with the cookie: the session is kept, and so is the look.
@@ -1331,6 +1411,9 @@ function schema() {
       k('embedded.bots.distinctOperators', 'Bots play different operators', 'bool', true, 'restart'),
       k('embedded.bots.emotes', 'Bot emotes', 'enum', 'normal', 'restart', { options: ['off', 'calm', 'normal', 'lively'] }),
       k('embedded.bots.duplicateOperatorChance', 'Chance of a repeated operator', 'number', 0.02, 'restart', num(0, 1, 0.01)),
+      k('embedded.bots.emoteProbe', 'Bot emote test', 'bool', false, 'restart'),
+      k('embedded.bots.fastSpawn', 'Faster bot spawn', 'bool', true, 'restart'),
+      k('embedded.bots.generatedProfile', 'Lighter bot profiles', 'bool', true, 'restart'),
     ] },
     { id: 'graphics', label: 'Graphics', keys: [
       k('hd.enabled', 'HD textures', 'bool', true, 'restart'),
@@ -1387,23 +1470,28 @@ function fixtureLayout() {
   const M = (master, key) => (key ? { master, key } : { master });
   const eco = ['economy.versusCoinsMultiplier', 'economy.creditsMultiplier', 'economy.xpMultiplier', 'economy.priceMultiplier', 'crm.dailyCapMultiplier'];
   const tabs = [
-    T('gameplay', 'Gameplay', 'feature', [S('main', null, ['instantBots', M('dynamicBots'), 'leaderboards.virtualPlayers'])]),
+    T('gameplay', 'Gameplay', 'feature', [S('matches', 'Matches', ['instantBots', M('fasterMatchStart')]), S('bots', 'Bots and rivals', [M('dynamicBots'), 'leaderboards.virtualPlayers'])]),
     T('progress', 'Progress', 'feature', [S('main', null, [M('rewardsPace'), 'economy.collector.enabled', M('liveEvents', 'liveops.enabled'), M('specialEvents', 'liveops.arenaEvents'), 'unlockAll'])]),
     T('system', 'System', 'feature', [S('main', null, [M('autoBackups'), 'hd.enabled']), S('page', 'This page', ['admin.appearance', 'admin.motion'])]),
-    T('bots', 'Bot behaviour', 'finetune', [S('operators', 'Operators', ['embedded.bots.distinctOperators', 'embedded.bots.duplicateOperatorChance']), S('emotes', 'Emotes', ['embedded.bots.emotes'])]),
+    T('bots', 'Bot behaviour', 'finetune', [S('operators', 'Operators', ['embedded.bots.distinctOperators', 'embedded.bots.duplicateOperatorChance']), S('emotes', 'Emotes', ['embedded.bots.emotes']),
+      S('loading', 'Match loading', ['embedded.bots.fastSpawn', 'embedded.bots.generatedProfile'])]),
     T('economy', 'Economy', 'finetune', [S('multipliers', 'Multipliers', eco), S('crate', 'Cosmetic crate', ['economy.collector.itemsPerCrate'])]),
     T('liveops', 'Live ops', 'finetune', [S('seasons', 'Seasons', ['liveops.seasonDays', 'liveops.seasonStart', 'liveops.dailyResetHour']), S('weekly', 'Weekly events', ['liveops.modifiers', 'liveops.difficulty'])]),
     T('menus', 'Menus & codes', 'finetune', [S('codes', 'Redeem codes', ['assets.couponsEnabled', 'crm.redeemCoupons']), S('openPage', 'Opening this page', ['admin.redeemCode']), S('region', 'Region', ['geo.country'])]),
     T('diagnostics', 'Diagnostics', 'finetune', [S('logFiles', 'Log files', ['logging.fileLevel', 'gameLog.file'])]),
     T('saves', 'Backups', 'screen', [S('backups', 'Backup settings', ['storage.backups.keep', 'storage.backups.intervalMinutes'])], { screen: 'saves' }),
     T('advanced', 'Advanced', 'readonly', [S('network', 'Network', ['port']), S('login', 'Game server login', ['superPassword']), S('store', 'Store and CRM', ['crm.overlay'])]),
-    T('developer', 'Developer', 'developer', [S('testing', null, ['devMenu', 'gameLog.levels', 'unlocks.batchSize'])]),
+    T('developer', 'Developer', 'developer', [S('testing', null, ['devMenu', 'embedded.bots.emoteProbe', 'gameLog.levels', 'unlocks.batchSize'])]),
   ];
   const mem = (key, on, off, extra) => Object.assign({ key, on, off, counts: true }, extra || {});
   const masters = [
     { id: 'dynamicBots', label: 'Dynamic bots', help: 'Bots of their own.', kind: 'switch', apply: 'restart', fineTune: 'bots', fineTuneSection: 'operators', requires: null, offNote: null,
-      members: [mem('embedded.bots.distinctOperators', true, false), mem('embedded.bots.emotes', 'normal', 'off', { onValues: ['calm', 'lively'] })],
+      members: [mem('embedded.bots.distinctOperators', true, false), mem('embedded.bots.emotes', 'normal', 'off', { onValues: ['calm', 'lively'] }),
+        { key: 'embedded.bots.emoteProbe', on: null, off: false, counts: false }],
       values: ['embedded.bots.duplicateOperatorChance'] },
+    { id: 'fasterMatchStart', label: 'Faster match start', help: 'Shorter pause at the start.', kind: 'switch', apply: 'restart', fineTune: 'bots', fineTuneSection: 'loading', requires: null,
+      offNote: 'Bots then wear what you equipped.', members: [mem('embedded.bots.fastSpawn', true, false),
+        mem('embedded.bots.generatedProfile', true, false, { note: 'Bots then wear what you equipped.' })], values: [] },
     { id: 'rewardsPace', label: 'Rewards pace', help: 'How fast you earn.', kind: 'preset', apply: 'menu', fineTune: 'economy', fineTuneSection: 'multipliers', requires: null, offNote: null,
       members: eco.map((key) => mem(key, 1.0, null)), values: [], presets: ['standard', 'relaxed', 'fast'] },
     { id: 'liveEvents', label: 'Live events', help: 'Seasons and events.', kind: 'switch', apply: 'menu', fineTune: 'liveops', fineTuneSection: 'seasons', requires: null, offNote: 'Off also stops the Special Events.',
@@ -1428,7 +1516,7 @@ function startFixtures(html) {
   for (const g of groups) for (const k of g.keys) keys[k.key] = k;
   const state = {
     values: {}, boot: {}, fallback: false, down: false, platform: 'android', tickets: new Set(), sessions: new Set(), violations: [],
-    clipboard: [], restarts: [], staged: null, last: { id: '20261020T080000000Z-import', kind: 'import', result: 'applied', at: ISO(Date.now() - 86400000 * 6), message: 'Imported Player4711.', undoable: true },
+    clipboard: [], restarts: [], staged: null, reports: [], last: { id: '20261020T080000000Z-import', kind: 'import', result: 'applied', at: ISO(Date.now() - 86400000 * 6), message: 'Imported Player4711.', undoable: true },
     backups: {
       [ACCOUNT]: [
         { id: '20261026T101500123Z-r512-manual', date: ISO(Date.now() - 600000), revision: 512, reason: 'manual', pool: 'manual', size: 611000, level: 37, deletable: true },
@@ -1657,6 +1745,7 @@ function startFixtures(html) {
       files: [{ dir: 0, name: 'server.log', kind: 'server', size: 5242880, modified: ISO(Date.now()) }, { dir: 0, name: 'bootstrap.log', kind: 'bootstrap', size: 80000, modified: ISO(Date.now()) }, { dir: 0, name: 'game.log', kind: 'game', size: 40000, modified: ISO(Date.now()) }, { dir: 0, name: 'crash-20261025-1010.txt', kind: 'crash', size: 9000, modified: ISO(Date.now() - 864e5) }],
       mirror: 'active, 3 files, last copy 12 s ago',
     })],
+    ['POST', /^page\/report$/, true, (req, res, body) => { state.reports.push(body); return json(res, 200, { ok: true, logged: true }); }],
     ['POST', /^logs\/zip$/, true, (req, res) => { state.zip = 'mcvs-logs-20261026-101500.zip'; return json(res, 200, { file: state.zip, size: 2412345, entries: 14, skipped: 3, fits: { discord: true, gmail: true } }); }],
     ['POST', /^logs\/share$/, true, (req, res, body) => (body.file === state.zip ? json(res, 200, { share: { ok: true, method: 'sheet', publicPath: 'Download/MCVS-Offline/' + state.zip, message: 'Shared.' } }) : error(res, 404, 'not_found', 'Build the zip first.'))],
     ['POST', /^logs\/share-text$/, true, (req, res) => json(res, 200, { share: state.shareTextResult || { ok: true, method: 'text', publicPath: null, message: 'Choose an app.' } })],

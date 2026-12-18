@@ -61,7 +61,10 @@ namespace McvsOffline.Server.Services.Admin
     {
         public string Key { get; internal set; }
 
-        /// <summary>The preset (on) value: what turning the master on stages when the key holds no on value.</summary>
+        /// <summary>
+        /// The preset (on) value: what turning the master on stages when the key holds no on value; null for an off-only member
+        /// (build 38: turning the master on leaves it as it is, turning it off stages <see cref="Off"/>).
+        /// </summary>
         public object On { get; internal set; }
 
         /// <summary>The value turning the master off stages, or null: turning off leaves the key as it is.</summary>
@@ -480,10 +483,22 @@ namespace McvsOffline.Server.Services.Admin
             return new MasterMember { Key = key, On = on, Off = null, Counts = false };
         }
 
+        /// <summary>
+        /// Build 38: a key the master only turns off (no on value: turning the master on leaves it as it is; it does not decide the
+        /// state). Dynamic bots off also stops the emote test, so off is a clean "the game's own bots" baseline.
+        /// </summary>
+        private static MasterMember OffOnly(string key, object off)
+        {
+            return new MasterMember { Key = key, On = null, Off = off, Counts = false };
+        }
+
         private static List<string> Keys(params string[] keys)
         {
             return new List<string>(keys);
         }
+
+        /// <summary>The note on Faster match start when the lighter bot profiles are off (fully off, or Custom with that part off).</summary>
+        internal const string BotSkinsNeedGeneratedProfile = "Bots then wear what you equipped: their skins need the lighter bot profiles.";
 
         private static List<SettingMaster> BuildMasters()
         {
@@ -499,16 +514,22 @@ namespace McvsOffline.Server.Services.Admin
                 if (choice != "off" && choice != "rotate") rotation.OnValues.Add(choice);
             }
             rotation.Note = "Special Event mode is set to off in Live ops.";
+            // Build 38 review: the skins of Dynamic bots need the lighter profiles, which are in Faster match start; the note shows
+            // when that master is at Custom with this part off (its OffNote covers fully off).
+            var generated = Member(SettingsSchema.BotGeneratedProfileKey, true, false);
+            generated.Note = BotSkinsNeedGeneratedProfile;
             var keep = Member("storage.backups.keep", 20L, 0L);
             keep.OnMin = 1;
 
             return new List<SettingMaster>
             {
+                // Build 38 (owner decision "Keep spawn speedups on"): Dynamic bots controls only how bots play; the three spawn
+                // speedups are their own master, Faster match start. Off also stops the emote test (an off-only member).
                 new SettingMaster
                 {
                     Id = "dynamicBots", Label = "Dynamic bots", Kind = MasterSwitch,
-                    Help = "Bots pick different operators, have their own play style, emote now and then, wear your skins, and load "
-                           + "faster. Off: the game's own bots.",
+                    Help = "Bots pick different operators, have their own play style, emote now and then, and wear your skins. Off: "
+                           + "the game's own bots (the emote test in Developer turns off too).",
                     FineTuneTab = "bots", FineTuneSection = "operators",
                     Members = new List<MasterMember>
                     {
@@ -516,13 +537,27 @@ namespace McvsOffline.Server.Services.Admin
                         Member(SettingsSchema.AvoidPlayerOperatorKey, true, false),
                         Member(SettingsSchema.BotPersonalitiesKey, true, false),
                         emotes,
-                        Member(SettingsSchema.BotGeneratedProfileKey, true, false),
                         Member(SettingsSchema.BotLoadoutVarietyKey, true, false),
-                        Member(SettingsSchema.BotCheapUnlockKey, true, false),
-                        Member(SettingsSchema.FastSpawnKey, true, false),
+                        OffOnly(SettingsSchema.BotEmoteProbeKey, false),
                     },
                     Values = Keys(SettingsSchema.DuplicateOperatorChanceKey, SettingsSchema.BotPersonalityJitterKey,
                                   SettingsSchema.BotBodyguardKey, SettingsSchema.BotWeaponVarietyKey),
+                },
+                new SettingMaster
+                {
+                    Id = "fasterMatchStart", Label = "Faster match start", Kind = MasterSwitch,
+                    Help = "Shortens the pause when a match with bots starts: one read of your profile for all bots, lighter bot "
+                           + "profiles and a quicker operator unlock. A pause of a few seconds remains. Off: the game's own bot spawn, "
+                           + "a longer freeze.",
+                    FineTuneTab = "bots", FineTuneSection = "loading",
+                    Members = new List<MasterMember>
+                    {
+                        Member(SettingsSchema.FastSpawnKey, true, false),
+                        generated,
+                        Member(SettingsSchema.BotCheapUnlockKey, true, false),
+                    },
+                    Values = Keys(),
+                    OffNote = BotSkinsNeedGeneratedProfile,
                 },
                 new SettingMaster
                 {
@@ -679,7 +714,8 @@ namespace McvsOffline.Server.Services.Admin
             {
                 // Feature tabs: plain switches, three plain choices and the master switches.
                 T("gameplay", "Gameplay", KindFeature, null,
-                  S("main", null, null, K("instantBots"), M("dynamicBots"), K("crm.botNames"), K("leaderboards.virtualPlayers"))),
+                  S("matches", "Matches", null, K("instantBots"), M("fasterMatchStart")),
+                  S("bots", "Bots and rivals", null, M("dynamicBots"), K("crm.botNames"), K("leaderboards.virtualPlayers"))),
                 T("graphics", "Graphics & performance", KindFeature, null,
                   S("main", null, null, K("graphics.profile"), K("hd.enabled"),
                     K(SettingsSchema.SettingsMenuPerformanceKey, "PERFORMANCE page in the game's Settings"),
@@ -693,15 +729,15 @@ namespace McvsOffline.Server.Services.Admin
                   S("page", "This page", null, K(SettingsSchema.AppearanceKey), K(SettingsSchema.MotionKey))),
 
                 // Fine-tune tabs: every value, grouped.
-                T("bots", "Bot behaviour", KindFineTune, "The parts of Dynamic bots, and how they behave.",
+                T("bots", "Bot behaviour", KindFineTune, "The parts of Dynamic bots and of Faster match start.",
                   R("operators", "Operators", SettingsSchema.DistinctOperatorsKey, SettingsSchema.AvoidPlayerOperatorKey,
                     SettingsSchema.DuplicateOperatorChanceKey),
                   R("personalities", "Personalities", SettingsSchema.BotPersonalitiesKey, SettingsSchema.BotPersonalityJitterKey,
                     SettingsSchema.BotBodyguardKey),
                   R("emotes", "Emotes", SettingsSchema.BotEmotesKey),
-                  R("loadouts", "Loadouts", SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotLoadoutVarietyKey,
-                    SettingsSchema.BotWeaponVarietyKey, SettingsSchema.BotCheapUnlockKey),
-                  R("loading", "Match loading", SettingsSchema.FastSpawnKey)),
+                  R("loadouts", "Loadouts", SettingsSchema.BotLoadoutVarietyKey, SettingsSchema.BotWeaponVarietyKey),
+                  R("loading", "Match loading", SettingsSchema.FastSpawnKey, SettingsSchema.BotGeneratedProfileKey,
+                    SettingsSchema.BotCheapUnlockKey)),
                 T("graphicsDetails", "Graphics details", KindFineTune, null,
                   R("profile", "Profile", "graphics.fullProfile"),
                   S("performancePage", "PERFORMANCE page values", "The game's PERFORMANCE page changes these too.",

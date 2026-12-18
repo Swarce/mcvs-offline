@@ -798,16 +798,16 @@ namespace McvsOffline.Embed.Tests.Embedded.SettingsMenu
 
         // ------------------------------------------------------------------ R3-A
 
+        /// <summary>Build 38: the R3-A spike line is gone (the build-37 device log answered it); the page is still built each time.</summary>
         [Fact]
-        public void TheSpikeLineIsLoggedOncePerRegistry()
+        public void NoSpikeLineIsLogged()
         {
             var rig = new Rig();
             rig.OpenPage();
             rig.Ui.Back();
             rig.Ui.Tap("btn_forum");
             rig.Host.Drain();
-            Assert.Equal(new[] { "settings menu: R3-A spike: _arOptions not readable; alpha write inside the native ok" },
-                         rig.Host.Lines("settings menu: R3-A spike"));
+            Assert.Empty(rig.Host.Lines("settings menu: R3-A spike"));
             Assert.Equal(2, rig.Lines().Count(l => l == "settings menu: performance page: 5 rows"));
         }
 
