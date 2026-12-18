@@ -162,42 +162,78 @@ Main flows:
 
 ### 2.1 Frame, geometry and global behaviour
 
+Build 37 rewrote the page in the owner's chosen look, "Liquid glass, redesigned" (docs/STATUS.md "Build 37", part 2). The
+rules of the look, translated from Apple's Liquid Glass guidance to the web, are kept with the approved mockup outside
+the repository; the ones the page follows are summed up here.
+
 * One page, `GET /_mcvs/ui/` (also `/_mcvs/ui`, `/_mcvs/ui/index.html`), compiled into the server from
   `server/Content/admin/index.html` (base64 in `BuiltInContent`, read directly from `BuiltInContent.All`, never from
-  the `<data>/content/` override folder). No external assets, no fonts, no images except inline SVG/`data:` URIs.
+  the `<data>/content/` override folder). No external assets, no fonts, no images except `data:` URIs (the icons are
+  CSS masks of inline SVG).
 * **Geometry.** The browser's landscape layout (`res/layout-land/activity_in_game_browser.xml`) gives the WebView 80 %
   of the screen height between two native bars of 10 % each (top: Close; bottom: Back, Forward, Refresh); the theme is
   fullscreen and the soft input mode `adjustPan` (`AndroidManifest.xml:158-163`). The WebView is therefore about **327
   CSS px** high on the S22 (~411 dp in landscape), **286 px** on 360-dp phones and **254 px** on old 320-dp phones; 640 to
-  960+ px wide. The page is designed for **250–330 px of height**.
-* **Layout** (`html, body {height: 100%}`, flexbox only):
-  * no page top bar (the native bar already has Close);
-  * a left navigation column `#nav` (112 px): `#nav-title` "MCVS Encore" (13 px) with the connection dot `#conn`, six
-    buttons (`#nav-status`, `#nav-settings`, `#nav-saves`, `#nav-logs`, `#nav-actions`, `#nav-about`; labels ellipsized),
-    and `#btn-close` (`<a href="exit:">`) at the bottom;
-  * a content column: banners `#banners` (each banner one line, tap to expand), the scrolling pane `#pane`
-    (`flex: 1; overflow-y: auto`), and a **non-scrolling action bar** `#actionbar` (40 px) that holds the current
-    screen's primary buttons (Save/Discard, wizard Back/Next, Build/Share). Nothing the player must reach sits at the
-    end of a long list.
-* **Type and touch.** Base font 15 px; the system font scale applies (the browser never calls `setTextZoom`), so rows use
-  `min-height` and padding, never fixed heights; long values wrap. Touch targets at least 36 px high (40 where space
-  allows); `touch-action: manipulation` on every control (no double-tap zoom on rapid stepper taps; the WebView has
-  `setSupportZoom(true)`). Dark theme. No hover-only affordances.
-* **Inputs.** Prefer switches, steppers (− / value / +) and selects; typed fields only for the country code, the season
-  anchor, the redeem code, log search, the paste box and notes. With `adjustPan` the keyboard covers about half of the
-  pane, so a typed field carries its own small "Done" button next to it, and the pane scrolls the focused field to its
-  top (`pane.scrollTop = field.offsetTop - 8`).
-* **Dialogs** are in-page (`#dialog` overlay; `#dialog-body` scrolls inside, max-height = pane height − 48 px; the
-  button row `#dialog-ok`, `#dialog-cancel` is always visible); never `alert/confirm/prompt` (the plain `WebChromeClient`
-  makes them unreliable). Transient messages in `#toast`.
-* **Banners** (stacked, each dismissable except the first three): `#banner-nosession` (no or expired session: "Open this
-  page from the game: Settings › Account › MCVS Encore, or the MCVS Encore message in the inbox."; when the fragment's
-  ticket was refused (§2.2 step 4), `#banner-nosession-text` says instead "This tab is from an earlier start of the game:
-  close it and open the page from the game again." (WR2 F8)), `#banner-viewmode`
-  (§2.4), `#banner-error` (server unreachable after 3 failed pings: "The game is not answering. Go back to the game."),
-  `#banner-staged` (an operation waits for a restart, with "Restart now" and "Cancel"), `#banner-restart` (N settings
-  apply after a restart, with "Restart now"), `#banner-probation` (an applied operation waits for the game's first
-  save; or it was reverted automatically, with the reason).
+  960+ px wide. The page is designed for **250–330 px of height** first; a phone browser in portrait and a desktop browser
+  (the PC: the Steam overlay or the system browser) get their own layouts.
+* **Two layers.** The *functional layer* floats above the content and is glass: the header `#top`, the navigation `#nav`,
+  the Save bar `#savebar` and the dialogs. Everything else is the *content layer* and solid: cards, rows, banners, the
+  phone's settings strip, Home's tiles, the log viewer, the toast. Never glass in the content, never glass on glass (a
+  bar under an open dialog loses its blur), at most three blurred surfaces at a time. The content scrolls in `#pane` (a
+  fixed full-window scroller) under the bars; behind it a still backdrop `#bg` (four soft gradients) shifts once per
+  screen change and then stays still.
+* **Layouts** (media queries on width and height, flexbox only):
+
+  | Case | Media | Layout |
+  |---|---|---|
+  | In-game WebView, landscape (and the Steam overlay when small) | `min-width: 600px` and `max-height: 500px` | Header 48 px: brand ("MCVS Encore build N", connection word, platform), the settings tabs `#htabs` inside the header, the restart pill, Close. A glass rail 76 px on the left with the five destinations. The Save bar right of the rail. Under 300 px of height the rail shows icons only. |
+  | Phone portrait (a system browser) | the default | Header 56 px; a bottom tab bar 64 px with the five destinations; the settings tabs as a solid segmented strip `#ptrack` at the top of the content; the Save bar above the tab bar. |
+  | Desktop | `min-width: 900px` and `min-height: 501px` | Header 60 px; a glass sidebar 268 px with the destinations and the settings tabs as a two-level list (`#side-tabs`); the content column at most 760 px. |
+
+* **Destinations:** Home `#nav-home`, Settings `#nav-settings`, Saves `#nav-saves`, Logs `#nav-logs`, More `#nav-more`. The
+  selected item sits on a **lens** (a neutral fill, not glass: `#lens-nav`, `#lens-h`, `#lens-p`, and one per segmented
+  control) that moves with a critically damped tap spring (414 ms `linear()` easing, a `cubic-bezier` fallback) and is
+  never rebuilt. Large text: when a label no longer fits, the bar shows icons only; when a bar grows, the content's padding
+  follows its measured height.
+* **Type and touch.** Base font 16 px (smaller steps in the landscape layout); the system font scale applies (the browser
+  never calls `setTextZoom`), so rows use `min-height` and padding, never fixed heights; long values wrap. Touch targets
+  44 px (36 px for the desktop sidebar's sub-items with a mouse); `touch-action: manipulation` on every control (no
+  double-tap zoom; the WebView has `setSupportZoom(true)`). Press feedback on pointer-down (`:active` with a slight squish;
+  a document `touchstart` listener makes Android's WebView apply it); a switch's thumb turns into a small glass lens only
+  while pressed. No hover-only affordances.
+* **Colours.** Light and dark follow the device (`prefers-color-scheme`); an engine without it gets light. One tinted
+  action per view (Save, or a Restart now when nothing is pending); selection is the neutral lens plus an accent icon;
+  colour is never alone (the connection dot always has a word: Connected, Reconnecting…, Not answering, View only).
+* **Appearance and Motion** (`admin.appearance`, `admin.motion`, System › This page; stored in settings.json, no browser
+  storage): *Glass* (blur where the engine has `backdrop-filter`, else frosted), *Frosted* (the same bars without blur, an
+  opaque tint, a flat backdrop: for older phones) and *Solid* (also without the rim and the shadows). Motion *Automatic*
+  follows `prefers-reduced-motion` (Android's Remove animations), *Full*, *Reduced* (no travel: the lens fades, the squish is
+  at most 3 %, dialogs and the Save bar fade instead of growing). A pending edit of either previews at once. Also handled:
+  `prefers-reduced-transparency` (Glass becomes Frosted), `prefers-contrast: more` (opaque bars, real borders, stronger
+  text), `forced-colors` (system colours; every edge is a border; the selection in Highlight).
+* **Inputs.** Switches (`role="switch"`, `aria-checked` true/false/mixed), steppers (− / value / +), segmented controls (an
+  enum of at most four values, the presets) and selects; typed fields only for the country code, the season anchor, the
+  redeem code, log search, the paste box and notes. With `adjustPan` the keyboard covers about half of the pane, so a typed
+  field carries its own small "Done" button next to it, and the pane scrolls the focused field near its top.
+* **The Save bar** `#savebar` (glass, `#settings-dirty` "3 unsaved changes" with "2 of them apply after a restart",
+  `#settings-discard`, `#settings-save`) materializes when the first edit is pending, on any screen (settings tabs and the
+  Saves screen's backup settings), and dematerializes after Save or Discard (a class state machine: `is-hidden`,
+  `is-entering`, `is-leaving`; the element's opacity never drops below 1).
+* **Dialogs** are in-page (`#dialog` scrim, `#dialog-box` glass L: frosted, blurred only on a desktop; a bottom sheet on a
+  phone, centred elsewhere, growing out of the control that opened it); `#dialog-body` scrolls inside (a hairline shows
+  when it does), the buttons are always visible: `#dialog-cancel` leading, extra choices, `#dialog-ok` trailing (tinted, or
+  red text for a destructive action); never `alert/confirm/prompt` (the plain `WebChromeClient` makes them unreliable).
+  Transient messages in `#toast` (solid, `role="status"`).
+* **Banners** (solid tinted cards at the top of the content, the text wraps): `#banner-nosession` (no or expired session:
+  "Open this page from the game: Settings › Account › MCVS Encore, or the MCVS Encore message in the inbox."; when the
+  fragment's ticket was refused (§2.2 step 4), `#banner-nosession-text` says instead "This tab is from an earlier start of
+  the game: close it and open the page from the game again." (WR2 F8)), `#banner-viewmode` (§2.4), `#banner-error` (server
+  unreachable after 3 failed pings: "The game is not answering. Go back to the game."), `#banner-inactive` (PC: NOT
+  ACTIVE; Android: a Game.dll without the `inbox` patch), `#banner-staged` (an operation waits for a restart, with "Restart
+  now" and "Cancel"), `#banner-restart` (N settings apply after a restart, with "Restart now"), `#banner-probation` (an
+  applied operation waits for the game's first save; or it was reverted automatically, with the reason). The header's
+  restart pill `#pill` ("Restart needed · N": the saved settings that wait for a restart plus a staged operation) opens
+  the restart dialog, which lists them.
 * **Navigation** never reloads the document (every load shows the browser's loading dialog) and never changes
   `location`. **Back guard:** while there are unsaved settings, an open dialog or a running wizard, the page pushes one
   same-document history entry (`history.pushState({mcvs: 1}, '')`, feature-tested); on `popstate` it closes the dialog
@@ -207,55 +243,64 @@ Main flows:
   every event handler and every API answer ends with this check. With nothing to lose no entry exists, so hardware Back
   closes the browser as players expect (`InGameBrowser.onBackPressed`: `goBack()` while the WebView can, else close).
 * **Liveness.** The page pings `GET /_mcvs/api/v1/ping` every 10 s while visible and at once on `visibilitychange` to
-  visible (renews the host's watchdog lease after a share target, §8.5; detects a dead server).
+  visible (renews the host's watchdog lease after a share target, §8.5; detects a dead server); the header's connection
+  word follows it.
 
 ### 2.2 Screens
 
 | Screen (nav id / container id) | Content | Actions |
 |---|---|---|
-| **Status** (`#nav-status` / `#screen-status`) | Version and build; server (started, uptime, port, bind, LAN mode, data dir, data pack); player (alias, short account id, level, revision, **last save by the game** "10:42, 7 min ago", how the player was identified); host (platform, Android API level, WebView user agent from `navigator.userAgent`, watchdog, log mirror, in-game browser state, capabilities, missing JNI members); settings file state (OK / broken); the CRM document and the Cosmetic crate's phase (dormant / guard / active, with the reason); pending staged operation, probation, the last result and the last save/restart attempt; **recent problems** (last 20 WARN/ERROR lines of the server and host loggers since boot, newest first, tap to expand); **storage usage** (profiles, backups, blobs, messages, logs, admin files, other; loaded on demand with `?storage=1`). | Refresh `#status-refresh`; Storage usage `#status-storage`. |
-| **Settings** (`#nav-settings` / `#screen-settings`) | Group tabs `#grp-gameplay`, `#grp-economy`, `#grp-unlocks`, `#grp-liveops`, `#grp-diagnostics`, `#grp-advanced`. Each key: label, help text, control by type (switch, stepper, select, text, token checkboxes) with id `set-<key with '.' replaced by '-'>` (e.g. `#set-economy-versusCoinsMultiplier`), an "applies" badge (**Now** / **After the next match** / **After a restart**), a dot when it differs from the default, "Reset" link. Economy has presets (`#preset-standard`, `#preset-relaxed`, `#preset-fast`). Unlocks & codes lists the redeem codes with descriptions and a Copy button each. Advanced is a read-only table (secrets masked) with "edit settings.json on a PC to change these". `menu` keys say "after the next match (the game picks it up after you close this page)". | Action bar: Save (`#settings-save`, sends only changed keys) / Discard (`#settings-discard`); confirmations for keys with `confirm` text (§3). With a broken `settings.json` the screen is replaced by the repair panel: parse error, path, `#settings-showfile` (read-only text of the file, `superPassword` masked), `#settings-repair` ("Move the broken file aside and start from the defaults"). |
-| **Saves** (`#nav-saves` / `#screen-saves`) | **Current player** card `#saves-current` (alias, id, level, revision, "last saved by the game 10:42"; backups and exports contain the progress **as of that save**). **Backups** of the selected account `#saves-backups` (date in local time, kind: Automatic / Before an event / Before import, restore or a setting / Yours, revision, level, size). **Other accounts on this phone** `#saves-accounts`. **Export** wizard. **Import** wizard. Pending staged operation, probation, last result. | Save the game now `#saves-save-now` (closes the page, the game saves, the page reopens here; §4.5); Back up now `#saves-backup-now`; Restore `restore-<id>`; Delete (own backups only) `delete-<id>`; Play this account on this phone `relink-<account>`; **Export**: Share as a file `#export-share`, Save to Downloads `#export-downloads` (only when the host can), Copy as text `#export-copy` with part size `#export-partsize` (Whole parts of 60,000 / Telegram 3,900 / Discord 1,900 characters) → "Copy part k of n" `#export-copy-next`, the current part shown read-only in `#export-text`; **Import**: paste box `#import-text` + Add `#import-add` (each paste adds the parts it contains; `#import-parts` shows "parts 1, 2 of 3 received"), or a file from `McvsOffline/import/` (`#import-files`) → summary `#import-summary` (level, revision, `hasGameProfile`, plan, warnings) → confirmation checkbox `#import-confirm` ("Replace the progress of <alias> with this save" / "Play this save on this phone; your current save stays on the phone") → Stage `#import-stage`; Cancel staged `#staged-cancel`; Undo the last operation `#staged-undo`; Restart now `#staged-restart`. |
-| **Logs** (`#nav-logs` / `#screen-logs`) | File list (`#logs-files`: current, rotated, crash, exception, thread dump, exit, unknown endpoints; size and date); viewer (`#logs-view`, monospace, wrapped) showing the tail as parsed entries. | Level filter `#logs-level` (All / Info+ / Warnings+ / Errors), search `#logs-search`, lines `#logs-lines` (200/500/2000), auto-refresh 5 s `#logs-autorefresh`, Copy visible text `#logs-copy` (3 fallbacks, §7.4). **Share**: scope `#logs-scope` (Recent (default) / Everything), note `#logs-note`, Build `#logs-build` → "mcvs-logs-….zip, 2.3 MB: fits Discord (10 MB) and Gmail (25 MB)" → Share `#logs-share` / Save to Downloads `#logs-downloads`; Share a text report `#logs-share-text`. After starting a share: "Come back to the game within a minute." |
-| **Actions** (`#nav-actions` / `#screen-actions`) | "Where are my files" `#action-files`: data dir, logs dir, `Download/MCVS-Offline/`, the adb commands of PLAYER-SETUP §6/§8, the import folder and which Android versions can write it (§6.8). | Restart the game (`#action-restart`; the confirmation shows the last save time and a checkbox "Restart even if the game does not save (you may lose the progress since 10:42)"; only when the host can); Rebuild the CRM document (`#action-crm-reload`, "takes effect when you close this page"); Grant unlock-all now (`#action-unlock-now`, only when `unlockAll` is on: "starts when you close this page; close it now?"). |
-| **About** (`#nav-about` / `#screen-about`) | Project name, version `#about-version`, one paragraph on what the page is ("runs inside your game; nothing leaves the phone unless you share it"), the WebView user agent `#about-ua`. | Close (`exit:`). |
-
-Build 37 (in progress): the owner chose a redesign, "Liquid glass, redesigned", with feature tabs, master switches and
-fine-tune tabs. Part 1 (on `wip/b37`) serves its layout from the server (§3.4) and makes the version the build number
-(Status and About say "MCVS Encore build 37"); the page above is otherwise unchanged until part 2 rewrites it, and this
-table and §2.1 with it.
+| **Home** (`#nav-home` / `#screen-home`; the fragment's `s=status` opens it) | At a glance (`#home-top`): the player (name, level, revision, the last save by the game) or the build; **Needs attention** (settings.json broken, NOT ACTIVE or a missing game patch, settings waiting for a restart, a staged operation, missing JNI members, test options on in Developer, the recent problems' count; else "Everything looks fine"); quick actions. **Details** (`#status-details` opens `#status-body`): version and build; server (started, uptime, port, bind, LAN mode, data dir, data pack); player (alias, account id, level, revision, last save by the game, how the player was identified); host (platform, Android API level, watchdog, log mirror, in-game browser state, capabilities, missing JNI members, notifications, graphics, HD textures); settings file state; the CRM document and the Cosmetic crate's phase; pending staged operation, probation, the last result and the last save/restart attempt; **recent problems** (last 20 WARN/ERROR lines since boot, newest first, tap to expand); **storage usage** on demand (`?storage=1`). | Save the game now `#home-save-now`, Back up now `#home-backup-now`, Restart `#home-restart`, Share the logs `#home-logs` (each only where the host can); Refresh `#status-refresh`; Storage usage `#status-storage`. |
+| **Settings** (`#nav-settings` / `#screen-settings`) | The tabs of the server's layout (§3.4): `#tab-<id>` in the phone strip `#ptrack`, `#htab-<id>` in the landscape header `#htabs`, `#stab-<id>` in the desktop sidebar `#side-tabs` (a dot and "(has changes)" on a tab with pending edits, and on Developer when a value is away from its default). Title `#ptitle` and help `#psub`; a back link `#settings-back` after a "Fine-tune" link. **Feature tabs**: plain switches and choices with an icon, and the **master switches** (`#feat-<id>`, switch `#sw-<id>`, or the key's own `#set-<key>` for a one-key master) with their state line ("Custom: 2 of 8 parts off", "On · tuned in Bot behaviour", "Off because Live events is off"), "N parts", the apply badge and "Unsaved"; under each a "Fine-tune in …" link to its section. **Rewards pace** is a segmented choice `#preset-standard`, `#preset-relaxed`, `#preset-fast`, `#preset-custom` (Custom is chosen by the values; tapping it opens Economy). **Fine-tune tabs**: titled sections (`#sec-<tab>-<section>`); at the top of a master's section a status row `#mstat-<id>` with a link back to its switch; every key's row `#row-<key>` with its control `#set-<key with '.' replaced by '-'>`, a one-line summary (the full help behind "More"), the apply badge (**Applies now** / **After the next match** / **After a restart**), "Asks first", "Unsaved" or "Changed" and a "Reset" link; a value row whose master is off dims and says "No effect while <master> is off"; "Reset this tab to defaults" fills in the defaults as pending edits. Menus & codes lists the unlock codes with a Copy button each. **Advanced**: read-only rows in sections (key name under the label, secrets masked), "Edit settings.json on a PC to change these". **Developer**: collapsed behind `#dev-open` each time it opens. | Master switch: on stages each member's on value, off each member's off value; tapping a Custom master opens a dialog listing what would change (**Turn all on** / **Turn all off** / **Keep**). The Save bar: Save `#settings-save` (sends every pending key in one `POST settings`, after the per-key confirmations, §3) / Discard `#settings-discard`. With a broken `settings.json` the tabs are replaced by the repair panel: parse error, path, `#settings-showfile` (read-only text of the file, `superPassword` masked), `#settings-repair` ("Move the broken file aside and start from the defaults"). |
+| **Saves** (`#nav-saves` / `#screen-saves`) | Pending staged operation, probation, last result `#saves-staged`. **Current player** card `#saves-current` (alias, id, level, revision, "last saved by the game 10:42"; backups and exports contain the progress **as of that save**). Quick actions. **Backups** of the selected account `#saves-backups` (date in local time, kind: Automatic / Before an event / Before import, restore or a setting / Yours, revision, level, size). **Backup settings** `#saves-settings` (the layout's Saves screen: `storage.backups.keep`, `intervalMinutes`, with the Save bar). **Other accounts on this phone** `#saves-accounts`. **Export** wizard `#saves-export`. **Import** wizard `#saves-import`. | Save the game now `#saves-save-now` (closes the page, the game saves, the page reopens here; §4.5); Back up now `#saves-backup-now`; Export `#saves-open-export`; Import `#saves-open-import`; Restore `restore-<id>`; Delete (own backups only) `delete-<id>`; Play this account on this phone `relink-<account>`; **Export** (back `#export-back`): Share as a file `#export-share`, Save to Downloads `#export-downloads` (only when the host can), Copy as text `#export-copy` with part size `#export-partsize` (Whole parts of 60,000 / Telegram 3,900 / Discord 1,900 characters) → "Copy part k of n" `#export-copy-next`, the current part shown read-only in `#export-text`; **Import** (back `#import-back`): paste box `#import-text` + Add `#import-add` (each paste adds the parts it contains; `#import-parts` shows "parts 1, 2 of 3 received"), or a file from `McvsOffline/import/` (`#import-files`) → summary `#import-summary` (level, revision, `hasGameProfile`, plan, warnings) → confirmation checkbox `#import-confirm` → Stage `#import-stage`; Cancel staged `#staged-cancel`; Undo the last operation `#staged-undo`; Restart now `#staged-restart`. |
+| **Logs** (`#nav-logs` / `#screen-logs`) | A segmented View / Share (`#logs-tab-view`, `#logs-tab-share`). View: file list (`#logs-files`: current, rotated, crash, exception, thread dump, exit, unknown endpoints; size and date); the viewer (`#logs-view`, monospace on an opaque surface, wrapped, error lines on a red-tinted row) showing the tail as parsed entries. Share: scope, note, the zip, the text report; a hint about Diagnostics for bug reports. | Files `#logs-back`, level filter `#logs-level` (All / Info+ / Warnings+ / Errors), search `#logs-search`, lines `#logs-lines` (200/500/2000), auto-refresh 5 s `#logs-autorefresh`, Copy visible text `#logs-copy` (3 fallbacks, §7.4), Refresh `#logs-refresh`. **Share**: scope `#logs-scope` (Recent (default) / Everything), note `#logs-note`, Build `#logs-build` → "mcvs-logs-….zip, 2.3 MB: fits Discord (10 MB) and Gmail (25 MB)" → Share `#logs-share` / Save to Downloads `#logs-downloads`; Share a text report `#logs-share-text`. After starting a share: "Come back to the game within a minute." |
+| **More** (`#nav-more` / `#screen-more`; `s=actions` and `s=about` open it) | **Actions** `#screen-actions` (hidden without a session): "Where are my files" `#action-files` (data dir, logs dir, `Download/MCVS-Offline/`, the adb commands of PLAYER-SETUP §6/§8, the import folder and which Android versions can write it, §6.8); Open in the system browser (PC). **About** `#screen-about`: "MCVS Encore build N" `#about-version`, one paragraph on what the page is `#about-local`, the browser's user agent `#about-ua`, page errors `#page-errors`, Close (`exit:`). | Restart the game (`#action-restart`; the confirmation lists what waits for a restart, shows the last save time and a checkbox "Restart even if the game does not save (you may lose the progress since 10:42)"; only when the host can); Rebuild the CRM document (`#action-crm-reload`); Remove HD textures (`#action-hd-remove`, when installed); Grant unlock-all now (`#action-unlock-now`, only when `unlockAll` is on). |
 
 ### 2.3 Page technology rules (checked by WP4's tests, §11 item 4)
 
-* One `index.html`, ≤ 200 KB, one inline `<style>`, one inline `<script>`; `<meta charset="utf-8">`,
-  `<title>MCVS Encore</title>`; no `src=`/`href=` to anything but `exit:` and `#`.
+* One `index.html`, ≤ **256 KB** (200 KB up to build 36: build 37's page carries a light and a dark palette written out
+  (no custom properties), the increased-contrast and forced-colours overrides, three layouts, about 40 mask icons and the
+  layout and master-switch code; it is a local file read from memory, so the size costs no network time), one inline
+  `<style>`, one inline `<script>`; `<meta charset="utf-8">`, `<title>MCVS Encore</title>`; no `src=`/`href=` to anything
+  but `exit:` and `#`.
 * **ES5 only**: no `let/const/class/=>/template literals/.../for-of/async/await/default parameters/shorthand
   methods`; no `Promise` construction, `fetch`, `Map/Set/Symbol`, `Object.assign/entries/values`, `Array.from`,
   `String.prototype.includes/startsWith/endsWith/repeat/padStart`, `Array.prototype.find/findIndex/includes/fill`,
   `URLSearchParams`; no `localStorage/sessionStorage/indexedDB`, no `alert/confirm/prompt`, no `eval/new Function`,
   no `innerHTML` except `el.innerHTML = ''`, no `document.write`. `navigator.clipboard.writeText(...).then(...)` is
   allowed only inside a feature test.
-* CSS: no custom properties (`var(--…)`), no grid, no `position: sticky`, no flex `gap`, no `vh` units, no fixed `height`
-  on text rows (`min-height` only); flexbox is fine.
+* CSS: no custom properties (`var(--…)`): every colour is written out, light first, then each section's dark
+  (`prefers-color-scheme: dark`) and increased-contrast overrides; no grid, no `position: sticky`, no flex `gap` (margins
+  instead), no `vh` units, no fixed `height` (`min-height` only); flexbox is fine. **`@supports` only to feature-test
+  `backdrop-filter`** (build 37): the glass blur sits inside `@supports ((-webkit-backdrop-filter: blur(1px)) or
+  (backdrop-filter: blur(1px)))`, and the rule outside it is the Frosted look, so an old WebView without the blur gets
+  opaque bars that work. Spring easings use `linear()` with a `cubic-bezier()` declaration before it (an engine that
+  does not know `linear()` keeps the first).
 * Network: XHR with relative URLs `/_mcvs/api/v1/...` only; `withCredentials` not needed (same origin); every
   non-GET request sets `Content-Type: application/json` and `X-MCVS: 1` and sends a JSON object (at least `{}`).
 * DOM surface the page may use (the node smoke harness of §11 item 4 implements exactly this): `document.getElementById`,
   `createElement`, `createTextNode`, `appendChild`, `removeChild`, `insertBefore`, `firstChild`, `textContent`,
-  `className`, `setAttribute/getAttribute`, `style.*`, `addEventListener('click'|'change'|'input')`,
-  `document.addEventListener('visibilitychange')`, `document.hidden`, `window.addEventListener('popstate')`,
-  `value/checked/disabled`, `select()`, `focus()`, `scrollTop`, `offsetTop`,
+  `className`, `setAttribute/getAttribute`, `style.*`, `addEventListener('click'|'change'|'input'|'scroll')`,
+  `document.addEventListener('visibilitychange'|'touchstart')`, `document.hidden`, `window.addEventListener('popstate'|'resize')`,
+  `value/checked/disabled`, `select()`, `focus()`, `scrollTop`, `scrollLeft`, `offsetTop`, and since build 37 the layout
+  reads `offsetLeft`, `offsetWidth`, `offsetHeight`, `offsetParent`, `clientWidth`, `clientHeight`, `scrollHeight` and
+  `getBoundingClientRect()` (the lens, the shell fit, the dialog's origin; the harness answers 0),
   `setTimeout/clearTimeout/setInterval/clearInterval`, `XMLHttpRequest`, `location.hash/pathname`,
   `history.replaceState`/`history.pushState`/`history.back` (feature-tested), `navigator.userAgent`, `navigator.clipboard`
-  (feature-tested), `document.execCommand('copy')` (feature-tested).
+  (feature-tested), `document.execCommand('copy')` (feature-tested). No `classList`, `querySelector`, `matchMedia` or
+  `innerHTML` templates: the media queries do the layouts, and rows, bars and lenses are updated in place.
 * Dynamic text is always set with `textContent`; numbers and dates are formatted in JS (dates from ISO 8601 UTC to the
   phone's local time with `new Date(iso)` and manual padding; no `Intl`). Sizes are shown in KB/MB with one decimal.
+* The SVG icons are CSS masks (`-webkit-mask-image: url("data:image/svg+xml,…")`, coloured by `currentColor`, because the
+  page's DOM surface cannot create SVG elements); their namespace attribute is written `http%3A//www.w3.org/2000/svg`, a
+  name, not a fetched URL, so the page holds no `http://` string.
 
 ### 2.4 View mode (no session possible)
 
 When the page loads with `#news` and no ticket (a build without `adminlink`, or the hook did not run), or with no
 fragment at all (Chrome, a bookmark), it shows `#banner-viewmode`: "This view cannot change anything. Open MCVS Encore
 from the game: Settings › Account › MCVS Encore (or the inbox message in a build with the default patches)." and the
-About screen; every other screen is disabled. `GET ping` (no data) still runs, so the device test can prove that the
+More screen with About only (Actions hidden), and the header says "View only"; every other destination is disabled. `GET ping` (no data) still runs, so the device test can prove that the
 browser loads our page, cleartext to 127.0.0.1 works and the script runs, without any patch (C2).
 
 ### 2.5 Page boot and the ticket (activity re-creation)
@@ -265,7 +310,8 @@ mode switch or a font-size change re-runs `onCreate`, which loads `extra_url` ag
 re-POSTs it in post mode). The boot sequence tolerates that:
 
 1. Parse `location.hash` once: `t=` followed by **exactly 32 lower-case hex characters** (stop at `&` or the end),
-   `s=<screen>` (one of the six screen names), `news`, `r=nosave`. Keep the values in JS memory.
+   `s=<screen>` (`home`, `settings`, `saves`, `logs`, `more`, or an older name: `status` = Home, `actions` and `about` =
+   More), `news`, `r=nosave`. Keep the values in JS memory.
 2. Remove the fragment at once: `history.replaceState(null, '', location.pathname)` (feature-tested; else
    `location.hash = ''`).
 3. `GET status` with whatever cookie the WebView has. 200 → the session is valid: ignore the ticket.
@@ -274,10 +320,11 @@ re-POSTs it in post mode). The boot sequence tolerates that:
    again.": tickets live in the game's memory and are used once, so a refused ticket means a tab kept or re-opened from
    an earlier start, not a link the game just opened; WR2 F8); any other status → `#banner-nosession` with its usual
    text. Without a ticket: `#news` → view mode (§2.4), else `#banner-nosession`.
-5. Select the screen from `s=` (default Status); `r=nosave` shows the toast "The game did not save."
+5. Select the screen from `s=` (default Home); `r=nosave` shows the toast "The game did not save."
 
 Unsaved settings and wizard state are lost when Android re-creates the browser; the Settings screen says so in its help
-line ("Changing the system theme or font size while this page is open discards unsaved changes"). Imports survive it:
+line ("Changing the system theme or font size while this page is open discards unsaved changes"). The look is not lost:
+Appearance and Motion are settings keys, read again at boot. Imports survive it:
 pasted parts are kept on the server (§4.6).
 
 ## 3. Settings catalogue (the allowlist)
@@ -2429,20 +2476,30 @@ render read-only.
 Depends on: none to start (the API is fixed here; develop against `page-smoke.js` fixtures); the live smoke run needs
 WP2 and WP3.
 
-Tests: `PageSmokeTests` (always): exactly one inline script and style, no external URL, no `localhost`, ≤ 200 KB, all
-ids of §2 present, ES5 lint (tokenizer that skips strings/comments/regex literals; fails on template literals, the
-banned keywords/punctuators/identifiers of §2.3, `for (… of`), CSS lint (§2.3: also no `vh`, no fixed `height` on text
-rows). Node smoke (when `node` is on PATH; required with `MCVS_REQUIRE_NODE=1`): the C# test starts a real `McvsServer`
-on port 0 with a temp data dir (all modules incl. admin), mints a ticket, runs `node page-smoke.js
-<url-with-fragment>`; the script loads the HTML, runs the inline script in `vm` with a minimal DOM (exactly the surface of
-§2.3, including `history.pushState`/`popstate` and `visibilitychange`) and a cookie-aware XHR over `http`, then: clicks
-every nav button, toggles `#set-instantBots`, presses `#settings-save`, opens Logs and Saves, exports as text and pastes
-the parts back (`#import-add` twice), and checks the Back guard (a pending setting edit pushes one history entry; a
-simulated `popstate` opens the discard dialog). A second run boots with an already used ticket and a valid cookie (the
-activity re-creation case) and must not show `#banner-nosession`; a third boots with `#news` and no cookie and must show
-`#banner-viewmode`. It exits 0 when every screen rendered without a script error or `#banner-error`; the C# side then
-checks `settings.json` changed. If `MCVS_ACORN` points to an `acorn.js`, the script also parses the page with
-`ecmaVersion: 5`.
+Tests: `PageSmokeTests` (always): exactly one inline script and style, no external URL, no `localhost`, ≤ 256 KB, all
+ids of §2 present (`DesignIds`) and the dynamic prefixes built (`tab-`, `htab-`, `stab-`, `set-`, `feat-`, `sw-`, `mstat-`,
+`preset-`, `restore-`, `delete-`, `relink-`), ES5 lint (tokenizer that skips strings/comments/regex literals; fails on
+template literals, the banned keywords/punctuators/identifiers of §2.3, `for (… of`), CSS lint (§2.3: also no `vh`, no
+fixed `height`, `@supports` only around `backdrop-filter`). Node smoke (when `node` is on PATH; required with
+`MCVS_REQUIRE_NODE=1`): the C# test starts a real `McvsServer` on port 0 with a temp data dir (all modules incl. admin),
+mints a ticket, runs `node page-smoke.js <url-with-fragment>`; the script loads the HTML, runs the inline script in `vm`
+with a minimal DOM (exactly the surface of §2.3, including `history.pushState`/`popstate`, `visibilitychange` and the
+layout reads, which answer 0; an element in the `is-hidden`/`is-leaving` state counts as hidden) and a cookie-aware XHR
+over `http`, then: every destination; Home's details and storage; every settings tab of the layout (each with its
+header and sidebar twin); Rewards pace (an Economy value makes it Custom, Relaxed fills the five multipliers and leaves
+the crate alone); Dynamic bots off (several members pending, the tab dot, the "Fine-tune" link and its back link, a value
+row dimmed, the status row), one member back on (the switch is `mixed`, "Custom: n of m parts off"), the Custom dialog's
+"Turn all on"; the Back guard on `#set-instantBots` and Save; Appearance Frosted and Motion Reduced previewed and saved;
+Dynamic bots off saved (the restart banner and the header pill); the Developer tab collapsed, the cheat menu's confirmation
+and Back on it; Logs; the backup settings on Saves, export as text and pasting the parts back (`#import-add` twice); More.
+A second run boots with an already used ticket and a valid cookie (the activity re-creation case) and must not show
+`#banner-nosession` and must apply the saved look; a third boots with `#news` and no cookie and must show
+`#banner-viewmode`, About without Actions and "View only". It exits 0 when every screen rendered without a script error
+or `#banner-error`; the C# side then checks that settings.json holds `instantBots` false, `admin.appearance` frosted,
+`admin.motion` reduced and Dynamic bots' members off. The fixture run (`--fixtures index.html`) has its own small layout
+of the same shape and adds the paths a standalone server cannot take (share, restart, save now, copy fallbacks, the repair
+panel, the Windows wording, the missing-patch banners, `s=status`). If `MCVS_ACORN` points to an `acorn.js`, the script
+also parses the page with `ecmaVersion: 5`.
 
 ### 10.6 WP5 — Android host integration (`hosts/embedded`)
 

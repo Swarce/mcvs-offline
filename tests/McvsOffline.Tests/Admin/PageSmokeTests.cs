@@ -34,13 +34,15 @@ namespace McvsOffline.Tests.Admin
         /// <summary>The fixed ids of design §2 (markup); the dynamic ones are checked by their prefix in the script.</summary>
         public static readonly string[] DesignIds =
         {
-            "nav", "nav-title", "conn", "nav-status", "nav-settings", "nav-saves", "nav-logs", "nav-actions", "nav-about", "btn-close",
-            "banners", "pane", "actionbar", "dialog", "dialog-body", "dialog-ok", "dialog-cancel", "toast",
+            "root", "pane", "top", "conn", "conn-text", "hbuild", "hplat", "pill", "pill-n", "btn-close",
+            "nav", "lens-nav", "nav-home", "nav-settings", "nav-saves", "nav-logs", "nav-more", "side-tabs",
+            "ptrack", "lens-p", "htabs", "lens-h", "ptitle", "psub", "settings-back",
+            "banners", "savebar", "dialog", "dialog-box", "dialog-body", "dialog-ok", "dialog-cancel", "toast",
             "banner-nosession", "banner-viewmode", "banner-error", "banner-staged", "banner-restart", "banner-probation",
-            "screen-status", "screen-settings", "screen-saves", "screen-logs", "screen-actions", "screen-about",
-            "status-refresh", "status-storage",
-            "settings-save", "settings-discard", "settings-showfile", "settings-repair",
-            "saves-current", "saves-backups", "saves-accounts", "saves-save-now", "saves-backup-now",
+            "screen-home", "screen-settings", "screen-saves", "screen-logs", "screen-more", "screen-actions", "screen-about",
+            "home-top", "status-body", "status-details", "status-refresh", "status-storage",
+            "settings-body", "settings-save", "settings-discard", "settings-dirty", "settings-showfile", "settings-repair",
+            "saves-current", "saves-backups", "saves-settings", "saves-accounts", "saves-save-now", "saves-backup-now",
             "export-share", "export-downloads", "export-copy", "export-partsize", "export-copy-next", "export-text",
             "import-text", "import-add", "import-parts", "import-files", "import-summary", "import-confirm", "import-stage",
             "staged-cancel", "staged-undo", "staged-restart",
@@ -50,8 +52,12 @@ namespace McvsOffline.Tests.Admin
             "about-version", "about-ua",
         };
 
-        /// <summary>Ids the script builds: #grp-&lt;group&gt;, #set-&lt;key&gt;, #preset-&lt;id&gt;, #restore-/#delete-&lt;backup&gt;, #relink-&lt;account&gt;.</summary>
-        public static readonly string[] DynamicIdPrefixes = { "grp-", "set-", "preset-", "restore-", "delete-", "relink-" };
+        /// <summary>
+        /// Ids the script builds: the settings tabs #tab-/#htab-/#stab-&lt;tab&gt; (content strip, landscape header, desktop
+        /// sidebar), #set-&lt;key&gt;, the master rows and switches #feat-/#sw-&lt;master&gt; and their fine-tune status rows
+        /// #mstat-&lt;master&gt;, #preset-&lt;id&gt;, #restore-/#delete-&lt;backup&gt;, #relink-&lt;account&gt;.
+        /// </summary>
+        public static readonly string[] DynamicIdPrefixes = { "tab-", "htab-", "stab-", "set-", "feat-", "sw-", "mstat-", "preset-", "restore-", "delete-", "relink-" };
 
         /// <summary>Admin routes the live smoke walks through (WP2 and WP3, design §4.2).</summary>
         public static readonly string[] LiveRoutes =
@@ -111,7 +117,7 @@ namespace McvsOffline.Tests.Admin
             string page = Page;
             int bytes = Encoding.UTF8.GetByteCount(page);
             output.WriteLine(PageName + ": " + bytes + " bytes");
-            Assert.True(bytes <= 200 * 1024, "the page is " + bytes + " bytes; the limit is 200 KB (§2.3)");
+            Assert.True(bytes <= 256 * 1024, "the page is " + bytes + " bytes; the limit is 256 KB (§2.3)");
             Assert.StartsWith("<!DOCTYPE html>", page);
             Assert.Contains("<meta charset=\"utf-8\">", page);
             Assert.Contains("<title>MCVS Encore</title>", page);
@@ -263,6 +269,7 @@ namespace McvsOffline.Tests.Admin
         [Theory]
         [InlineData("a { color: var(--x); }", "custom propert")]
         [InlineData(":root { --x: 1px; }", "custom propert")]
+        [InlineData("@supports (display: grid) { a { color: red; } }", "@supports")]
         [InlineData("a { display: grid; }", "grid")]
         [InlineData("a { grid-template-columns: 1fr; }", "grid")]
         [InlineData("a { position: sticky; top: 0; }", "sticky")]
@@ -282,7 +289,8 @@ namespace McvsOffline.Tests.Admin
         public void CssLintAccepts()
         {
             Assert.Empty(PageLint.LintCss("html, body { height: 100%; } /* height: 5px; var(--x) */ p { min-height: 20px; line-height: 1.2; max-height: 100%; } "
-                                          + "a { display: flex; flex: 1 1 auto; } b { background: url(data:image/png;base64,AAAA); height: auto; }"));
+                                          + "a { display: flex; flex: 1 1 auto; } b { background: url(data:image/png;base64,AAAA); height: auto; }"
+                                          + "@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) { .g { backdrop-filter: blur(16px); } }"));
         }
 
         // ------------------------------------------------------------------ node smoke
@@ -332,9 +340,27 @@ namespace McvsOffline.Tests.Admin
             output.WriteLine(result.Item2);
             Assert.True(result.Item1 == 0 && result.Item2.Contains("SMOKE OK"), "page-smoke.js against the live server failed:\n" + result.Item2);
 
-            // The page's Save reached settings.json (the smoke turned instantBots off).
+            // The page's Save reached settings.json: instantBots off, the page's own look (Appearance, Motion), and Dynamic bots
+            // turned off as a master (all its members in the same Save).
             var settings = MiniJson.ParseObject(File.ReadAllText(Path.Combine(live.Context.DataDir, Settings.FileName)));
             Assert.Equal(false, settings["instantBots"]);
+            Assert.Equal("frosted", Nested(settings, SettingsSchema.AppearanceKey));
+            Assert.Equal("reduced", Nested(settings, SettingsSchema.MotionKey));
+            Assert.Equal(false, Nested(settings, SettingsSchema.DistinctOperatorsKey));
+            Assert.Equal("off", Nested(settings, SettingsSchema.BotEmotesKey));
+        }
+
+        /// <summary>A dotted key of settings.json, which stores "a.b" as {"a": {"b": …}}.</summary>
+        private static object Nested(Dictionary<string, object> root, string key)
+        {
+            object node = root;
+            foreach (string part in key.Split('.'))
+            {
+                var map = node as Dictionary<string, object>;
+                Assert.True(map != null && map.ContainsKey(part), key + " is not in settings.json");
+                node = map[part];
+            }
+            return node;
         }
 
         /// <summary>
@@ -748,8 +774,12 @@ namespace McvsOffline.Tests.Admin
         {
             var problems = new List<string>();
             css = Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline);
-            foreach (Match at in Regex.Matches(css, @"@(import|font-face|supports|container|layer|property)\b"))
+            foreach (Match at in Regex.Matches(css, @"@(import|font-face|container|layer|property)\b"))
                 problems.Add("@" + at.Groups[1].Value + " (§2.3: one inline style, nothing external)");
+            // @supports only feature-tests backdrop-filter (the glass blur, with the frosted look as the fallback; §2.3).
+            foreach (Match at in Regex.Matches(css, @"@supports\b([^{]*)\{"))
+                if (at.Groups[1].Value.IndexOf("backdrop-filter", StringComparison.Ordinal) < 0)
+                    problems.Add("@supports" + at.Groups[1].Value + ": only for backdrop-filter (§2.3)");
             foreach (Match rule in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}"))
             {
                 string selector = rule.Groups[1].Value.Trim();

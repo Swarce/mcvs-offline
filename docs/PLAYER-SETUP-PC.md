@@ -110,7 +110,8 @@ files in Documents (`GDID.bin`, `DC.bin`, `HDIDFV.bin`), and its options (`MyLoc
      did not finish)`: the install stopped before it wrote the config (`status` says `PARTIAL`). Run `install` again.
 
 **The settings page.** Settings › Account › **MCVS Encore** (or the "MCVS Encore" message in the inbox) opens the
-offline settings page: status, settings, saves (save now, export, import, backups), logs and restart. By default it
+offline settings page: Home (the status), Settings, Saves (save now, export, import, backups), Logs and More (restart and
+the other actions, About). In a window at least 900 × 501 pixels it shows a sidebar; in a smaller one the layout of the phone. By default it
 opens in the **Steam overlay**; when the overlay is turned off it opens in your **web browser** instead. If a click
 showed nothing in the overlay, the next click opens the browser. The page also has **Open in the system browser**.
 The setting `admin.openVia` in `McvsOffline\settings.json` picks the route: `auto` (default), `overlay`, `system`
@@ -126,7 +127,7 @@ with ABOUT alone below them, also after Back from any page behind them (build 19
 page and Back; build 20 could show the stock menu for a split second first; if build 21 or 22 still shows it at all, send the
 `settings menu:` lines of `McvsOffline\logs\server.log`). Every page
 behind them is Steam's own, unchanged; so is the Settings panel during a match.
-The settings page's **Shorter Settings menu** (`admin.settingsMenu.trim`, Settings › Gameplay) brings the stock menu
+The settings page's **Shorter Settings menu** (`admin.settingsMenu.trim`, Settings › Menus & codes, part of **Tidy game menus** on System) brings the stock menu
 back the next time Settings opens. **Lay out Settings before it is drawn** (`admin.settingsMenu.sameFrame`, on by default)
 lays the menu out in the frame that opens it; off, the stock menu can show for one frame first. It turns itself off when
 the game closed during that step at the last start (a `same frame skipped` line in "Recent problems"; the marker file is
@@ -141,7 +142,7 @@ it crashes soon after you chose High, go back to Mid. The `[boot] graphics:` lin
 
 **Frame rate** (build 27). The game's FPS LIMIT row (Settings › PERFORMANCE) offers 30, 60, 90 and 120. With **VSYNC on**
 your screen's refresh rate is most likely the real limit, so on a 60 Hz screen 90 and 120 still show 60: for more, turn
-VSYNC off or use a faster screen (please tell us what you see). For a value the row does not offer, use the settings page: Settings › Graphics › **Frame rate limit**
+VSYNC off or use a faster screen (please tell us what you see). For a value the row does not offer, use the settings page: Settings › Graphics & performance › **Frame rate limit**
 (`graphics.pcFpsLimit` in `McvsOffline\settings.json`):
 * **game** (the default): the in-game FPS LIMIT decides, exactly as before.
 * **144**, **165**, **240** (also 30 to 120): that limit, whatever the in-game row says.
@@ -159,7 +160,7 @@ since build 27; `[boot] patches: … fpslimit yes`).
 
 **Saves during a match (build 33).** The match server inside the game saves every player's profile every 5 minutes
 during a match; with a large profile each save can stall the game for a moment. Since build 33 the `gsautosave` patch
-(in the default set) leaves those saves out while **Save the profile during a match** (Settings › Gameplay,
+(in the default set) leaves those saves out while **Save the profile during a match** (Settings › Graphics details, part of **Smoother matches**,
 `embedded.profile.gsMatchAutoSave`) is off, which is the default. The end of the match, and leaving it, still save the
 whole profile; only a game closed in the middle of a match loses that match's progress. Turn it on (and restart) for the
 game's own saves. Not tried on Windows yet.
@@ -170,7 +171,7 @@ the game turned the whole profile into a web-safe text three times per save, twi
 lengths (treated as a change), and gives the game's log lines a short summary of a big request instead; a save the game
 would make is never left out. Since build 35 `McvsOffline\logs\bootstrap.log` also says, at the end of each match, whether the
 second save of the profile there had the same text as the first (a `profile: repeated save` line; nothing is skipped).
-**Faster profile saves** (Settings › Gameplay, `embedded.profile.fastSave`, on by default) turns both back to the game's own
+**Faster profile saves** (Settings › Graphics details, `embedded.profile.fastSave`, on by default) turns both back to the game's own
 code (restart). The patch edits `Gameloft.OnlinePlatform.dll`, so from build 34 the install redirects six game DLLs instead
 of five: an install of an older kit shows `DAMAGED: McvsOffline/bin/Gameloft.OnlinePlatform.dll is not in install.json: run
 install again` until you run `install` with the new kit. Not tried on Windows yet.
@@ -193,7 +194,7 @@ Gameplay: **Bots play different operators** (`embedded.bots.distinctOperators`, 
 (`embedded.bots.avoidPlayerOperator`, on) and **Chance of a repeated operator in a team**
 (`embedded.bots.duplicateOperatorChance`, 0.02 per bot); each applies at the next start. The log gets one `[game] bots:
 operators match N: ...` line per match (operator ids only, yours marked `player merc`) and, once per start, one `[game] bots:
-data ...` line about the game's bot tables (Settings › Diagnostics, **Bot data line in the log**). The patch edits
+data ...` line about the game's bot tables (Settings › Developer, **Bot data line in the log**). The patch edits
 `Game.dll`, which the install already redirects, so the install still writes six game DLLs. Not tried on Windows yet.
 
 **Bot personalities (build 36).** The `botpersona` patch (in the default set, the 26th) gives each bot of a match a play style
@@ -202,7 +203,7 @@ game's difficulty for your level and is only spread a little between the bots of
 difficulty's own cover and target choices are kept, no style changes how fast a bot moves while it fights, and health,
 damage, upgrades, ultimate charge and the respawn delay are never touched. How much the play styles change a bot's strength
 is not measured yet. At most one bot per team is set to hunt (in a mode without zones the others hunt anyway). Bots get more careful after two lives without a kill, bolder after three
-kills in a life, and go back to the zones when their team is far behind. Settings › Gameplay: **Bot personalities**
+kills in a life, and go back to the zones when their team is far behind. Settings › Bot behaviour (part of **Dynamic bots** on Gameplay): **Bot personalities**
 (`embedded.bots.personalities`, on), **How much bots of one style differ** (`embedded.bots.personalityJitter`, 0.15) and **A
 bodyguard bot in your team** (`embedded.bots.bodyguard`, off); each applies at the next start. The log gets one `[game] bots:
 personas match N: ...` line per match and one `[game] bots: persona results match N: ...` line at its end (style names and
@@ -212,7 +213,7 @@ counts only). The patch edits `Game.dll`, which the install already redirects. N
 game's emotes now and then: an enemy bot may wave or sometimes laugh after it killed you, ally bots may call out their
 ultimate (at most once per bot every 4 minutes), a capture or a thank-you. Most events get no emote, never while a bot is in
 danger or while you are fighting (you took or dealt damage in the last 4 seconds; a bot that just killed you is the
-exception while you have not fought again), and on "normal" there are at most 3 per minute for the whole match, ally callouts included. Settings › Gameplay:
+exception while you have not fought again), and on "normal" there are at most 3 per minute for the whole match, ally callouts included. Settings › Bot behaviour:
 **Bot emotes** (`embedded.bots.emotes`: off, calm, normal (the default), lively) and **Bot emote test**
 (`embedded.bots.emoteProbe`, off: the first enemy bot of each match waves when it first appears and laughs the first time it
 kills you, for a bug report); each applies at the next start. The log gets one `[game] bots: emotes match N: ...` line at the
@@ -224,7 +225,7 @@ with their levels, upgrades, weapons, accessories, gear slots and gear, your rat
 instead of a copy of your whole profile. Bots stay as strong as before, and each wears a skin and a weapon camo picked from
 the ones you own for its operator. If a check of the starter profile or of your profile fails at a match start, that match
 uses build 35's copy and the log says why. The pause at the start of a match with bots gets shorter, but a pause of a few
-seconds remains. Settings › Gameplay: **Lighter bot profiles** (`embedded.bots.generatedProfile`, on), **Bots wear different
+seconds remains. Settings › Bot behaviour: **Lighter bot profiles** (`embedded.bots.generatedProfile`, on), **Bots wear different
 skins** (`embedded.bots.loadoutVariety`, on), **Bots use different weapons** (`embedded.bots.weaponVariety`, off) and
 **Quicker bot operator unlock** (`embedded.bots.cheapUnlock`, on); each applies at the next start. The `[game] bots: CloseRoom`
 line ends with `profile: generated (...)` or `profile: copied (reason)`. The patch edits `Game.dll`, which the install already

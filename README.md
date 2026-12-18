@@ -339,10 +339,10 @@ Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 Bug reports from real devices are the most useful contribution. Please include:
 
-- the player build (on the MCVS Encore page, under Status), your phone model and Android version;
+- the player build (on the MCVS Encore page: the header, and Home), your phone model and Android version;
 - what you did and what happened; for a hang, wait at least 60 seconds before closing the game, so the watchdog can log
   what it waits for;
-- for stutters or freezes, turn on **Diagnostics mode (for bug reports)** (MCVS Encore page › Settings › Diagnostics,
+- for stutters or freezes, turn on **Diagnostics mode (for bug reports)** (MCVS Encore page › Settings › System › **Diagnostics for bug reports**,
   build 33 and later) first, restart the game and play until it happens: for 3 starts the logs carry the request bodies
   and thread dumps of the first hitches;
 - the logs. On the phone: MCVS Encore page › Logs › **Build**, then **Share** (the "Recent" scope stays under 8 MB).

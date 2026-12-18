@@ -632,6 +632,10 @@ then plain. This also makes the two `../Data` fallbacks (`CrmPreconfiguration.cs
 * `server/Content/admin/index.html`: a `windows` sentence wherever the page says Android (`:1083` platform line,
   `:2459-2470` import folder and adb block are already gated or server-provided; [ES] §2.5); "Copies for sharing" reads
   `McvsOffline\exports` on Windows; an "Open in the system browser" button shown when `CanOpenInBrowser`.
+  Build 37 rewrote the page (docs/design/settings-page.md §2): the Windows wording is unchanged; in a window at least
+  900 × 501 CSS px (a desktop browser, a large overlay) it shows the desktop layout (a glass sidebar with the settings
+  tabs), smaller windows get the phone or landscape layout; "Open in the system browser" is on the More screen and passes
+  `screen: "more"` (`AdminPortal.Screens` now also takes `home` and `more`; the old names still work).
 * `server/Services/Admin/ActionsApi.cs`: `POST actions/open-in-browser` (session required like every action): mints a
   fresh page URL with `IAdminPortal.MintPageUrl("browser", screen)` and calls `IAdminHost.OpenPage(url, "browser")`;
   answers `{ "ok": <bool> }` (§6.5).

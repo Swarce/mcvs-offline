@@ -576,7 +576,10 @@ up; removed on uninstall), standalone `./data/`. The in-game **settings page** (
 [design/settings-page.md](design/settings-page.md)) edits an allowlist of these keys in the server's copy, and manages
 backups, save export/import (staged and applied at the next start, before the port opens) and logs. Since build 37 the
 server also serves the page's layout (`SettingsLayout`: feature and fine-tune tabs, master switches that drive existing
-keys, no key renamed or added for it) and two keys of the page's own (`admin.appearance`, `admin.motion`).
+keys, no key renamed or added for it) and two keys of the page's own (`admin.appearance`, `admin.motion`); the page
+(`server/Content/admin/index.html`, one hand-written ES5 file, rewritten in build 37 part 2) renders from that layout in
+the owner's "Liquid glass" look: glass header, navigation, Save bar and dialogs over solid content, three layouts (the
+game's landscape browser, a phone in portrait, a desktop), light and dark from the device, no browser storage.
 Version (build 37): the build number is the version. `McvsVersion.Build` ("37") is also `McvsVersion.Current` (GET /,
 the `Server: McvsOffline/37` header, save bundles, the PC install manifest) and people see `McvsVersion.Display`, "MCVS
 Encore build 37" (the page, the start lines `MCVS Encore build 37 embedded host starting` and `MCVS Encore server build
