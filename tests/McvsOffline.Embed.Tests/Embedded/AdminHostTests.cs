@@ -455,6 +455,66 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 38 review: the exit flush gives the mirror's lock wait only what is left of its budget; a copy on demand whose lock
+        /// stayed busy for the whole wait is asked for again (bounded); one that fails at once (the mirror is off) is not.
+        /// </summary>
+        [Fact]
+        public void TheExitCopyWaitsOnlyTheRestOfItsBudgetAndABusyCopyIsRetried()
+        {
+            string root = TestEnvironment.NewTempDir("mirror-retry");
+            int port = TestEnvironment.FreePort();
+            AdminHooks.Host = null;
+            EmbeddedHost host = EmbeddedHost.Start(new DirectoryPlatform(root, false), new EmbeddedHostOptions
+            {
+                Port = port,
+                Watchdog = false,
+                StatusIntervalMs = 0,
+                RegisterServices = ServiceRegistry.RegisterAll,
+            });
+            try
+            {
+                Assert.True(host.WaitForServer(30000));
+                int budget = -1;
+                host.MirrorCopyNow = ms => { budget = ms; return true; };
+                Assert.True(host.AdminHost.FlushLogs(2000));
+                Assert.InRange(budget, 0, 2000);
+
+                // Busy for the whole wait once, then free: copied on the second try.
+                int calls = 0;
+                host.MirrorCopyNow = ms =>
+                {
+                    if (Interlocked.Increment(ref calls) == 1) { Thread.Sleep(ms); return false; }
+                    return true;
+                };
+                host.CopyLogsSoon();
+                Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref calls) >= 2, 15000));
+                Thread.Sleep(300);
+                Assert.Equal(2, Volatile.Read(ref calls));
+
+                // Always busy: at most 1 + MirrorCopyRetries tries for one request.
+                int busy = 0;
+                host.MirrorCopyNow = ms => { Interlocked.Increment(ref busy); Thread.Sleep(ms); return false; };
+                host.CopyLogsSoon();
+                Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref busy) >= 1 + EmbeddedHost.MirrorCopyRetries, 20000));
+                Thread.Sleep(EmbeddedHost.MirrorCopyWaitMs + 500);
+                Assert.Equal(1 + EmbeddedHost.MirrorCopyRetries, Volatile.Read(ref busy));
+
+                // Off (fails at once): one try.
+                int off = 0;
+                host.MirrorCopyNow = ms => { Interlocked.Increment(ref off); return false; };
+                host.CopyLogsSoon();
+                Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref off) >= 1, 10000));
+                Thread.Sleep(500);
+                Assert.Equal(1, Volatile.Read(ref off));
+            }
+            finally
+            {
+                host.Server?.Dispose();
+                AdminHooks.Host = null;
+            }
+        }
+
         private static string Read(string path)
         {
             try

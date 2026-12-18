@@ -532,6 +532,11 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.True(monitor.Sample(13000, false));
             Assert.Equal("cpu since the last status line (1 read): MHz mean 1785/1324/2995, lowest cap 1785/1324/1401, " +
                          "the game thread on cluster 7 in 0 of 1 reads (0%)", monitor.TakeWindow());
+            // Build 38 review: a read a hitch forced (the regular one not due) stays out of the window; a due one counts.
+            Assert.True(monitor.Sample(14500, true));
+            Assert.Equal("cpu since the last status line (0 reads): no reading", monitor.TakeWindow());
+            Assert.True(monitor.Sample(20000, true));
+            Assert.StartsWith("cpu since the last status line (1 read): ", monitor.TakeWindow());
             Assert.Equal(0, monitor.RefusedCalls);
         }
 

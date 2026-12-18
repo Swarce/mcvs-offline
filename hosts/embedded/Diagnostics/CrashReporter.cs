@@ -200,15 +200,6 @@ namespace McvsOffline.Embedded.Diagnostics
         public const int ListenerAbortLines = 10;
 
         /// <summary>
-        /// An unobserved task fault: a report, unless it is the game's own listener loop whose stream was closed on purpose
-        /// (build 30: the owner's log had two "exception" files, each an AggregateException of an IOException "Operation aborted"
-        /// in <c>StreamReader.ReadLineAsync</c> over a chunked HTTP stream: <c>ChatRoom.Listen</c> / <c>Alerts.StartListen</c>
-        /// after <c>StopListening</c> closed it; the finalizer only reports them at the next GC), or (build 34) the same loop's
-        /// read that was abandoned and whose reader was disposed under it (<see cref="IsDisposedListenerRead"/>). Those get one
-        /// INFO line in bootstrap.log (<see cref="InfoLine"/>; the first <see cref="ListenerAbortLines"/>) and logcat, a count in
-        /// the status line, no report file and no copy in Downloads.
-        /// </summary>
-        /// <summary>
         /// Build 38 (the build-37 report's cleanup): a filtered fault's line goes to the host's log (<see cref="InfoLine"/>, which
         /// reaches logcat as well) and only to logcat (SelfLog) when the host has no log yet or its write failed: it was written
         /// twice to logcat before. Never throws.
@@ -230,6 +221,15 @@ namespace McvsOffline.Embedded.Diagnostics
             SelfLog.Write(SelfLog.Info, line);
         }
 
+        /// <summary>
+        /// An unobserved task fault: a report, unless it is the game's own listener loop whose stream was closed on purpose
+        /// (build 30: the owner's log had two "exception" files, each an AggregateException of an IOException "Operation aborted"
+        /// in <c>StreamReader.ReadLineAsync</c> over a chunked HTTP stream: <c>ChatRoom.Listen</c> / <c>Alerts.StartListen</c>
+        /// after <c>StopListening</c> closed it; the finalizer only reports them at the next GC), or (build 34) the same loop's
+        /// read that was abandoned and whose reader was disposed under it (<see cref="IsDisposedListenerRead"/>). Those get one
+        /// INFO line in bootstrap.log (<see cref="InfoLine"/>; the first <see cref="ListenerAbortLines"/>) and logcat, a count in
+        /// the status line, no report file and no copy in Downloads.
+        /// </summary>
         internal static void Unobserved(object exception)
         {
             string kind = ListenerReadKind(exception as Exception);

@@ -290,6 +290,7 @@ namespace McvsOffline.Embedded.Android
                                      System.Text.Encoding.UTF8.GetBytes("MCVS Encore session " + sessionPrefix.TrimEnd('-') + "\n"));
                     directory = target;
                     Prune();
+                    RescanPreviousSession();
                     FlushScan();
                 }
                 state = "active";
@@ -443,6 +444,49 @@ namespace McvsOffline.Embedded.Android
             catch (Exception ex)
             {
                 log("[mirror] media scan failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Build 38 review (design §7.5, D7): the copies made at the end of a start (the exit's, a pause's before a swipe-away) ask
+        /// for their media scan just before the process ends; on Android 10 and later the scan only runs later on a thread of the
+        /// app, so it may never run, and the Files app then lists the old size or 0 bytes. At each start the newest other
+        /// session's copies are scanned again with this session's first scan. The caller holds the gate; never throws.
+        /// </summary>
+        private void RescanPreviousSession()
+        {
+            try
+            {
+                var newest = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+                string[] files = System.IO.Directory.GetFiles(directory);
+                foreach (string f in files)
+                {
+                    string prefix = SessionPrefixOf(Path.GetFileName(f));
+                    if (prefix == null || string.Equals(prefix, sessionPrefix, StringComparison.Ordinal) || f.EndsWith(".tmp", StringComparison.Ordinal)) continue;
+                    DateTime written = DateTime.MinValue;
+                    try { written = File.GetLastWriteTimeUtc(f); } catch (Exception) { }
+                    DateTime known;
+                    if (!newest.TryGetValue(prefix, out known) || written > known) newest[prefix] = written;
+                }
+                string previous = null;
+                DateTime previousTime = DateTime.MinValue;
+                foreach (KeyValuePair<string, DateTime> pair in newest)
+                {
+                    if (previous == null || pair.Value > previousTime || (pair.Value == previousTime && string.CompareOrdinal(pair.Key, previous) > 0))
+                    {
+                        previous = pair.Key;
+                        previousTime = pair.Value;
+                    }
+                }
+                if (previous == null) return;
+                foreach (string f in files)
+                {
+                    if (f.EndsWith(".tmp", StringComparison.Ordinal)) continue;
+                    if (string.Equals(SessionPrefixOf(Path.GetFileName(f)), previous, StringComparison.Ordinal) && File.Exists(f) && !changed.Contains(f)) changed.Add(f);
+                }
+            }
+            catch (Exception)
+            {
             }
         }
 

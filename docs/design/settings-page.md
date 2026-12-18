@@ -494,7 +494,10 @@ with Dynamic bots off in build 37 shows both masters off, and one tap turns Fast
 also stages the emote test (`embedded.bots.emoteProbe`) off, as an off-only member, so off is a clean "the game's own bots"
 baseline (the build-37 A/B ran with the test on); turning Dynamic bots on never turns the test on. The row note was the
 alternative; the member was chosen because the layout already had members that count for nothing (`counts` false) and the
-page needed one line (skip a member without an `on` value when turning on).
+page needed one line (skip a member without an `on` value when turning on). Build 38 review: an off-only member's own edit
+(Developer › Bot emote test) does not mark the master's row "Unsaved" nor set its apply badge; and `generatedProfile`
+carries the note "Bots then wear what you equipped: their skins need the lighter bot profiles." for the Custom state (the
+master's off note covers fully off), since Dynamic bots' skins (`loadoutVariety`) need the lighter profiles.
 
 The build-37 page (the owner's "Liquid glass, redesigned") is laid out in two layers, from the server's layout table; the
 page still keeps no key list of its own. **No key is renamed, removed or added for the layout**: a master switch has no
@@ -528,7 +531,7 @@ restart member would otherwise say "After a restart" when only the live one chan
 | Id | Label (tab) | Members (on → off) | Values | Badge |
 |---|---|---|---|---|
 | `dynamicBots` | Dynamic bots (Gameplay › Bots and rivals) | `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `personalities`, `loadoutVariety` true → false; `emotes` normal (calm, lively also on) → off; `emoteProbe` off-only (→ false, not counted; on leaves it) | `duplicateOperatorChance`, `personalityJitter`, `bodyguard`, `weaponVariety` | restart |
-| `fasterMatchStart` | Faster match start (Gameplay › Matches; build 38) | `embedded.bots.fastSpawn`, `generatedProfile`, `cheapUnlock` true → false (fine-tune: Bot behaviour › Match loading) | | restart |
+| `fasterMatchStart` | Faster match start (Gameplay › Matches; build 38) | `embedded.bots.fastSpawn`, `generatedProfile` (with a note when off at Custom), `cheapUnlock` true → false (fine-tune: Bot behaviour › Match loading) | | restart |
 | `smootherMatches` | Smoother matches (Graphics & performance) | `embedded.profile.gsMatchAutoSave` false → true (inverted), `embedded.profile.fastSave`, `embedded.bots.moveFromRest` true → false | | restart |
 | `tidyMenus` | Tidy game menus (System) | `admin.settingsMenu.trim`, `sameFrame`, `aboutCentre` (Android), `admin.accountMenu.hideDeadButtons` (Android) true → false | | live |
 | `rewardsPace` | Rewards pace (Progress; a preset choice) | the five economy keys of §3.3; Standard / Relaxed / Fast, any other combination is Custom | | menu |
@@ -984,7 +987,9 @@ whether the `@supports` blur was on, whether the page had script errors (they sh
 went (the page's GETs and POSTs are logged at Debug). The owner's own report was "looks fine and performs well".
 
 `POST page/report` (route `admin.page.report`, session, 4 KiB, the usual `X-MCVS: 1` and JSON rules; it counts in the
-shared write limit of 60 a minute). The page sends it when it hides (`visibilitychange` with `document.hidden`; the
+shared write limit of 60 a minute). Unlike every other session route it does not renew the watchdog's page lease (§8.5;
+`AdminApi.SessionMode.RequiredNoLease`, build 38 review): the page sends it while it hides, often after a Save now closed
+the browser and ended the lease, and renewing it then would pause the watchdog through the game's save. The page sends it when it hides (`visibilitychange` with `document.hidden`; the
 game's browser closing and the app leaving the screen both hide it), at most 3 times per page load, and once before
 `actions/restart` (then no more: the browser closes next). Body, numbers and known words only:
 
@@ -1003,12 +1008,15 @@ game's browser closing and the app leaving the screen both hide it), at most 3 t
 * `errors`: the page errors of this load; `firstError`: the first one's message, at most 160 characters.
 * Frames: the gaps between `requestAnimationFrame` callbacks, sampled only for 5 s after the first settings render,
   2 s after each screen or settings-tab change and 1 s after each scroll (at most 3000 gaps per load; no loop runs
-  otherwise, and none while the page is hidden): count, mean, over 20 ms, over 50 ms, longest.
+  otherwise, and none while the page is hidden): count, mean, over 20 ms, over 50 ms, longest. Hiding the page ends the
+  window and forgets the last frame, so the first gap after the page shows again (which spans the hidden time) is not
+  counted (build 38 review).
 
 The server writes one INFO line (category `admin`) and answers `{"ok": true, "logged": true|false}`; unknown words become
-`?`, numbers out of range are dropped, the error text keeps printable characters only. At most 50 lines per start, then
+`?`, numbers out of range are dropped, the error text keeps printable characters only (control characters, line and
+paragraph separators, format characters such as the bidi controls, private-use and unassigned code points become spaces). At most 50 lines per start, then
 one `admin: page reports: more than 50 this start: no more are logged`. After a logged report the host copies the logs to
-Download/ (§7, `IAdminLogCopy`). Nothing personal is sent: no names, ids, setting values or typed text.
+Download/ (§7, `IAdminLogCopy`). Nothing personal is sent: no names, ids, other setting values (only `look` and `motion`) or typed text.
 
 ```
 admin: page report 1 of this start (the page hid; its report 1): boot 812 ms to the first settings render (status 290 ms;
@@ -1605,6 +1613,10 @@ scan during the rewrite records 0. Change, Android 11+ only (the mirror's existi
    line when something was deleted (`keeping 2 starts: deleted 9 copies (12.1 MB); 3 from an earlier install are not
    ours`).
 5. Leftover `*.tmp` from a killed copy are deleted at the next start.
+6. Build 38: the exit, each settings save of the page and the start of each pause also copy at once (`CopyNow`). A copy
+   made just before the process ends asks for its scan too late: on Android 10 and later `scanFile` only queues the scan
+   on a thread of the app, which may never run, and the file is then listed with its old size or 0 bytes. So `Open` also
+   scans the newest other session's copies again, in the start's first scan request (build 38 review).
 
 Confirm on the device before and after (§12, C13):
 `adb shell content query --uri content://media/external/file --projection _data:_size:is_pending --where "_data LIKE '%MCVS-Offline%'"`.
@@ -1978,6 +1990,12 @@ Build 35: the start of a lease is also a pause for the host's status line: one `
 open): ...` line (INFO) and the log files flushed, once per lease however often it is renewed (the activity going to the
 background under it counts as the same pause); the game going to the background without a lease gives `[status] at a pause
 (the game went to the background): ...`.
+Build 38 review: the in-game browser pauses the game's activity (the build-37 logcat: `XamarinMainActivity` stopped and its
+surface destroyed when the page opened; `GameApplication.OnAppMinimized` sets `Interrupted`), so on Android the watchdog
+does not read the background flags under the lease while the browser is open, and after a lease a flag still set is a
+background only once it has lasted 3 s (`LeaseGraceMs`; a Save now ends the lease before the activity resumes). Then:
+`[watchdog] the game is still in the background N s after the page's pause ended (…)`, the pause's status line, and at the
+return `back from the background after N s` (from the lease's end). `POST page/report` does not renew the lease (§4.8).
 
 ### 8.6 Share sheet, clipboard, toast over JNI, and the JNI table (`AndroidShare.cs`, `AndroidJni.cs`, WP5)
 

@@ -858,6 +858,8 @@ async function fullRun(url, jar, mode, fx) {
   check(checked(p, 'set-embedded-bots-emoteProbe') === 'true', 'run 1: the emote test did not turn on');
   await p.tap('tab-gameplay');
   check(checked(p, 'sw-fasterMatchStart') === 'true', 'run 1: Faster match start is not on by default (' + checked(p, 'sw-fasterMatchStart') + ')');
+  // Build 38 review: the emote test's own edit does not mark the Dynamic bots row (an off-only member is edited on its own row).
+  check(!/Unsaved/.test(p.text('feat-dynamicBots')), 'run 1: the emote test alone marks Dynamic bots Unsaved (' + p.text('feat-dynamicBots').slice(0, 160) + ')');
   check(p.el('sec-gameplay-matches') && /Matches/.test(p.text('sec-gameplay-matches')) && p.el('feat-fasterMatchStart'), 'run 1: no Faster match start in Gameplay › Matches');
   await p.tap('sw-dynamicBots');
   check(checked(p, 'sw-dynamicBots') === 'false' && checked(p, 'sw-fasterMatchStart') === 'true', 'run 1: Dynamic bots off touched Faster match start (' + checked(p, 'sw-fasterMatchStart') + ')');
@@ -878,6 +880,15 @@ async function fullRun(url, jar, mode, fx) {
   await p.tap('settings-discard');
   check(/No changes/.test(p.text('settings-dirty')) && p.backCloses(), 'run 1: Discard after Faster match start left changes or a history entry');
   await p.tap('tab-gameplay');
+  // Build 38 review: Faster match start at Custom with the lighter profiles off says why the bots wear what you equipped.
+  await p.tap('tab-bots');
+  await p.tap('set-embedded-bots-generatedProfile');
+  check(checked(p, 'set-embedded-bots-generatedProfile') === 'false', 'run 1: the lighter bot profiles did not turn off');
+  await p.tap('tab-gameplay');
+  check(checked(p, 'sw-fasterMatchStart') === 'mixed' && /Bots then wear what you equipped/.test(p.text('feat-fasterMatchStart')),
+        'run 1: Faster match start at Custom with the lighter profiles off shows no note (' + p.text('feat-fasterMatchStart').slice(0, 200) + ')');
+  await p.tap('settings-discard');
+  check(/No changes/.test(p.text('settings-dirty')), 'run 1: Discard after the lighter profiles left changes');
 
   // The Back guard on a plain switch, then Save.
   const pushesBefore = p.pushes;
@@ -1402,6 +1413,7 @@ function schema() {
       k('embedded.bots.duplicateOperatorChance', 'Chance of a repeated operator', 'number', 0.02, 'restart', num(0, 1, 0.01)),
       k('embedded.bots.emoteProbe', 'Bot emote test', 'bool', false, 'restart'),
       k('embedded.bots.fastSpawn', 'Faster bot spawn', 'bool', true, 'restart'),
+      k('embedded.bots.generatedProfile', 'Lighter bot profiles', 'bool', true, 'restart'),
     ] },
     { id: 'graphics', label: 'Graphics', keys: [
       k('hd.enabled', 'HD textures', 'bool', true, 'restart'),
@@ -1462,7 +1474,7 @@ function fixtureLayout() {
     T('progress', 'Progress', 'feature', [S('main', null, [M('rewardsPace'), 'economy.collector.enabled', M('liveEvents', 'liveops.enabled'), M('specialEvents', 'liveops.arenaEvents'), 'unlockAll'])]),
     T('system', 'System', 'feature', [S('main', null, [M('autoBackups'), 'hd.enabled']), S('page', 'This page', ['admin.appearance', 'admin.motion'])]),
     T('bots', 'Bot behaviour', 'finetune', [S('operators', 'Operators', ['embedded.bots.distinctOperators', 'embedded.bots.duplicateOperatorChance']), S('emotes', 'Emotes', ['embedded.bots.emotes']),
-      S('loading', 'Match loading', ['embedded.bots.fastSpawn'])]),
+      S('loading', 'Match loading', ['embedded.bots.fastSpawn', 'embedded.bots.generatedProfile'])]),
     T('economy', 'Economy', 'finetune', [S('multipliers', 'Multipliers', eco), S('crate', 'Cosmetic crate', ['economy.collector.itemsPerCrate'])]),
     T('liveops', 'Live ops', 'finetune', [S('seasons', 'Seasons', ['liveops.seasonDays', 'liveops.seasonStart', 'liveops.dailyResetHour']), S('weekly', 'Weekly events', ['liveops.modifiers', 'liveops.difficulty'])]),
     T('menus', 'Menus & codes', 'finetune', [S('codes', 'Redeem codes', ['assets.couponsEnabled', 'crm.redeemCoupons']), S('openPage', 'Opening this page', ['admin.redeemCode']), S('region', 'Region', ['geo.country'])]),
@@ -1478,7 +1490,8 @@ function fixtureLayout() {
         { key: 'embedded.bots.emoteProbe', on: null, off: false, counts: false }],
       values: ['embedded.bots.duplicateOperatorChance'] },
     { id: 'fasterMatchStart', label: 'Faster match start', help: 'Shorter pause at the start.', kind: 'switch', apply: 'restart', fineTune: 'bots', fineTuneSection: 'loading', requires: null,
-      offNote: 'Bots then wear what you equipped.', members: [mem('embedded.bots.fastSpawn', true, false)], values: [] },
+      offNote: 'Bots then wear what you equipped.', members: [mem('embedded.bots.fastSpawn', true, false),
+        mem('embedded.bots.generatedProfile', true, false, { note: 'Bots then wear what you equipped.' })], values: [] },
     { id: 'rewardsPace', label: 'Rewards pace', help: 'How fast you earn.', kind: 'preset', apply: 'menu', fineTune: 'economy', fineTuneSection: 'multipliers', requires: null, offNote: null,
       members: eco.map((key) => mem(key, 1.0, null)), values: [], presets: ['standard', 'relaxed', 'fast'] },
     { id: 'liveEvents', label: 'Live events', help: 'Seasons and events.', kind: 'switch', apply: 'menu', fineTune: 'liveops', fineTuneSection: 'seasons', requires: null, offNote: 'Off also stops the Special Events.',

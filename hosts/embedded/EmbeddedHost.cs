@@ -322,6 +322,9 @@ namespace McvsOffline.Embedded
         /// <summary>Build 38: how long a copy on demand waits for the periodic copy's lock.</summary>
         public const int MirrorCopyWaitMs = 1000;
 
+        /// <summary>Build 38 review: how many times a worker of <see cref="CopyLogsSoon"/> asks again for a copy whose lock was busy.</summary>
+        public const int MirrorCopyRetries = 2;
+
         private int mirrorCopyBusy;
         private int mirrorCopyAgain;
 
@@ -357,9 +360,22 @@ namespace McvsOffline.Embedded
                 if (Interlocked.CompareExchange(ref mirrorCopyBusy, 1, 0) != 0) return;
                 var worker = new Thread(() =>
                 {
+                    int retries = 0;
                     for (;;)
                     {
-                        while (Interlocked.Exchange(ref mirrorCopyAgain, 0) == 1) CopyLogsNow(MirrorCopyWaitMs);
+                        while (Interlocked.Exchange(ref mirrorCopyAgain, 0) == 1)
+                        {
+                            // Review fix: a copy that gave up because the periodic cycle held the lock for the whole wait is
+                            // asked for again, at most MirrorCopyRetries times per worker (a mirror that is off answers at once
+                            // and is not retried).
+                            int start = Environment.TickCount;
+                            bool copied = CopyLogsNow(MirrorCopyWaitMs);
+                            if (!copied && unchecked(Environment.TickCount - start) >= MirrorCopyWaitMs && retries < MirrorCopyRetries)
+                            {
+                                retries++;
+                                Interlocked.Exchange(ref mirrorCopyAgain, 1);
+                            }
+                        }
                         Interlocked.Exchange(ref mirrorCopyBusy, 0);
                         if (Interlocked.CompareExchange(ref mirrorCopyAgain, 0, 0) == 0 || Interlocked.CompareExchange(ref mirrorCopyBusy, 1, 0) != 0) return;
                     }
@@ -666,13 +682,17 @@ namespace McvsOffline.Embedded
                         Func<string> mirror = this.MirrorStatus;
                         return mirror == null ? null : mirror();
                     },
-                    // Build 38: the exit's "flush the logs" step also copies them to Download/ (the build-37 report: each start's
-                    // last seconds, its page save and restart among them, were missing there).
+                    // Build 38: the AdminHost's exit flush (AdminHost.Exit, after its "admin: exit" line) also copies the logs to
+                    // Download/ (the build-37 report: each start's last seconds, its page save and restart among them, were missing
+                    // there). Review fix: the wait for the mirror's lock gets only what is left of the flush's budget, so flush and
+                    // wait together stay within it (the copy itself, a few small files, is not bounded). AdminHost.Exit can run on
+                    // the game thread (the game's PERFORMANCE restart prompt).
                     FlushLogs = ms =>
                     {
+                        int start = Environment.TickCount;
                         bool ok = this.FlushLogs(ms);
                         Func<int, bool> copy = this.MirrorCopyNow;
-                        if (copy != null) copy(ms);
+                        if (copy != null) copy(Math.Max(0, ms - unchecked(Environment.TickCount - start)));
                         return ok;
                     },
                     CopyLogsSoon = this.CopyLogsSoon,
@@ -1272,6 +1292,13 @@ namespace McvsOffline.Embedded
                         // Encore page opened. The build-34 log ended 26 s after its last status line, with 2 hitches, a save and a
                         // listener fault in no counter.
                         Paused = StatusAtPause,
+                        // Build 38 review: the in-game browser pauses the game's activity (Interrupted is true under the page), so
+                        // the background flags are not tracked under the page's lease while it is open.
+                        BrowserOpen = () =>
+                        {
+                            IAdminPlatform admin = adminPlatform;
+                            return admin != null && admin.IsInGameBrowserOpen();
+                        },
                     };
                     if (extensions != null)
                     {

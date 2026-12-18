@@ -42,6 +42,7 @@ namespace McvsOffline
         private static long longestAt, longestSpent;
         private static volatile bool inMatch;
         private static long matchStart;
+        private static int matchNumber;   // under gate: the match the notes belong to
         private static int lines;
         private static Action<string> info;
 
@@ -93,16 +94,26 @@ namespace McvsOffline
                 {
                     if (now % 2 != 0)
                     {
+                        // Build 38 review: a match closed by the next match's GS World (one match period straight to the next)
+                        // still gets its line before the notes start again.
+                        if (inMatch && matchNumber != (now + 1) / 2)
+                        {
+                            line = LineLocked(matchNumber);
+                            if (++lines > LineLimit) line = null;
+                        }
                         Reset();
                         inMatch = true;
+                        matchNumber = (now + 1) / 2;
                         matchStart = Stopwatch.GetTimestamp();
-                        return;
                     }
-                    if (!inMatch) return;
-                    line = LineLocked(now / 2);
-                    Reset();
-                    inMatch = false;
-                    if (++lines > LineLimit) line = null;
+                    else
+                    {
+                        if (!inMatch) return;
+                        line = LineLocked(now / 2);
+                        Reset();
+                        inMatch = false;
+                        if (++lines > LineLimit) line = null;
+                    }
                 }
                 Action<string> log = info;
                 if (line != null && log != null) log(line);
@@ -176,6 +187,7 @@ namespace McvsOffline
                 Reset();
                 inMatch = false;
                 matchStart = 0;
+                matchNumber = 0;
                 lines = 0;
                 info = null;
                 ThresholdTicks = DefaultThresholdTicks;

@@ -390,7 +390,8 @@ in yet), the game says the code does not exist and nothing changes; the server l
 copies are refreshed every 30 seconds while the game runs, and this start and the previous one are kept (setting
 `logging.keepStarts`, see §8); older copies are deleted at the next start. Since build 38 they are also refreshed at once
 when the page restarts the game, after each Save on the MCVS Encore page and when the game goes to the background or the
-page opens (build 37's copies missed the last seconds of every start). Since build 35, **put the game in the background
+page opens (build 37's copies missed the last seconds of every start); at the next start the previous start's copies are
+announced to the phone's file index again, so the Files app should not show them with an old size or 0 bytes. Since build 35, **put the game in the background
 (Home) before you copy the logs**: that writes one last `[status] at a pause (the game went to the background)` line, which
 counts the last minutes of the session, and writes the files to storage at once. Send the files of the newest start with your
 bug report; if the game broke and you restarted it, the previous start's files (and usually the `.1` copies) hold the

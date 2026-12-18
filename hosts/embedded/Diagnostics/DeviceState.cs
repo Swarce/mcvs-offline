@@ -730,7 +730,9 @@ namespace McvsOffline.Embedded.Diagnostics
                 if (!opened) Open();
                 DeviceSample last = current;
                 if (last != null && unchecked(now - last.Tick) < (fresh ? FreshMs : SampleIntervalMs)) return false;
-                Read(now);
+                // Build 38 review: a read only a hitch asked for (the regular one was not due) stays out of the status line's window,
+                // whose "the game thread on cluster N in X of Y reads" would otherwise lean toward moments the game thread is blocked.
+                Read(now, !(fresh && last != null && unchecked(now - last.Tick) < SampleIntervalMs));
                 return true;
             }
             catch (Exception)
@@ -815,7 +817,7 @@ namespace McvsOffline.Embedded.Diagnostics
                                       " s and at each hitch, by the watchdog thread only" : "nothing is shown"));
         }
 
-        private void Read(int now)
+        private void Read(int now, bool inWindow)
         {
             int status = -1;
             float headroom = DeviceSample.NoValue;
@@ -881,7 +883,7 @@ namespace McvsOffline.Embedded.Diagnostics
             current = sample;
             Interlocked.Increment(ref samples);
             if (status > highestThermal) highestThermal = status;
-            AddToPeriod(sample);
+            AddToPeriod(sample, inWindow);
         }
 
         /// <summary>Build 35, reader thread: the CPU the game thread last ran on, or -1 (no tid yet, the file not readable). Never throws.</summary>
@@ -994,9 +996,9 @@ namespace McvsOffline.Embedded.Diagnostics
             }
         }
 
-        private void AddToPeriod(DeviceSample s)
+        private void AddToPeriod(DeviceSample s, bool inWindow)
         {
-            AddToWindow(s);
+            if (inWindow) AddToWindow(s);
             periodReads++;
             if (s.Thermal > periodHighestThermal) periodHighestThermal = s.Thermal;
             if (s.CapMhz != null)

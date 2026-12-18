@@ -644,7 +644,11 @@ Android only); `MatchClock` names a match's level (`World.CurrentLevelPath`) on 
 `bots: slow hook calls match N` line with the time and kind of every timed bot hook call of 8 ms or more (the hook files reach
 it through a `SlowCall` delegate); the watchdog reads the background flags during a page lease, so a background that began
 under the lease still gets its lines; the settings page sends one `POST page/report` when it hides (`PageReportApi`, one INFO
-line per report, at most 50 per start).
+line per report, at most 50 per start). Build 38 review: the in-game browser pauses the game's activity (`Interrupted` is
+true under the page on Android), so the watchdog does not read the background flags under the lease while the browser is
+open, and after the lease a flag still set counts as a background only after a 3 s grace; `page/report` does not renew the
+page lease; the exit copy waits for the mirror's lock only for what is left of the flush's 2000 ms; the mirror's first scan
+at a start covers the previous session's copies again.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

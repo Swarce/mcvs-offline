@@ -623,6 +623,25 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.True(SpawnBot(Player(), out _));
             Assert.True(BotLoadoutHooks.RoomGenerated(GameDataHooks.BotRoomNumber));
             Assert.False(BotLoadoutHooks.RoomGenerated(GameDataHooks.BotRoomNumber + 1));
+            // Build 38 review: the watchdog's snapshot asks this while the game thread may hold the hooks' lock (the bind): no wait.
+            var gate = typeof(BotLoadoutHooks).GetField("gate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+            using (var held = new System.Threading.ManualResetEventSlim(false))
+            using (var release = new System.Threading.ManualResetEventSlim(false))
+            {
+                var holder = new System.Threading.Thread(() => { lock (gate) { held.Set(); release.Wait(); } });
+                holder.Start();
+                Assert.True(held.Wait(5000));
+                bool answer = false;
+                int roomNumber = GameDataHooks.BotRoomNumber;   // the spawn thread's room (asked here, on that thread)
+                var asker = new System.Threading.Thread(() => answer = BotLoadoutHooks.RoomGenerated(roomNumber));
+                asker.Start();
+                bool returned = asker.Join(2000);
+                release.Set();
+                holder.Join();
+                asker.Join();
+                Assert.True(returned, "RoomGenerated waited for the hooks' lock");
+                Assert.True(answer);
+            }
             GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkBotEnd);
             GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkBalance);
             GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkRoomEnd);

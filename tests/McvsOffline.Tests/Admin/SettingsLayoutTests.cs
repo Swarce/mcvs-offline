@@ -208,6 +208,10 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal("custom", SettingsLayout.StateOf(fast, Defaults(new Dictionary<string, object> { [SettingsSchema.FastSpawnKey] = false })));
             Assert.Equal("off", SettingsLayout.StateOf(fast, Defaults(fast.Members.ToDictionary(m => m.Key, m => m.Off))));
             Assert.Equal("restart", SettingsLayout.ApplyOf(fast));
+            // Review fix: at Custom with the lighter profiles off, the same note as fully off says why the bots wear what you equipped.
+            Assert.Equal(SettingsLayout.BotSkinsNeedGeneratedProfile, fast.Members.Single(m => m.Key == SettingsSchema.BotGeneratedProfileKey).Note);
+            Assert.Equal(SettingsLayout.BotSkinsNeedGeneratedProfile, fast.OffNote);
+            Assert.All(fast.Members.Where(m => m.Key != SettingsSchema.BotGeneratedProfileKey), m => Assert.Null(m.Note));
             // A settings.json of build 37 saved with Dynamic bots off (all eight parts false): Dynamic bots off, Faster match start
             // off too (its keys say so; the page shows it and one tap turns it on).
             var build37Off = new Dictionary<string, object>

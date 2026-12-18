@@ -131,6 +131,8 @@ namespace McvsOffline.Embedded.Diagnostics
         private int leaseBackgroundSince;      // watchdog thread only: when that poll first saw it (Environment.TickCount)
         private int leaseBackgroundMs;         // watchdog thread only: background time during the lease that already ended (back before it ended)
         private int leaseBackgrounds;          // watchdog thread only: times the game went to the background during the lease
+        private bool afterLease;               // watchdog thread only (build 38 review): the lease ended less than LeaseGraceMs ago
+        private int leaseEndedAt;              // watchdog thread only: when (Environment.TickCount)
 
         /// <summary>
         /// The loop's period while <see cref="HitchMs"/> is on (at most the beat interval): a block of <see cref="HitchMs"/> plus
@@ -158,6 +160,23 @@ namespace McvsOffline.Embedded.Diagnostics
         /// (no notice, snapshot or dump); then one "hitch probe armed" line with the count. Must not block. Set before <see cref="Start"/>.
         /// </summary>
         public Func<bool> HitchArmed { get; set; }
+
+        /// <summary>
+        /// Build 38 review: whether the in-game browser (the settings page) is open. Android pauses the game's activity while the
+        /// browser covers it, so the game's <c>Interrupted</c> flag is true for the whole page and for a moment after it closes;
+        /// while this returns true the background flags are not tracked under the page's lease. Null or a throw: false. Read by the
+        /// watchdog thread only during a lease and at its end. Set before <see cref="Start"/>.
+        /// </summary>
+        public Func<bool> BrowserOpen { get; set; }
+
+        /// <summary>
+        /// Build 38 review: after the page's lease ends, a background flag that is still set is a background only once it has lasted
+        /// this long (the game's activity resumes a moment after the browser closes; a save-now ends the lease before that).
+        /// </summary>
+        public int LeaseGraceMs { get; set; } = DefaultLeaseGraceMs;
+
+        /// <summary>The default of <see cref="LeaseGraceMs"/>.</summary>
+        public const int DefaultLeaseGraceMs = 3000;
 
         /// <summary>
         /// (game thread tid, its comm): the dump a hitch starts, on a thread of its own (null: the stall's thread dump). The host
@@ -468,12 +487,14 @@ namespace McvsOffline.Embedded.Diagnostics
                             leaseBackground = false;
                             leaseBackgroundMs = 0;
                             leaseBackgrounds = 0;
+                            afterLease = false;
                             Note("[watchdog] paused: " + pauseText);
                             OnPaused("paused: " + pauseText);
                         }
                         // Build 38 (the build-37 report's blind spot): the game can go to the background while the page is open; seen
                         // here, so the end of the lease can still say so and the return gets its "back from the background" line.
-                        TrackLeaseBackground(app, Environment.TickCount);
+                        // Review fix: not while the in-game browser is open (it pauses the game's activity itself).
+                        if (!IsBrowserOpen()) TrackLeaseBackground(app, Environment.TickCount);
                         lastBeat = Environment.TickCount;
                         hitchFrom = lastBeat;   // the frame clock stands while paused: not a hitch, then or after
                         stallReports = 0;
@@ -501,14 +522,32 @@ namespace McvsOffline.Embedded.Diagnostics
                     bool suspended;
                     // Android: in the background the native loop stops calling UpdateWorlds and only Interrupted says so.
                     bool background = ReadBackground(app, out suspended);
-                    if (background != inBackground)
+                    // Build 38 review: just after the page's lease, a background flag still set waits for LeaseGraceMs (the game's
+                    // activity resumes a moment after the in-game browser closes); after that it is a background since the lease ended.
+                    bool sinceLease = false;
+                    if (afterLease)
+                    {
+                        if (!background) afterLease = false;
+                        else if (unchecked(now - leaseEndedAt) >= LeaseGraceMs)
+                        {
+                            afterLease = false;
+                            sinceLease = !inBackground;
+                        }
+                    }
+                    if (background != inBackground && !afterLease)
                     {
                         // Build 35: one call per pause (the host's status line), at the poll that first sees it.
                         inBackground = background;
                         if (background)
                         {
                             wentToBackground = true;
-                            backgroundSince = now;
+                            backgroundSince = sinceLease ? leaseEndedAt : now;
+                            if (sinceLease)
+                            {
+                                Note("[watchdog] the game is still in the background " +
+                                     (unchecked(now - leaseEndedAt) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) +
+                                     " s after the page's pause ended (it went there while the page was open, or its activity did not resume)");
+                            }
                             OnPaused("the game went to the background");
                         }
                         else if (wentToBackground)
@@ -525,6 +564,9 @@ namespace McvsOffline.Embedded.Diagnostics
                         CheckHitch(now, moved, background, hitchFrom);
                         SampleFrame(app, moved && !background);
                     }
+                    // Build 38 review: in the background the stall clock restarts at every poll (it did only once the lag passed the
+                    // first threshold), so a game that has just come back is not measured from up to one threshold before its return.
+                    if (background) lastBeat = Environment.TickCount;
                     int lag = Environment.TickCount - lastBeat;
                     if (lag < ReportAtMs[0])
                     {
@@ -655,6 +697,20 @@ namespace McvsOffline.Embedded.Diagnostics
             else report(line);
         }
 
+        /// <summary>Build 38 review: <see cref="BrowserOpen"/>, false when it is null or throws.</summary>
+        private bool IsBrowserOpen()
+        {
+            try
+            {
+                Func<bool> open = BrowserOpen;
+                return open != null && open();
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         /// <summary>The game's own background flags: <c>suspendUpdateInBackground</c> (PC) or <c>Interrupted</c> (Android).</summary>
         private bool ReadBackground(object app, out bool suspended)
         {
@@ -699,7 +755,7 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         private void EndLeaseBackground(object app, int now)
         {
-            TrackLeaseBackground(app, now);
+            if (!IsBrowserOpen()) TrackLeaseBackground(app, now);
             if (leaseBackground)
             {
                 inBackground = true;
@@ -714,6 +770,14 @@ namespace McvsOffline.Embedded.Diagnostics
                 Note("[watchdog] the game was in the background for " + (leaseBackgroundMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) +
                      " s during the page's pause (" + leaseBackgrounds.ToString(CultureInfo.InvariantCulture) +
                      (leaseBackgrounds == 1 ? " time" : " times") + "; back before the pause ended)");
+            }
+            if (!leaseBackground && !wentToBackground)
+            {
+                // Build 38 review: the lease set inBackground for its whole length; the next polls judge the background flags again,
+                // after LeaseGraceMs if they are still set (Android: the game's activity resumes a moment after the browser closes).
+                inBackground = false;
+                afterLease = true;
+                leaseEndedAt = now;
             }
             leaseBackground = false;
             leaseBackgroundMs = 0;

@@ -955,7 +955,7 @@ namespace McvsOffline.Server.Services.Admin
                 Bool("gameplay", BotEmoteProbeKey, "Bot emote test", false, Restart,
                      "A test for bug reports: the first enemy bot of each match waves when it first appears and laughs the first time "
                      + "it kills you, and the log says whether each was sent. Off (the default) for normal play. Turning Dynamic bots "
-                     + "off turns this off too; turning Dynamic bots on leaves it off."),
+                     + "off turns this off too; turning Dynamic bots on leaves it as it is."),
                 // Read by the embedded host at start (BotLoadoutHooks.ConfigureBotLoadout; patch 'botloadout', build 36).
                 Bool("gameplay", BotGeneratedProfileKey, "Lighter bot profiles", true, Restart,
                      "On (the default): each bot's profile is made from the game's own starter profile plus only what a bot uses of "

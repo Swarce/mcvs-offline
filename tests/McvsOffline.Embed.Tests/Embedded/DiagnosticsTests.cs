@@ -559,7 +559,9 @@ namespace McvsOffline.Embed.Tests.Embedded
             string p = mirror.SessionPrefix;
             Assert.True(File.Exists(Path.Combine(target, p + "session.txt")));
             Assert.Empty(Directory.GetFiles(target, "*.tmp"));
-            Assert.Equal(new[] { Path.Combine(target, p + "session.txt") }, Assert.Single(scans));
+            // Build 38 review: the first scan also lists the newest other session's copies again (its exit's scan may not have run).
+            Assert.Equal(new[] { Path.Combine(target, p + "session.txt"), Path.Combine(target, "20200107-000000-bootstrap.log.txt") }.OrderBy(x => x),
+                         Assert.Single(scans).OrderBy(x => x));
             // 5 sessions kept (ours and the four newest old ones), 20 diagnostics, the foreign file untouched.
             Assert.Contains("[mirror] keeping 5 starts: deleted 8 copies (0.0 MB)", lines);
             Assert.Equal(4, Directory.GetFiles(target, "2020010?-000000-bootstrap.log.txt").Length);

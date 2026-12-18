@@ -497,6 +497,9 @@ namespace McvsOffline.Server.Services.Admin
             return new List<string>(keys);
         }
 
+        /// <summary>The note on Faster match start when the lighter bot profiles are off (fully off, or Custom with that part off).</summary>
+        internal const string BotSkinsNeedGeneratedProfile = "Bots then wear what you equipped: their skins need the lighter bot profiles.";
+
         private static List<SettingMaster> BuildMasters()
         {
             var emotes = Member(SettingsSchema.BotEmotesKey, "normal", "off");
@@ -511,6 +514,10 @@ namespace McvsOffline.Server.Services.Admin
                 if (choice != "off" && choice != "rotate") rotation.OnValues.Add(choice);
             }
             rotation.Note = "Special Event mode is set to off in Live ops.";
+            // Build 38 review: the skins of Dynamic bots need the lighter profiles, which are in Faster match start; the note shows
+            // when that master is at Custom with this part off (its OffNote covers fully off).
+            var generated = Member(SettingsSchema.BotGeneratedProfileKey, true, false);
+            generated.Note = BotSkinsNeedGeneratedProfile;
             var keep = Member("storage.backups.keep", 20L, 0L);
             keep.OnMin = 1;
 
@@ -546,11 +553,11 @@ namespace McvsOffline.Server.Services.Admin
                     Members = new List<MasterMember>
                     {
                         Member(SettingsSchema.FastSpawnKey, true, false),
-                        Member(SettingsSchema.BotGeneratedProfileKey, true, false),
+                        generated,
                         Member(SettingsSchema.BotCheapUnlockKey, true, false),
                     },
                     Values = Keys(),
-                    OffNote = "Bots then wear what you equipped: their skins need the lighter bot profiles.",
+                    OffNote = BotSkinsNeedGeneratedProfile,
                 },
                 new SettingMaster
                 {

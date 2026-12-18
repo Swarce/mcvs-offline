@@ -2817,9 +2817,11 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     return st.state === 'off' ? 'Off' : 'On';
   }
 
+  // An off-only member (on: null, e.g. the emote test in Dynamic bots) is edited on its own row elsewhere: its edit alone does
+  // not mark the master's row (build 38 review).
   function memberPending(master) {
     var ms = master.members || [];
-    for (var i = 0; i < ms.length; i++) if (S.edits.hasOwnProperty(ms[i].key)) return true;
+    for (var i = 0; i < ms.length; i++) if (ms[i].on !== null && S.edits.hasOwnProperty(ms[i].key)) return true;
     return false;
   }
 
@@ -2829,7 +2831,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     var ms = master.members || [];
     var best = null;
     for (var i = 0; i < ms.length; i++) {
-      if (!S.edits.hasOwnProperty(ms[i].key)) continue;
+      if (ms[i].on === null || !S.edits.hasOwnProperty(ms[i].key)) continue;
       var k = findKey(ms[i].key);
       var a = (k && k.apply) || master.apply;
       if (best === null || (APPLY_RANK[a] || 0) > (APPLY_RANK[best] || 0)) best = a;
@@ -4624,6 +4626,10 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     document.addEventListener('touchstart', function () {});
     document.addEventListener('visibilitychange', safe(function () {
       if (document.hidden) {
+        // Build 38 review: no animation frame runs while hidden; the pending one would run after the page shows again and count
+        // the hidden time as one gap. End the sampling window and forget the last frame (its next gap is not counted).
+        R.last = 0;
+        R.until = 0;
         sendReport('hidden');   // build 38: the page session report
         return;
       }

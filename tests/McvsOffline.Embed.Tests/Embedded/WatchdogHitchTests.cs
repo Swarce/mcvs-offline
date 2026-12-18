@@ -807,6 +807,112 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 38 review: Android pauses the game's activity while the in-game browser covers it (Interrupted is true for the whole
+        /// page and a moment after it closes; a save-now ends the lease before the activity resumes). An ordinary page session
+        /// writes no background line.
+        /// </summary>
+        [Fact]
+        public void TheInGameBrowsersOwnPauseIsNotABackground()
+        {
+            var reports = new ConcurrentQueue<string>();
+            var notices = new ConcurrentQueue<string>();
+            var paused = new ConcurrentQueue<string>();
+            var game = new LeaseBackgroundGame3();
+            LeaseBackgroundGame3.Instance = game;
+            bool browser = false;
+            var watchdog = new GameThreadWatchdog(null, s => reports.Enqueue(s), null, 50, new[] { 400 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                Paused = s => paused.Enqueue(s),
+                BrowserOpen = () => Volatile.Read(ref browser),
+                LeaseGraceMs = 800,
+            };
+            Assert.True(watchdog.Bind(typeof(LeaseBackgroundGame3)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                Volatile.Write(ref browser, true);
+                watchdog.PauseFor(8000, "MCVS Encore page open");
+                game.Interrupted = true;   // the browser covers the game's activity
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] paused:", StringComparison.Ordinal)), 5000));
+                Thread.Sleep(400);
+                // Save now: the lease ends while the browser is still open and the activity has not resumed yet.
+                watchdog.PauseFor(0, null);
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n == "[watchdog] resumed"), 5000));
+                Thread.Sleep(200);
+                Volatile.Write(ref browser, false);
+                Thread.Sleep(200);
+                game.Interrupted = false;   // the activity resumed within the grace
+                Thread.Sleep(1200);
+                Assert.DoesNotContain(notices, n => n.Contains("background"));
+                Assert.Equal(new[] { "paused: MCVS Encore page open" }, paused.ToArray());
+                Assert.True(!reports.Any(r => r.Contains("STALL")), string.Join("\n", reports) + "\n--\n" + string.Join("\n", notices));
+                game.Block(1200);
+                Assert.True(SpinWait.SpinUntil(() => reports.Any(r => r.Contains("STALL")), 5000), string.Join("\n", reports));
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                LeaseBackgroundGame3.Instance = null;
+            }
+        }
+
+        /// <summary>
+        /// Build 38 review: Home while the in-game browser was open. The lease ends with the game still in the background; once that
+        /// lasts past the grace it is a background since the lease ended (one line, the pause's status call), and the return gets
+        /// its "back from the background" line, with no STALL.
+        /// </summary>
+        [Fact]
+        public void ABackgroundStillThereAfterTheGraceIsNotedSinceTheLeaseEnded()
+        {
+            var reports = new ConcurrentQueue<string>();
+            var notices = new ConcurrentQueue<string>();
+            var paused = new ConcurrentQueue<string>();
+            var game = new LeaseBackgroundGame4();
+            LeaseBackgroundGame4.Instance = game;
+            var watchdog = new GameThreadWatchdog(null, s => reports.Enqueue(s), null, 50, new[] { 400 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                Paused = s => paused.Enqueue(s),
+                BrowserOpen = () => true,
+                LeaseGraceMs = 600,
+            };
+            Assert.True(watchdog.Bind(typeof(LeaseBackgroundGame4)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                watchdog.PauseFor(8000, "MCVS Encore page open");
+                game.Interrupted = true;
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] paused:", StringComparison.Ordinal)), 5000));
+                Thread.Sleep(300);
+                watchdog.PauseFor(0, null);   // the lease ran out while the app was in the background
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] the game is still in the background ", StringComparison.Ordinal)), 5000),
+                            string.Join("\n", notices));
+                Assert.Contains(notices, n => n.EndsWith(" s after the page's pause ended (it went there while the page was open, or its activity did not resume)", StringComparison.Ordinal));
+                Assert.DoesNotContain(notices, n => n.Contains("during the page's pause"));
+                Assert.Equal(new[] { "paused: MCVS Encore page open", "the game went to the background" }, paused.ToArray());
+                Thread.Sleep(800);
+                Assert.DoesNotContain(reports, r => r.Contains("STALL"));
+                game.Interrupted = false;
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] back from the background after ", StringComparison.Ordinal)), 5000),
+                            string.Join("\n", notices));
+                Assert.Single(notices, n => n.StartsWith("[watchdog] the game is still in the background ", StringComparison.Ordinal));
+                Assert.DoesNotContain(reports, r => r.Contains("STALL"));
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                LeaseBackgroundGame4.Instance = null;
+            }
+        }
+
         /// <summary>Build 38: a background that began and ended within the lease is one line at the lease's end; no return line.</summary>
         [Fact]
         public void ABackgroundWithinTheLeaseIsOneLineAtItsEnd()
@@ -1207,6 +1313,16 @@ namespace McvsOffline.Embed.Tests.Embedded
         private sealed class LeaseBackgroundGame2 : GameLoop
         {
             public static LeaseBackgroundGame2 Instance { get; set; }
+        }
+
+        private sealed class LeaseBackgroundGame3 : GameLoop
+        {
+            public static LeaseBackgroundGame3 Instance { get; set; }
+        }
+
+        private sealed class LeaseBackgroundGame4 : GameLoop
+        {
+            public static LeaseBackgroundGame4 Instance { get; set; }
         }
 
         private sealed class HitchGame15 : GameLoop

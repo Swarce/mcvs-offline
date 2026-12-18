@@ -76,6 +76,9 @@ namespace McvsOffline
         private static volatile bool bindTried;
         // ---- the current room (under gate; only the room's thread calls in)
         private static Room room;
+
+        /// <summary>Build 38 review: the number of the current room once a bot of it was generated or faulted, else 0 (read without the lock).</summary>
+        private static volatile int generatedRoom;
         [ThreadStatic] private static Prepared pending;
         // ---- generated bot profiles, weakly keyed by the bot's profile component (for L3)
         private static ConditionalWeakTable<object, BotRecord> generated = new ConditionalWeakTable<object, BotRecord>();
@@ -550,6 +553,7 @@ namespace McvsOffline
                     {
                         r.Generated++;
                         r.WriteTicks += Stopwatch.GetTimestamp() - started;
+                        if (ReferenceEquals(r, room)) generatedRoom = r.Number;
                     }
                 }
                 return true;
@@ -708,13 +712,15 @@ namespace McvsOffline
         /// Build 37 review: whether this patch gave at least one bot of room <paramref name="roomNumber"/> a generated profile so far
         /// (a fault counts, as on the room's part). Asked by the host's slow-bot line during the room; the room is not forgotten.
         /// </summary>
+        /// <remarks>
+        /// Build 38 review: no lock. The watchdog's STALL and HITCH snapshot asks this (GameDataHooks.SpawnContext) while the game
+        /// thread may hold <c>gate</c> (the one-time bind by reflection at the first room); the snapshot must not wait for it. The
+        /// room number is written under the lock where a bot of the room is generated or faults, and cleared where the room is
+        /// forgotten.
+        /// </remarks>
         public static bool RoomGenerated(int roomNumber)
         {
-            lock (gate)
-            {
-                Room r = room;
-                return r != null && r.Number == roomNumber && (r.Generated > 0 || r.Faults > 0);
-            }
+            return roomNumber > 0 && generatedRoom == roomNumber;
         }
 
         /// <summary>
@@ -730,6 +736,7 @@ namespace McvsOffline
                 r = room;
                 if (r == null || r.Number != roomNumber) return null;
                 room = null;
+                generatedRoom = 0;
             }
             try
             {
@@ -822,7 +829,11 @@ namespace McvsOffline
             lock (gate)
             {
                 faults++;
-                if (r != null && filled) r.Faults++;
+                if (r != null && filled)
+                {
+                    r.Faults++;
+                    if (ReferenceEquals(r, room)) generatedRoom = r.Number;
+                }
                 if (latch == null) latch = e.GetType().Name + " while " + what;
                 if (!faultLogged)
                 {
@@ -856,6 +867,7 @@ namespace McvsOffline
             lock (gate)
             {
                 room = null;
+                generatedRoom = 0;
                 latch = null;
                 componentsLogged = faultLogged = bindFailedLogged = false;
                 generated = new ConditionalWeakTable<object, BotRecord>();

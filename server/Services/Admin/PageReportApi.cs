@@ -37,7 +37,8 @@ namespace McvsOffline.Server.Services.Admin
 
         public void Register()
         {
-            api.Post("page/report", "admin.page.report", Report, BodyLimit);
+            // No lease renewal: the page sends this while it hides (build 38 review; see AdminApi.SessionMode.RequiredNoLease).
+            api.Map("POST", "page/report", "admin.page.report", Report, BodyLimit, AdminApi.SessionMode.RequiredNoLease);
         }
 
         /// <summary>Lines logged so far (tests).</summary>
@@ -147,6 +148,27 @@ namespace McvsOffline.Server.Services.Admin
             return (whole <= 0 ? 0 : part * 100.0 / whole).ToString("0.0", CultureInfo.InvariantCulture) + "%";
         }
 
+        /// <summary>
+        /// Not a control character (Cc), a surrogate, a line or paragraph separator (U+2028, U+2029: some viewers break the log line
+        /// there) or a format character (Cf: the bidi controls U+202A-202E and U+2066-2069 reorder what a viewer shows). Build 38 review.
+        /// </summary>
+        internal static bool Printable(char c)
+        {
+            switch (char.GetUnicodeCategory(c))
+            {
+                case UnicodeCategory.Control:
+                case UnicodeCategory.Surrogate:
+                case UnicodeCategory.LineSeparator:
+                case UnicodeCategory.ParagraphSeparator:
+                case UnicodeCategory.Format:
+                case UnicodeCategory.PrivateUse:
+                case UnicodeCategory.OtherNotAssigned:
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
         /// <summary>The first error message: printable characters only, at most <see cref="MaxErrorChars"/>, or null.</summary>
         internal static string Text(string value)
         {
@@ -155,7 +177,7 @@ namespace McvsOffline.Server.Services.Admin
             foreach (char c in value)
             {
                 if (sb.Length >= MaxErrorChars) break;
-                sb.Append(c < ' ' || c == '\u007f' || (c >= '\u0080' && c < '\u00a0') || char.IsSurrogate(c) ? ' ' : c);
+                sb.Append(Printable(c) ? c : ' ');
             }
             string text = sb.ToString().Trim();
             return text.Length == 0 ? null : text;

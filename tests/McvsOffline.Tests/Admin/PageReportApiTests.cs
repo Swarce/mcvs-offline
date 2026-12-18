@@ -36,8 +36,14 @@ namespace McvsOffline.Tests.Admin
             var client = new AdminTestClient(server);
             Assert.Equal(401, client.Post("page/report", Report()).StatusCode);   // a session is needed
             client.OpenSession();
+            int alive = host.PageAliveCount;
             var response = client.Post("page/report", Report());
             Assert.Equal(200, response.StatusCode);
+            // Build 38 review: the report is sent while the page hides (often after a save-now ended the lease), so it does not
+            // renew the watchdog's page lease; an ordinary session request still does.
+            Assert.Equal(alive, host.PageAliveCount);
+            client.Get("ping");
+            Assert.True(host.PageAliveCount > alive);
             Assert.Equal(true, AdminTestClient.At(response, "logged"));
             Assert.Equal(1, host.LogsChangedCount);
             Assert.True(server.Context.Logger.Flush(5000));
@@ -72,6 +78,9 @@ namespace McvsOffline.Tests.Admin
             string first = PageReportApi.Text(body["firstError"] as string);
             Assert.Equal(PageReportApi.MaxErrorChars, first.Length);
             Assert.Null(PageReportApi.Text("\n\t "));
+            // Build 38 review: line and paragraph separators and the bidi controls become spaces too.
+            Assert.Equal("a b c d e f", PageReportApi.Text("a\u2028b\u2029c\u202Ed\u2066e\u200Ef"));
+            Assert.Equal("caf\u00e9 \u00fc", PageReportApi.Text("caf\u00e9\u0085\u00fc"));
             // An empty body still gives a line (every part says it is not known).
             Assert.StartsWith("admin: page report 1 of this start (sent for an unknown reason; its report 0): boot no settings render yet",
                               PageReportApi.Line(new Dictionary<string, object>(), 1));

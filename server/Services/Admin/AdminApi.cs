@@ -216,6 +216,13 @@ namespace McvsOffline.Server.Services.Admin
 
             /// <summary>No session involved and no write limit: the ticket exchange (POST session).</summary>
             Ticket,
+
+            /// <summary>
+            /// As <see cref="Required"/>, but the request does not tell the host the page is alive (build 38 review: the page's
+            /// session report is sent while the page hides, often after a save-now closed the browser and ended the watchdog lease;
+            /// renewing the lease then would pause the watchdog through the game's save).
+            /// </summary>
+            RequiredNoLease,
         }
 
         internal void Map(string method, string template, string name, AdminHandler handler, int maxBodyBytes, SessionMode mode)
@@ -246,8 +253,8 @@ namespace McvsOffline.Server.Services.Admin
             if (!Enabled) return Disabled();
 
             AdminSession session = mode == SessionMode.Ticket ? null : security.SessionOf(request, true);
-            if (mode == SessionMode.Required && session == null) return NoSession(request);
-            if (session != null) PageAlive();
+            if ((mode == SessionMode.Required || mode == SessionMode.RequiredNoLease) && session == null) return NoSession(request);
+            if (session != null && mode != SessionMode.RequiredNoLease) PageAlive();
 
             Dictionary<string, object> body = null;
             if (LocalAccessGate.IsUnsafeMethod(request.Method))

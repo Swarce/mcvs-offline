@@ -66,5 +66,22 @@ namespace McvsOffline.Embed.Tests.Embedded
             SlowHookCalls.MatchPeriodChanged(4, 4);   // no match on: no line
             Assert.Equal(2, lines.Count);
         }
+
+        /// <summary>Build 38 review: a match closed by the next match's GS World (period 5 straight to 7) still gets its line.</summary>
+        [Fact]
+        public void AMatchClosedByTheNextMatchStillGetsItsLine()
+        {
+            var lines = new List<string>();
+            SlowHookCalls.Configure(lines.Add);
+            SlowHookCalls.MatchPeriodChanged(4, 5);
+            SlowHookCalls.Note(BotPersonaHooks.SlowTick, Stopwatch.GetTimestamp(), Ms(12));
+            SlowHookCalls.MatchPeriodChanged(5, 7);
+            Assert.Single(lines);
+            Assert.StartsWith("bots: slow hook calls match 3: 1 single call of 8 ms or more ", lines[0]);
+            Assert.Equal(0, SlowHookCalls.Count);
+            SlowHookCalls.MatchPeriodChanged(7, 8);
+            Assert.Equal(2, lines.Count);
+            Assert.StartsWith("bots: slow hook calls match 4: no single timed bot hook call", lines[1]);
+        }
     }
 }
