@@ -34,7 +34,7 @@ namespace McvsOffline.Patcher.Pc
         /// <summary>Patched copies: the patch ids applied to it, in order (empty: a byte copy of the original).</summary>
         public List<string> Patches { get; set; }
 
-        /// <summary>The server DLL: McvsVersion.Current, when it has one.</summary>
+        /// <summary>The server DLL: McvsVersion.Current, when it has one ("37" since build 37, "0.1.0-dev" before).</summary>
         public string ServerVersion { get; set; }
 
         /// <summary>The server DLL: whether it references Gameloft.Logs (built with MCVS_GAMELOG).</summary>

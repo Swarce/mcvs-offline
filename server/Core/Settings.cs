@@ -306,7 +306,42 @@ namespace McvsOffline.Server.Core
             if (IsFallback) throw new InvalidOperationException(FilePath + " could not be read; refusing to overwrite it with defaults");
             string text;
             lock (gate) text = MiniJson.Serialize(values, true) + "\n";
-            AtomicFile.WriteAllText(FilePath, text);
+            lock (saveGate)
+            {
+                AtomicFile.WriteAllText(FilePath, text);
+                lastSaveStamp = StampOf(FilePath);
+                saves++;
+            }
+        }
+
+        private readonly object saveGate = new object();
+        private volatile string lastSaveStamp;
+        private long saves;
+
+        /// <summary>
+        /// Build 37: the <see cref="StampOf"/> of the file as this process's last <see cref="Save"/> left it (null before the first
+        /// save). Every writer in the process (the settings page, the game's PERFORMANCE page, the host's start) saves through this
+        /// object, so a file on disk with this stamp was not edited outside the process.
+        /// </summary>
+        public string LastSaveStamp { get { return lastSaveStamp; } }
+
+        /// <summary>Saves made by this object.</summary>
+        public long Saves { get { lock (saveGate) return saves; } }
+
+        /// <summary>"&lt;length&gt;:&lt;last-write ticks&gt;" of a file, "missing" or "unknown" (the settings page's file check).</summary>
+        public static string StampOf(string path)
+        {
+            if (path == null) return "unknown";
+            try
+            {
+                if (!File.Exists(path)) return "missing";
+                return new FileInfo(path).Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":"
+                       + File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch (Exception)
+            {
+                return "unknown";
+            }
         }
 
         // ------------------------------------------------------------------------- generic access

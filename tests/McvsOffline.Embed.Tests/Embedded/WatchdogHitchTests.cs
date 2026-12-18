@@ -710,6 +710,49 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
 
         /// <summary>
+        /// Build 37 (the owner's build-36 log: "STALL: no game-thread work item ran for 5028 ms" while the game was in the
+        /// background): on Android only <c>Interrupted</c> is set (suspendUpdateInBackground stays false), and the game thread runs no
+        /// work item there. That is no STALL; the return is one notice with how long it was away, and a real block afterwards
+        /// is still a STALL.
+        /// </summary>
+        [Fact]
+        public void TheBackgroundOnAndroidIsNoStallAndTheReturnIsNoted()
+        {
+            var reports = new ConcurrentQueue<string>();
+            var notices = new ConcurrentQueue<string>();
+            var game = new BackgroundGame();
+            BackgroundGame.Instance = game;
+            var watchdog = new GameThreadWatchdog(null, s => reports.Enqueue(s), null, 50, new[] { 400 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+            };
+            Assert.True(watchdog.Bind(typeof(BackgroundGame)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                game.Interrupted = true;
+                Thread.Sleep(1500);   // nearly 4 times the stall threshold, no work item ran
+                Assert.DoesNotContain(reports, r => r.Contains("STALL"));
+                game.Interrupted = false;
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] back from the background after ", StringComparison.Ordinal)), 5000),
+                            string.Join("\n", notices));
+                Assert.DoesNotContain(reports, r => r.Contains("STALL"));
+                Assert.Single(notices, n => n.StartsWith("[watchdog] back from the background after ", StringComparison.Ordinal));
+
+                game.Block(1200);
+                Assert.True(SpinWait.SpinUntil(() => reports.Any(r => r.Contains("STALL")), 5000), string.Join("\n", reports));
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                BackgroundGame.Instance = null;
+            }
+        }
+
+        /// <summary>
         /// Build 32 (the owner's build-31 log had one managed dump for 14 hitches, and no times for the boot's hitches): before
         /// arming each hitch gets one line when it ends (up to <see cref="GameThreadWatchdog.EarlyHitchLines"/>); after arming the
         /// first <see cref="GameThreadWatchdog.HitchManagedDumps"/> hitches, at least <see cref="GameThreadWatchdog.HitchManagedDumpSpacingMs"/>
@@ -1008,6 +1051,11 @@ namespace McvsOffline.Embed.Tests.Embedded
         private sealed class HitchGame5 : GameLoop
         {
             public static HitchGame5 Instance { get; set; }
+        }
+
+        private sealed class BackgroundGame : GameLoop
+        {
+            public static BackgroundGame Instance { get; set; }
         }
 
         private sealed class HitchGame6 : GameLoop

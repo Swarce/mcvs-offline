@@ -46,6 +46,8 @@ namespace McvsOffline.Server.Services.Admin
             var body = new Dictionary<string, object>(StringComparer.Ordinal);
             body["version"] = McvsVersion.Current;
             body["build"] = McvsVersion.Build;
+            // Build 37: what people see ("MCVS Encore build 37"); version and build are the bare number since build 37.
+            body["display"] = McvsVersion.Display;
 
             var server = new Dictionary<string, object>(StringComparer.Ordinal);
             server["started"] = TimeFormat.Iso8601Millis(context.StartedUtc);

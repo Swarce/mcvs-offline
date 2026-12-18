@@ -263,7 +263,7 @@ namespace McvsOffline.Embedded
                 sb.Append("native online SDK init calls: ").Append(GameHooks.NativeOnlineCalls)
                   .Append(", headless-World exceptions: ").Append(GameHooks.HeadlessReports)
                   .Append(", store items skipped: ").Append(GameHooks.StoreReports)
-                  .Append(CrashReporter.DescribeListenerAborts()).Append(CrashReporter.DescribeReports()).Append('\n');
+                  .Append(CrashReporter.DescribeListenerAborts()).Append(CrashReporter.DescribeFailedPurchases()).Append(CrashReporter.DescribeReports()).Append('\n');
                 sb.Append(MatchClock.Describe()).Append('\n');
                 sb.Append(GameHooks.DescribePhysics());
                 sb.Append('\n').Append(GameHooks.DescribeBots());
@@ -367,7 +367,9 @@ namespace McvsOffline.Embedded
             // WARN/ERROR lines of this logger for the settings page's "recent problems" (IAdminHost.RecentProblems).
             problemSink = new MemoryLogSink(LogLevel.Warn, 100);
             Logger.AddSink(problemSink);
-            Log.Info("MCVS Encore " + McvsVersion.Current + " embedded host starting (platform " + platform.Name + HostProcess.Suffix(", ") + ")");
+            // "MCVS Encore build 37 embedded host starting (...)"; up to build 36 "MCVS Encore 0.1.0-dev embedded host starting (...)".
+            // Every reader (PcBootActivation, the kit's StallDumps, the tests) keys on " embedded host starting", so both match.
+            Log.Info(McvsVersion.Display + " embedded host starting (platform " + platform.Name + HostProcess.Suffix(", ") + ")");
             platformName = platform.Name;
             argsReader = platform.ArgsReader;
             portInUseHint = platform.PortInUseHint;
@@ -433,7 +435,7 @@ namespace McvsOffline.Embedded
             // starts.txt and the cutoff (milliseconds); the deleting runs on its own thread once every log file of this start is
             // open (RunServer). Before game.log is opened: its earlier start's file is rotated by its own writer.
             int keepStarts = (int)Num.Clamp(Settings.GetLong("logging.keepStarts", LogRetention.DefaultKeepStarts), 0, LogRetention.MaxKeepStarts);
-            Retention = LogRetention.Begin(Paths.LogsDir, startedUtc, keepStarts, platformName + " " + McvsVersion.Current, Logger.For("logs"));
+            Retention = LogRetention.Begin(Paths.LogsDir, startedUtc, keepStarts, platformName + " build " + McvsVersion.Build, Logger.For("logs"));
             GameHooks.Configure(Settings.GetBool("embedded.nativeOnlineSdk", false), Logger.For("game"), Boot);
             Log dataLog = Logger.For("game");
             GameDataHooks.Configure(line => dataLog.Info(line));
@@ -448,10 +450,16 @@ namespace McvsOffline.Embedded
             BotEmoteHooks.Configure(line => dataLog.Info(line));
             BotEmoteHooks.MatchPeriod = () => MatchClock.Period;
             BotEmoteHooks.TemperamentOf = BotPersonaHooks.TemperamentOf;
+            // Build 37: the player's World for the "seen" count comes from the host (GameApplication.Instance.World), not only from a
+            // BT_Root ticking there (the owner's build-36 log: "seen on the player's World 0" while the owner saw the ally Thanks).
+            // GameReflection binds lazily and never loads Game itself (PC: pc-port §8.9).
+            GameReflection emoteGame = null;
+            BotEmoteHooks.PlayerWorld = () => (emoteGame ?? (emoteGame = GameReflection.Load())).ClientWorld();
             // Build 36 part 4 (patch 'botloadout'): generated bot profiles per CloseRoom room; their part goes on build 35's room line.
             BotLoadoutHooks.Configure(line => dataLog.Info(line));
             BotLoadoutHooks.RoomNumber = () => GameDataHooks.BotRoomNumber;
             GameDataHooks.BotRoomProfile = BotLoadoutHooks.RoomProfilePart;
+            GameDataHooks.BotRoomGenerated = BotLoadoutHooks.RoomGenerated;
             // Build 33 (issue #21): the json normalize line names the thread and the status line counts the saves per match.
             // Build 34: the matches are the GS Worlds' (MatchClock: from a GS World's creation until the player left it; a volatile
             // read), not the GS lobbyconfigs requests (two per automatch); a match's closing lines are written when it ends.
@@ -1386,7 +1394,7 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(BotPersonaHooks.PersonalitiesKey, true);
             changed |= AddDefault(BotPersonaHooks.JitterKey, BotPersonaHooks.DefaultJitter);
             changed |= AddDefault(BotPersonaHooks.BodyguardKey, false);
-            // Build 36 part 3 (patch 'botemotes'): both platforms; calm emotes, no probe.
+            // Build 36 part 3 (patch 'botemotes'): both platforms; emotes at the normal level (BotEmoteHooks.DefaultLevel), no probe.
             changed |= AddDefault(BotEmoteHooks.LevelKey, BotEmoteHooks.DefaultLevel);
             changed |= AddDefault(BotEmoteHooks.ProbeKey, false);
             // Build 36 part 4 (patch 'botloadout'): both platforms; generated profiles (self-checked per room), skin variety on, weapon

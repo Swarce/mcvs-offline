@@ -95,7 +95,28 @@ namespace McvsOffline
         private static MatchState current;
         private static WeakReference closedWorld;   // the World of the match that ended last: no new match for it (its teardown)
         private static int matchCounter, personaLines, resultLines, matchesDrawn, botsDrawn;
-        private static long totalRows, totalTables, totalSpawns, totalCautious, totalConfident, totalPush;
+        private static long totalRows, totalTables, totalSpawns, totalCautious, totalConfident, totalPush, totalLives;
+
+        // Build 37: the cost of this patch's work on the game thread (Stopwatch ticks; plain fields: the game thread only; no
+        // allocation). The tick's time is measured on the GS World's roots only (it includes Sample and part 3's pump); a client
+        // root's call is counted, not timed (one cached lookup).
+        private static long tickCalls, tickClientCalls, tickTicks, tickMax, sampleCalls, sampleSpent, sampleMax, applyCalls, applyTicks, applyMax,
+                            siteCalls, siteTicks, siteMax;
+
+        /// <summary>Tests: the tick's calls so far (the process), GS World roots and client roots.</summary>
+        internal static long TickCalls { get { return tickCalls; } }
+
+        internal static long TickClientCalls { get { return tickClientCalls; } }
+
+        internal static long ApplyCalls { get { return applyCalls; } }
+
+        private static void Spent(ref long calls, ref long ticks, ref long max, long started)
+        {
+            long spent = Stopwatch.GetTimestamp() - started;
+            calls++;
+            ticks += spent;
+            if (spent > max) max = spent;
+        }
         private static bool bindFailedLogged;
         private static volatile Bindings bound;
         private static volatile bool bindTried;
@@ -602,6 +623,7 @@ namespace McvsOffline
             public bool DeadSinceLife;
             public Mood Mood;
             public long LastLife = NoLife;
+            public int LifeMatch = -1;
         }
 
         /// <summary>A BT_Root's cached facts for the tick: whether it is on the GS World, and its bot's state.</summary>
@@ -622,7 +644,9 @@ namespace McvsOffline
             public string HumanSquad;
             public readonly List<BotState> Bots = new List<BotState>();
             public WeakReference CaptureMatch;
-            public int Rows, Tables, Spawns, Cautious, Confident, Push, Late;
+            public int Rows, Tables, Spawns, Cautious, Confident, Push, Late, Lives;
+            // Build 37: the cost counters when the match began (the line prints the difference).
+            public long Started, TickCalls0, TickClientCalls0, TickTicks0, SampleCalls0, SampleTicks0, ApplyCalls0, ApplyTicks0, SiteCalls0, SiteTicks0;
         }
 
         // =========================================================================================== the IL entry points
@@ -635,6 +659,13 @@ namespace McvsOffline
         public static void BotPersonaBefore(object blackBoard, int site)
         {
             if (!enabled || blackBoard == null) return;
+            long started = Stopwatch.GetTimestamp();
+            BeforeCore(blackBoard, site);
+            Spent(ref siteCalls, ref siteTicks, ref siteMax, started);
+        }
+
+        private static void BeforeCore(object blackBoard, int site)
+        {
             try
             {
                 Bindings b = Bind(blackBoard);
@@ -666,6 +697,13 @@ namespace McvsOffline
         public static void BotPersonaAfter(object blackBoard, int site, int value)
         {
             if (!enabled || blackBoard == null) return;
+            long started = Stopwatch.GetTimestamp();
+            AfterCore(blackBoard, site, value);
+            Spent(ref siteCalls, ref siteTicks, ref siteMax, started);
+        }
+
+        private static void AfterCore(object blackBoard, int site, int value)
+        {
             try
             {
                 Bindings b = Bind(blackBoard);
@@ -719,12 +757,19 @@ namespace McvsOffline
             RootState r;
             if (roots.TryGetValue(root, out r))
             {
-                if (!r.Server) return;
+                if (!r.Server)
+                {
+                    tickClientCalls++;
+                    return;
+                }
                 long now = Stopwatch.GetTimestamp();
                 if (extension != null && now >= extensionDue) RunExtension(extension, r.BlackBoard, now);
-                if (!enabled || now < r.NextSample) return;
-                r.NextSample = now + sampleTicks;
-                Sample(r.BlackBoard);
+                if (enabled && now >= r.NextSample)
+                {
+                    r.NextSample = now + sampleTicks;
+                    Sample(r.BlackBoard);
+                }
+                Spent(ref tickCalls, ref tickTicks, ref tickMax, now);
                 return;
             }
             FirstTick(root);
@@ -815,6 +860,13 @@ namespace McvsOffline
         /// <summary>The tick's once-per-second look at one bot: a new life applies the persona; the kills and a death are noted.</summary>
         private static void Sample(object blackBoard)
         {
+            long started = Stopwatch.GetTimestamp();
+            SampleCore(blackBoard);
+            Spent(ref sampleCalls, ref sampleSpent, ref sampleMax, started);
+        }
+
+        private static void SampleCore(object blackBoard)
+        {
             try
             {
                 Bindings b = bound;
@@ -854,6 +906,19 @@ namespace McvsOffline
         /// the persona sets are written, the ones it wrote last time and not now get their base back.
         /// </summary>
         private static void Apply(Bindings b, object world, object blackBoard, object awareness, BotState state, MatchState match)
+        {
+            long started = Stopwatch.GetTimestamp();
+            try
+            {
+                ApplyCore(b, world, blackBoard, awareness, state, match);
+            }
+            finally
+            {
+                Spent(ref applyCalls, ref applyTicks, ref applyMax, started);
+            }
+        }
+
+        private static void ApplyCore(Bindings b, object world, object blackBoard, object awareness, BotState state, MatchState match)
         {
             object player = b.BlackBoardPlayer(blackBoard);
             object character = b.BlackBoardCharacter(blackBoard);
@@ -895,7 +960,14 @@ namespace McvsOffline
                     if (state.Mood.Push) match.Push++;
                 }
             }
-            state.LastLife = ((long)RuntimeHelpers.GetHashCode(character) << 32) | (uint)b.RespawnCount(character);
+            long thisLife = ((long)RuntimeHelpers.GetHashCode(character) << 32) | (uint)b.RespawnCount(character);
+            if (thisLife != state.LastLife || state.LifeMatch != match.Number)
+            {
+                // Build 37: a bot life (a character and its respawn count) counted once, whichever site saw it first.
+                state.LifeMatch = match.Number;
+                match.Lives++;
+            }
+            state.LastLife = thisLife;
             // The behaviour: the team's Hunter cap (other bots of the team that hunt now; a sniper counts).
             bool sniper = false;
             object weapon = b.CurrentWeapon(character);
@@ -1247,7 +1319,11 @@ namespace McvsOffline
                     int number = NextMatchNumber();
                     Func<int> seed = Seed;
                     int s = seed != null ? seed() : Environment.TickCount ^ (number * 7919);
-                    current = new MatchState { World = new WeakReference(world), Number = number, Seed = s, Rng = new Random(s) };
+                    current = new MatchState { World = new WeakReference(world), Number = number, Seed = s, Rng = new Random(s),
+                                               Started = Stopwatch.GetTimestamp(), TickCalls0 = tickCalls, TickClientCalls0 = tickClientCalls, TickTicks0 = tickTicks,
+                                               SampleCalls0 = sampleCalls, SampleTicks0 = sampleSpent, ApplyCalls0 = applyCalls, ApplyTicks0 = applyTicks,
+                                               SiteCalls0 = siteCalls, SiteTicks0 = siteTicks };
+                    tickMax = sampleMax = applyMax = siteMax = 0;
                 }
                 match = current;
             }
@@ -1294,6 +1370,7 @@ namespace McvsOffline
             totalRows += m.Rows;
             totalTables += m.Tables;
             totalSpawns += m.Spawns;
+            totalLives += m.Lives;
             totalCautious += m.Cautious;
             totalConfident += m.Confident;
             totalPush += m.Push;
@@ -1398,10 +1475,33 @@ namespace McvsOffline
             sb.Append("; mood lives: cautious ").Append(m.Cautious.ToString(CultureInfo.InvariantCulture)).Append(", confident ")
               .Append(m.Confident.ToString(CultureInfo.InvariantCulture)).Append(", push ").Append(m.Push.ToString(CultureInfo.InvariantCulture));
             if (m.Late > 0) sb.Append("; joined late ").Append(m.Late.ToString(CultureInfo.InvariantCulture));
+            // Build 37: "respawns" was the count of OnRespawn hook calls (69 for 28 bot deaths in the owner's build-36 log), not of
+            // lives: it is named so now, next to the bot lives the persona was applied to (a character and its respawn count, once).
             sb.Append("; persona applied after rows ").Append(m.Rows.ToString(CultureInfo.InvariantCulture)).Append(", tables ")
-              .Append(m.Tables.ToString(CultureInfo.InvariantCulture)).Append(", respawns ").Append(m.Spawns.ToString(CultureInfo.InvariantCulture))
-              .Append(" (patch 'botpersona'; captures count zone modes only)");
+              .Append(m.Tables.ToString(CultureInfo.InvariantCulture)).Append(", OnRespawn hook calls ").Append(m.Spawns.ToString(CultureInfo.InvariantCulture))
+              .Append("; bot lives ").Append(m.Lives.ToString(CultureInfo.InvariantCulture));
+            double seconds = (Stopwatch.GetTimestamp() - m.Started) / (double)Stopwatch.Frequency;
+            sb.Append("; cost: tick ");
+            AppendCost(sb, tickCalls - m.TickCalls0, tickTicks - m.TickTicks0, tickMax, seconds);
+            sb.Append(" on the GS World (includes Sample and the emote pump; client World calls ")
+              .Append((tickClientCalls - m.TickClientCalls0).ToString(CultureInfo.InvariantCulture)).Append(", not timed), Sample ");
+            AppendCost(sb, sampleCalls - m.SampleCalls0, sampleSpent - m.SampleTicks0, sampleMax, seconds);
+            sb.Append(", Apply ");
+            AppendCost(sb, applyCalls - m.ApplyCalls0, applyTicks - m.ApplyTicks0, applyMax, seconds);
+            sb.Append(", row/table/respawn sites ");
+            AppendCost(sb, siteCalls - m.SiteCalls0, siteTicks - m.SiteTicks0, siteMax, seconds);
+            sb.Append(" (patch 'botpersona'; captures count zone modes only)");
             return sb.ToString();
+        }
+
+        /// <summary>"312 calls 4.10 ms (max 0.30 ms, 0.015 ms per second of the match)".</summary>
+        internal static void AppendCost(StringBuilder sb, long calls, long ticks, long maxTicks, double matchSeconds)
+        {
+            double ms = ticks * 1000.0 / Stopwatch.Frequency, max = maxTicks * 1000.0 / Stopwatch.Frequency;
+            sb.Append(calls.ToString(CultureInfo.InvariantCulture)).Append(" calls ").Append(ms.ToString("0.00", CultureInfo.InvariantCulture))
+              .Append(" ms (max ").Append(max.ToString("0.00", CultureInfo.InvariantCulture)).Append(" ms");
+            if (matchSeconds > 0) sb.Append(", ").Append((ms / matchSeconds).ToString("0.000", CultureInfo.InvariantCulture)).Append(" ms per second of the match");
+            sb.Append(')');
         }
 
         private static List<string> Teams(MatchState m)
@@ -1421,8 +1521,9 @@ namespace McvsOffline
                 if (matchesDrawn == 0) return "bot personas: none drawn yet (or no 'botpersona' patch); " + settings;
                 return "bot personas: " + matchesDrawn.ToString(CultureInfo.InvariantCulture) + " matches drawn (" + botsDrawn.ToString(CultureInfo.InvariantCulture) +
                        " bots), applied after rows " + (totalRows + (current != null ? current.Rows : 0)).ToString(CultureInfo.InvariantCulture) + ", tables " +
-                       (totalTables + (current != null ? current.Tables : 0)).ToString(CultureInfo.InvariantCulture) + ", respawns " +
-                       (totalSpawns + (current != null ? current.Spawns : 0)).ToString(CultureInfo.InvariantCulture) + "; mood lives cautious " +
+                       (totalTables + (current != null ? current.Tables : 0)).ToString(CultureInfo.InvariantCulture) + ", OnRespawn hook calls " +
+                       (totalSpawns + (current != null ? current.Spawns : 0)).ToString(CultureInfo.InvariantCulture) + ", bot lives " +
+                       (totalLives + (current != null ? current.Lives : 0)).ToString(CultureInfo.InvariantCulture) + "; mood lives cautious " +
                        (totalCautious + (current != null ? current.Cautious : 0)).ToString(CultureInfo.InvariantCulture) + ", confident " +
                        (totalConfident + (current != null ? current.Confident : 0)).ToString(CultureInfo.InvariantCulture) + ", push " +
                        (totalPush + (current != null ? current.Push : 0)).ToString(CultureInfo.InvariantCulture) + "; " + settings;
@@ -1439,7 +1540,9 @@ namespace McvsOffline
                 current = null;
                 closedWorld = null;
                 matchCounter = personaLines = resultLines = matchesDrawn = botsDrawn = 0;
-                totalRows = totalTables = totalSpawns = totalCautious = totalConfident = totalPush = 0;
+                totalRows = totalTables = totalSpawns = totalCautious = totalConfident = totalPush = totalLives = 0;
+                tickCalls = tickClientCalls = tickTicks = tickMax = sampleCalls = sampleSpent = sampleMax = applyCalls = applyTicks = applyMax = 0;
+                siteCalls = siteTicks = siteMax = 0;
                 bindFailedLogged = false;
             }
             bound = null;

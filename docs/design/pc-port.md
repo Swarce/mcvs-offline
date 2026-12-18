@@ -459,7 +459,7 @@ works): the listing records its size and time without hashing it, and `collect` 
 | `admin: page opened (trigger …, via overlay\|system\|game\|jni\|post)`; PC adds `, overlay showed no page last time` | `PageOpener` | §6.5 |
 | `connectivity: type=<t> status=<0\|1> details="<text>"` | WP1 route | each tracker post, INFO, never the `device_id` |
 | `[embedded] MCVS Encore <v> embedded host starting (platform windows, pid <n>)` | host (`HostProcess`, PC only) | once per start; bootstrap.log holds every start (WR2 F3) |
-| `[watchdog] STALL: no game-thread work item ran for <n> ms; frame clock …; suspendUpdateInBackground=…; pid <n>` | watchdog (pid on PC only) | at 5, 15, 60, 180 s of a stall; the kit's `watch` dumps the pid it names at 60 s (§9.2, WR2 F4) |
+| `[watchdog] STALL: no game-thread work item ran for <n> ms; frame clock …; suspendUpdateInBackground=…; pid <n>` | watchdog (pid on PC only) | at 5, 15, 60, 180 s of a stall; the kit's `watch` dumps the pid it names at 60 s (§9.2, WR2 F4); since build 37 never while `GameApplication.Interrupted` (or `suspendUpdateInBackground`) says the game is in the background (on Android only `Interrupted` is set; whether the PC build sets it when minimized is not known) |
 | `[crash] hooks: AppDomain ok, unobserved-tasks ok (event), native filter ok (previous filter 0x…)` | host | once at start (PC: the native filter of §6.4) |
 | `[crash] unobserved task fault: a listener's … , not reported (<n> this start)` | `CrashReporter` (both platforms) | the first 10 filtered listener faults (build 30 kind, build 34 kind); the `[status]` line's `listener reads filtered: <n>` |
 | `device: not measured on this platform` (the `[status]` line's part after `watchdog:`) | host (build 34) | on PC in every status line: the thermal status and CPU frequencies (`[watchdog] device: ...`, the HITCH snapshots' `device:` line, the `frames:` lines' `device:` part) are read on Android only (`IDevicePlatform`, `DeviceMonitor`) |
@@ -632,6 +632,10 @@ then plain. This also makes the two `../Data` fallbacks (`CrmPreconfiguration.cs
 * `server/Content/admin/index.html`: a `windows` sentence wherever the page says Android (`:1083` platform line,
   `:2459-2470` import folder and adb block are already gated or server-provided; [ES] §2.5); "Copies for sharing" reads
   `McvsOffline\exports` on Windows; an "Open in the system browser" button shown when `CanOpenInBrowser`.
+  Build 37 rewrote the page (docs/design/settings-page.md §2): the Windows wording is unchanged; in a window at least
+  900 × 501 CSS px (a desktop browser, a large overlay) it shows the desktop layout (a glass sidebar with the settings
+  tabs), smaller windows get the phone or landscape layout; "Open in the system browser" is on the More screen and passes
+  `screen: "more"` (`AdminPortal.Screens` now also takes `home` and `more`; the old names still work).
 * `server/Services/Admin/ActionsApi.cs`: `POST actions/open-in-browser` (session required like every action): mints a
   fresh page URL with `IAdminPortal.MintPageUrl("browser", screen)` and calls `IAdminHost.OpenPage(url, "browser")`;
   answers `{ "ok": <bool> }` (§6.5).
@@ -1114,7 +1118,14 @@ ExeConfig.cs` `OwnerComment`).
 }
 ```
 
-Keys in this order; paths relative to the game folder with `/`; MiniJson-compatible (the host reads it, §6.2). The keys
+Since build 37 the build number is the version: a new install writes `"installer": {"version": "37", "serverBuild": "37"}`
+and `"serverVersion": "37"` (the kit's informational version is Directory.Build.props' `McvsBuild`; the server DLL's
+`McvsVersion.Current` is its build); an install of build 36 or older keeps `"0.1.0"` and `"0.1.0-dev"`, which every
+reader still accepts. `status` prints `installed by: McvsOffline.PcKit build 37 (server build 37)` (an older install:
+`McvsOffline.PcKit 0.1.0 (server build 36)`); the kit's menu, `status` (first line, also without an install or a game
+folder) and `help` (the usage's first line) say `MCVS Encore build 37 - PC kit`; every `pc-kit.log`
+command header and `summary.txt` `kit build 37, sha256 …`. The assembly versions do not change (the patched DLLs
+reference the server DLL by its assembly version). Keys in this order; paths relative to the game folder with `/`; MiniJson-compatible (the host reads it, §6.2). The keys
 other readers may use are fixed in §3.10 (Day-0). `mvid` of a written assembly is its `DerivedMvid` (a fresh,
 deterministic "this is our copy" marker, [PP] §2.1).
 

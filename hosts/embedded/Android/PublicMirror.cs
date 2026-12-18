@@ -16,7 +16,8 @@ namespace McvsOffline.Embedded.Android
     /// permission, but MediaProvider lets an app create files (any MIME type) and sub-folders in Download/ by direct path;
     /// a file whose database row already exists (left by an earlier install, now owned by nobody) gives EEXIST, so every
     /// session writes its own names: <c>&lt;yyyyMMdd-HHmmss&gt;-bootstrap.log.txt</c>, ... Only Android 11+ (SDK 30); any failure
-    /// gives one log line and turns the mirror off for the session. Background thread only; the crash path copies its
+    /// gives one log line and turns the mirror off for the session, except a folder that is gone (build 37: created again, at
+    /// most <see cref="MaxRecreates"/> times per session). Background thread only; the crash path copies its
     /// file synchronously without waiting for the periodic copy.
     /// <para>
     /// The 0-byte uploads (design §7.5, D7): a file created through FUSE gets a MediaStore row with <c>IS_PENDING=1</c> and no
@@ -150,17 +151,73 @@ namespace McvsOffline.Embedded.Android
             if (!Open()) return;
             while (!disabled)
             {
-                try
-                {
-                    lock (gate) CopyAll();
-                }
-                catch (Exception ex)
-                {
-                    disabled = true;
-                    state = "off: copy failed (" + ex.GetType().Name + ")";
-                    log("[mirror] copy failed, stopping: " + ex.GetType().Name + ": " + ex.Message);
-                }
+                CopyCycle();
                 Thread.Sleep(IntervalMs);
+            }
+        }
+
+        /// <summary>The folder was recreated at most this many times per session (build 37); a folder gone again after that turns the mirror off.</summary>
+        public const int MaxRecreates = 3;
+
+        private int recreates;
+
+        /// <summary>Folder recreations so far (tests).</summary>
+        public int Recreates { get { return recreates; } }
+
+        /// <summary>
+        /// One periodic cycle (tests call it after <see cref="Open"/>). Build 37: the owner's build-36 log had "[mirror] copy failed,
+        /// stopping: DirectoryNotFoundException" a minute after the start (the folder was gone, why is not known) and no copy for the
+        /// rest of the session. A folder that is gone is now created again, once per cycle and at most <see cref="MaxRecreates"/>
+        /// times per session, and every file is copied again; any other failure still turns the mirror off. Never throws.
+        /// </summary>
+        public void CopyCycle()
+        {
+            if (disabled) return;
+            try
+            {
+                lock (gate) CopyAll();
+            }
+            catch (Exception ex)
+            {
+                string folder = directory;
+                bool gone = ex is DirectoryNotFoundException || (folder != null && !System.IO.Directory.Exists(folder));
+                if (gone && recreates < MaxRecreates && Recreate())
+                {
+                    recreates++;
+                    log("[mirror] the folder was gone: recreated (" + recreates.ToString(CultureInfo.InvariantCulture) + " of at most " +
+                        MaxRecreates.ToString(CultureInfo.InvariantCulture) + " per session); every file is copied again");
+                    return;
+                }
+                disabled = true;
+                state = "off: copy failed (" + ex.GetType().Name + (gone ? ", the folder was gone" + (recreates >= MaxRecreates ? " again" : "") : "") + ")";
+                log("[mirror] copy failed, stopping: " + ex.GetType().Name + ": " + ex.Message +
+                    (gone && recreates >= MaxRecreates ? " (the folder was gone again after " + recreates.ToString(CultureInfo.InvariantCulture) + " recreations)" : ""));
+            }
+        }
+
+        /// <summary>Creates the folder again with its session probe; forgets what was copied (the copies went with the folder). False on any failure.</summary>
+        private bool Recreate()
+        {
+            try
+            {
+                string target = directory;
+                if (target == null) return false;
+                lock (gate)
+                {
+                    System.IO.Directory.CreateDirectory(target);
+                    copied.Clear();
+                    written.Clear();
+                    changed.Clear();
+                    copies = 0;
+                    WriteThroughTemp(Path.Combine(target, sessionPrefix + "session.txt"),
+                                     System.Text.Encoding.UTF8.GetBytes("MCVS Encore session " + sessionPrefix.TrimEnd('-') + " (the folder was recreated)\n"));
+                    CopyAll();
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 

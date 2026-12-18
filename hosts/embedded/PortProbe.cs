@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using McvsOffline.Server.Core;
 using McvsOffline.Server.Core.Json;
 
 namespace McvsOffline.Embedded
@@ -180,7 +181,7 @@ namespace McvsOffline.Embedded
                 object server;
                 if (json != null && json.TryGetValue("server", out server) && string.Equals(server as string, ServerName, StringComparison.Ordinal))
                 {
-                    var holder = new PortHolder(PortHolderKind.Mcvs, "MCVS Encore " + (Text(json, "version") ?? "?") + " answers (data directory " +
+                    var holder = new PortHolder(PortHolderKind.Mcvs, "MCVS Encore " + McvsVersion.Describe(Text(json, "version")) + " answers (data directory " +
                                                                      (Text(json, "dataDir") ?? "?") + ")");
                     holder.Version = Text(json, "version");
                     holder.DataDir = Text(json, "dataDir");

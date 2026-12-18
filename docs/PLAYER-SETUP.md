@@ -239,8 +239,8 @@ What the patches do:
   the message opens a view-only page.
 - **graphics**: the game reads its GPU profiles (`GameOptions_android.json`) through MCVS Encore, so the page's
   graphics profile (`graphics.profile`) can pick one. The start-up log gets a `[boot] graphics:` line with what the game
-  really got. With `graphics.profile` `auto` nothing changes. Without this patch the setting does nothing, and Status ›
-  Game host › Graphics says the game has not gone through patch 'graphics' (section 7). (The HD textures need no patch:
+  really got. With `graphics.profile` `auto` nothing changes. Without this patch the setting does nothing, and Home ›
+  Details › Game host › Graphics says the game has not gone through patch 'graphics' (section 7). (The HD textures need no patch:
   section 7.)
 - **targetsdk**: the app declares Android 15 (`--target-sdk`, default 35) instead of Android 10 as its target, so Play
   Protect no longer warns that it was "built for an older version of Android". A newer target changes some of Android's
@@ -269,7 +269,8 @@ What the patches do:
   start on frames of at least 1/60 s. The Steam version at its 60 FPS limit never gets there, and its bots waited at
   spawn (the PC kit applies this patch by default). A phone whose bots are lively does not need it: nothing changes on
   frames of 1/60 s or longer. Add it (`--patch default,botmove`) if your phone runs the game above 60 frames per second
-  and the bots stand at spawn until they see you. The settings page's "Bots start moving at any frame rate" (Gameplay)
+  and the bots stand at spawn until they see you. The settings page's "Bots start moving at any frame rate" (Graphics details, part of
+  **Smoother matches**)
   turns its effect off without a new APK.
 - **Icon and launch screen** (`--art`, not a `--patch` id): once the project's own art exists in `art/android/` and the
   patcher is rebuilt, the offline build gets the project's launcher icon (and, if drawn, a themed icon for Android 13+)
@@ -365,8 +366,8 @@ in yet), the game says the code does not exist and nothing changes; the server l
   an online match. During the tutorial Battle starts the game's scripted onboarding matches instead.
 - **Special Event** (the second box after Battle) is the game's Arena mode: a time-limited event with a twist (Havoc,
   Blitz, Competitive best-of-3, Grand Bounty and others) that sets the mode, the map, the allowed agents and reward
-  multipliers. Live ops generates them: a new mode every day at the daily reset (settings page, Live ops:
-  `Special Events`, `Special Event mode` to pin one mode, `Special Event length (hours)`, `Special Event map`). The
+  multipliers. Live ops generates them: a new mode every day at the daily reset (settings page: the **Special Events**
+  switch on Progress; on the Live ops tab `Special Event mode` to pin one mode, `Special Event length (hours)`, `Special Event map`). The
   match fills with bots like Classic and pays the full rewards, wins with a Credits and VersusCoins bonus; the box
   shows the countdown to the next mode ([LIVEOPS.md](LIVEOPS.md) §8a). With Special Events off the box stays locked.
 - **Tournaments** are the game's private matches. The game never fills a private match with bots (no setting changes
@@ -388,7 +389,9 @@ copies are refreshed every 30 seconds while the game runs, and this start and th
 (Home) before you copy the logs**: that writes one last `[status] at a pause (the game went to the background)` line, which
 counts the last minutes of the session, and writes the files to storage at once. Send the files of the newest start with your
 bug report; if the game broke and you restarted it, the previous start's files (and usually the `.1` copies) hold the
-broken start. (If the folder is missing, the start-up log says why: look for `[mirror]`.)
+broken start. (If the folder is missing, the start-up log says why: look for `[mirror]`. Since build 37 a folder that
+disappears while the game runs is created again, up to three times per start, with a `[mirror] the folder was gone:
+recreated` line; build 36 stopped copying for the rest of the start.)
 
 **The logs are cleaned at every start.** `McvsOffline/logs/` keeps the same starts as the copies in Downloads: each
 start begins new `bootstrap.log`, `server.log`, `game.log` and `unknown-endpoints.jsonl` files (the previous start's are
@@ -478,7 +481,7 @@ and nothing on it leaves the phone unless you share it.
 Facebook, Google Play Games and Restore are hidden: their login can never succeed offline, and Restore is the restore of
 in-app purchases, which do not exist offline (your progress moves through Saves › Export and Import instead). The page's
 setting **Only Redeem code and MCVS Encore in Settings › Account** (`admin.accountMenu.hideDeadButtons`, Settings ›
-Unlocks & codes, on by default) brings the game's own buttons back when turned off; it applies the next time you open
+Menus & codes, part of **Tidy game menus** on System, on by default) brings the game's own buttons back when turned off; it applies the next time you open
 Settings › Account. Without Redeem code (setting `crm.redeemCoupons` off) MCVS Encore is alone in the middle; with the
 page turned off (`admin.enabled`) Redeem code is. If the menu cannot be rearranged, the buttons stay where the game puts
 them (stacked on the left) and `server.log` says why in an `[admin] account menu:` line. On a PC the game's GameCenter
@@ -498,13 +501,14 @@ for the phone:
 | FRAME RATE LIMIT | 30, 60, 90, 120, UNLIMITED (the game's own setting; 90 and 120 are new, and whether a phone really shows more than 60 is not known yet) | at once |
 | LOW RESOLUTION MAPS | OFF, ON (`graphics.lowResMaps`) | from the next match |
 
-The Applies column is for a change on PERFORMANCE. The same values on the settings page (Graphics: Antialiasing, Screen
+The Applies column is for a change on PERFORMANCE. The same values on the settings page (Graphics details: Antialiasing, Screen
 scale, Low resolution maps) apply at the next start of the game.
 
 Until you change a row it shows what the game uses now (`auto` in `settings.json`). Steam's FULL SCREEN, SCREEN
 RESOLUTION and VSYNC do nothing on a phone and are left out; FIELD OF VIEW stays in Gameplay Settings. Gameplay Settings
 no longer has GRAPHICS SETTINGS and FRAME RATE LIMIT, in the main menu and during a match: change them on PERFORMANCE,
-from the main menu. Two settings on the page (Settings › Gameplay, on by default, applied the next time Settings opens)
+from the main menu. Two settings on the page (**Shorter Settings menu** in Settings › Menus & codes, part of **Tidy game menus** on
+System; **PERFORMANCE page in the game's Settings** on Graphics & performance; on by default, applied the next time Settings opens)
 undo this: **Shorter Settings menu** (`admin.settingsMenu.trim`) brings the hidden tiles back, **PERFORMANCE in the
 Settings menu** (`admin.settingsMenu.performance`) removes the PERFORMANCE tile and puts the two Gameplay rows back
 (FRAME RATE LIMIT then has 30, 60 and UNLIMITED again from the next start, your choice carried over). A third,
@@ -524,14 +528,26 @@ cannot be rearranged, it stays as the game draws it and
 `http://127.0.0.1:51780/_mcvs/ui/` shows a view-only page at most: Android freezes the game about a minute after it leaves the screen, and the page's
 one-time links go only to the game's own browser.
 
-**Screens:** Status (version, the player, the last save by the game, recent problems), Settings, Saves, Logs, Actions
-and About. Each setting says when it applies: **Now**, **After the next match** (after you close the page) or **After a
-restart**. Saving writes `settings.json`; risky settings (cheat menu, unlock everything, season length) make a backup of
-your save first.
+**The page** (build 37's "Liquid glass" redesign; in the game's landscape browser a glass header with the tabs and a rail
+on the left, on a phone in portrait a tab bar at the bottom, on a desktop browser a sidebar): **Home** (the build, "MCVS
+Encore build 37"; the player and the last save by the game; what needs attention; quick actions; the details of the
+server and the game host, recent problems, storage usage), **Settings**, **Saves**, **Logs** and **More** (Actions and
+About). Settings has four main tabs, Gameplay, Graphics & performance, Progress and System, with one switch per feature.
+Some switches drive several settings at once: **Dynamic bots** (every bot feature), **Smoother matches** (the match and
+save fixes), **Tidy game menus**, **Live events**, **Special Events**, **Redeem codes**, **Diagnostics for bug reports**,
+**Automatic backups**, and **Rewards pace** (Standard, Relaxed, Fast, or Custom). Their parts and values are on the
+fine-tune tabs (Bot behaviour, Graphics details, Economy, Live ops, Menus & codes, Diagnostics); a switch whose parts were
+changed there shows **Custom**, and tapping it asks whether to turn all of it on or off. A value whose switch is off says
+"No effect while … is off". Advanced lists what only `settings.json` changes; Developer (collapsed) holds the cheat menu
+and test options. System › This page has **Appearance** (Glass, Frosted for older phones, Solid) and **Motion**
+(Automatic follows the phone's Remove animations; Full; Reduced). Each setting says when it applies: **Applies now**,
+**After the next match** (after you close the page) or **After a restart**. Changes wait in the **Save** bar at the bottom
+until you save; Save writes `settings.json` in one go; risky settings (cheat menu, unlock everything, season length) ask
+first and make a backup of your save. Saved settings that need a restart show a **Restart · N** pill in the header (**Restart needed · N** on a wide desktop window).
 
 **Save the game now, and restart.** The game saves on its own only every few minutes and after certain events, never
 when it is closed. **Saves › Save the game now** closes the page, lets the game save and opens the page again (with
-"The game did not save" if it did not). **Actions › Restart the game** (and the Restart buttons of a staged import or
+"The game did not save" if it did not). **More › Restart the game** (or the **Restart · N** pill in the page's header) (and the Restart buttons of a staged import or
 a restart setting) first lets the game save, then restarts it; when the game does not save it does not restart, unless
 you tick "Restart even if the game does not save". If the game does not come back by itself after about 20 seconds,
 start it again from the home screen. **On Android 13 and later the game may not come back by itself** (Android no
@@ -576,7 +592,7 @@ it stops web pages from reaching the server through a hostile DNS name).
 
 ### Graphics profile, HD textures and the notification permission
 
-**Graphics profile** (Settings › Graphics › Graphics profile, `graphics.profile`, applies after a restart; needs the
+**Graphics profile** (Settings › Graphics & performance › Graphics profile, `graphics.profile`, applies after a restart; needs the
 default patch `graphics`). The game picks one of Gameloft's own GPU profiles from a list of phone models; phones it does
 not know, like the Galaxy S22, get the middle one. `auto` keeps that choice; `mid`, `high` and `ultra` force Gameloft's
 `MidGPU`, `HighGPU` and `High_Ultra` profiles. High adds normal maps, the full lightmaps with their direction maps, the
@@ -587,7 +603,7 @@ levels' Physics layer, how often bots think); they stay at the Mid values unless
 world loading too" (`graphics.fullProfile`). The start-up log says what the game really got: a `[boot] graphics:` line
 with the profile and every option. If a profile misbehaves, set it back to `auto` (or edit `settings.json`) and restart.
 
-**HD textures** (Settings › Graphics › HD textures, `hd.enabled`, default on; applies at the next start). The Steam
+**HD textures** (Settings › Graphics & performance › HD textures, `hd.enabled`, default on; applies at the next start). The Steam
 version of the game has textures at twice the resolution of the phone's for map surfaces, lightmaps, the characters
 and grenades. [tools/hd-textures](../tools/hd-textures/README.md) converts them, on your own computer from your own Steam
 copy, into an **HD pack** for your phone's data: a file named `mcvs-hd-<scope>.zip` (`mcvs-hd-default.zip` for the
@@ -614,22 +630,22 @@ from), copies the original to `McvsOffline/hd-install/backup/`, writes the HD fi
 of the data (`pack.info`, the INSTALL-OFFLINE.md page explains it), so the game's installer accepts the new files at
 every start, without internet and without `qaTestingConfigs.txt`. Copying takes a few seconds; a start does at most
 about 8 seconds of it, so with a large pack the first two or three starts take longer and the rest follows at the next
-start. The start-up log says what happened (`[boot] hd: ...`), and so does Status › Game host › HD textures (pack,
+start. The start-up log says what happened (`[boot] hd: ...`), and so does Home › Details › Game host › HD textures (pack,
 files, size, "N files at the next start" while it is not finished). If a folder cannot be written, nothing in `Data/`
 changes and that line says why, for example `cannot write McvsOffline/hd-install: permission denied`. The pack, the HD files and the backups of the
 originals take extra space: roughly 1.2 GB for the full set of research/pc-textures.md (the pack about 0.6 GB, the HD
 files 0.45 GB more than the originals, the backups 0.15 GB). Check the free space first.
 
-To remove them: Actions › **Remove HD textures** (or turn Settings › Graphics › HD textures off) and restart: the
+To remove them: More › **Remove HD textures** (or turn Settings › Graphics & performance › HD textures off) and restart: the
 originals come back from the backup and the installer's list is set back, byte for byte. This also takes at most about
-8 seconds per start, so with a large pack it takes the first two or three starts (Status says "N originals at the next
+8 seconds per start, so with a large pack it takes the first two or three starts (Home › Details says "N originals at the next
 start" until it is done); the game works normally meanwhile. The pack file stays in
 `McvsOffline/hd/`, so turning HD textures on again reinstalls it; delete it with
 `adb shell rm /sdcard/Android/data/com.gameloft.android.ANMP.GloftMVHM/files/McvsOffline/hd/mcvs-hd-*.zip` when you no
 longer want it. Keep the pack, `McvsOffline/hd/` and `McvsOffline/hd-install/` in your backups (a backup of the whole
 `files/` folder has them); do not delete `McvsOffline/hd-install/backup/` by hand while HD textures are installed (it
 holds the only copy of the originals on the phone). Build 11 kept that list and the backups in `McvsOffline/hd/`; a
-newer build takes the list over and still uses those backups, and once nothing is installed Status says
+newer build takes the list over and still uses those backups, and once nothing is installed Home › Details says
 `McvsOffline/hd/backup ... may be deleted`: then you may delete `McvsOffline/hd/backup/` and `McvsOffline/hd/installed.json`. Only one pack is used: with several `mcvs-hd-*.zip`, the last by name. A pack made for the other texture
 variant, or from other data, is refused and nothing changes. Never share the pack: it holds converted copies of the
 game's files.
@@ -637,7 +653,7 @@ game's files.
 **Notifications** (Android 13 and later). A build that targets Android 13 or later must ask for the notification
 permission, or the game's reminders are silently dropped. The game asks **once**, at the main menu, with Android's own
 dialog. If you said no, allow it later in Android's settings (Apps › Modern Combat Versus › Notifications); it is not
-asked again. Status › Game host › Notifications shows the state. `notifications.request` `false` in `settings.json`
+asked again. Home › Details › Game host › Notifications shows the state. `notifications.request` `false` in `settings.json`
 turns the question off; `notifications.requestedAt` records when it was asked.
 
 ## 8. Saves, settings and backups

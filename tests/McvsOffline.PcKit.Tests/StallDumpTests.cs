@@ -59,6 +59,32 @@ namespace McvsOffline.PcKit.Tests
             Assert.Null(StallDumps.ParseStall(null));
         }
 
+        /// <summary>
+        /// Build 37: a new process's start line ends the stall it follows, whether it is the old "MCVS Encore 0.1.0-dev embedded host
+        /// starting" (up to build 36) or the new "MCVS Encore build 37 embedded host starting".
+        /// </summary>
+        [Theory]
+        [InlineData("2026-10-29T19:10:00.000Z INFO  [embedded] MCVS Encore 0.1.0-dev embedded host starting (platform windows, pid 999)")]
+        [InlineData("2026-12-17T19:10:00.000Z INFO  [embedded] MCVS Encore build 37 embedded host starting (platform windows, pid 999)")]
+        public void TheOldAndTheNewStartLinesBothEndAStall(string startLine)
+        {
+            using (var box = new KitSandbox())
+            {
+                var dumps = new Dumps();
+                dumps.Attach(box.Env);
+                var log = new KitLog(box.Temp, box.Out, box.Err, box.Env.Now);
+                var stalls = new StallDumps(box.Env, new string[0], log);
+                var game = new List<int> { 14492 };
+                stalls.Feed(Stall(60594, 14492), game);
+                stalls.Feed(Stall(70000, 14492), game);   // the same stall
+                Assert.Single(dumps.Calls);
+                stalls.Feed(startLine, game);
+                box.Env.Now = () => new DateTime(2026, 11, 2, 18, 5, 0);
+                stalls.Feed(Stall(70000, 14492), game);   // a stall of the new process: a dump of its own
+                Assert.Equal(2, dumps.Calls.Count);
+            }
+        }
+
         [Fact]
         public void OneDumpPerStallOfSixtySecondsOrMore()
         {

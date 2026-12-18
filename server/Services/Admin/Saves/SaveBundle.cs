@@ -212,7 +212,22 @@ namespace McvsOffline.Server.Services.Admin.Saves
             o["messages"] = (long)Messages.Count;
             o["created"] = Created;
             o["server"] = ServerVersion;
+            // Build 37: the build that made the save, as people read it ("MCVS Encore build 37"; a save of build 36 or older
+            // carries version "0.1.0-dev" and its build number, and reads "MCVS Encore build 36" too).
+            o["serverBuild"] = ServerBuild;
+            o["serverLabel"] = ServerLabel();
             return o;
+        }
+
+        /// <summary>
+        /// "MCVS Encore build N" from <see cref="ServerBuild"/> when it is a number, else "MCVS Encore " and the version as it
+        /// is (<see cref="McvsVersion.Describe"/>), else "an unknown MCVS Encore build". Saves of every build import alike.
+        /// </summary>
+        public string ServerLabel()
+        {
+            if (!string.IsNullOrEmpty(ServerBuild) && McvsVersion.Describe(ServerBuild) != ServerBuild) return "MCVS Encore build " + ServerBuild;
+            if (!string.IsNullOrEmpty(ServerVersion)) return "MCVS Encore " + McvsVersion.Describe(ServerVersion);
+            return "an unknown MCVS Encore build";
         }
 
         // ------------------------------------------------------------------ import

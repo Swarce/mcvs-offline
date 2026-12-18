@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -36,6 +37,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             BotLoadoutHooks.Configure(null);
             BotLoadoutHooks.Reset();
             GameDataHooks.BotRoomProfile = null;
+            GameDataHooks.BotRoomGenerated = null;
             GameDataHooks.Configure(null);
             GameDataHooks.Reset();
         }
@@ -584,13 +586,64 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(0, GameDataHooks.BotRoomNumber);
             string line = roomLines.Single(l => l.StartsWith("bots: CloseRoom 1 "));
             output.WriteLine(line);
-            Assert.Contains("profile template: 2 GetProfileTemplate calls, no read seen (generated profiles, patch 'botloadout', or the hook's latch)", line);
+            // Build 37: the template part says what replaced the read (the owner's build-36 log listed three alternatives).
+            Assert.Contains("profile template: replaced by the generated profile (2 calls, patch 'botloadout'; no read of the player's profile text)", line);
+            Assert.DoesNotContain("GetProfileTemplate's own work", line);
+            Assert.Contains(" in 2 summaries, per bot ", line);   // each bot here has its own player profile object: two summaries, not "once"
             Assert.Contains("; profile: generated (DefaultProfile.tx ", line);
             Assert.EndsWith(") (patch 'botloadout') (patch 'botspawn')", line);
             // A room the patch saw no bot of: nothing added.
             GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkRoomBegin);
             GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkRoomEnd);
             Assert.DoesNotContain("botloadout", roomLines.Single(l => l.StartsWith("bots: CloseRoom 2 ")));
+        }
+
+        /// <summary>
+        /// Build 37 review: a slow bot's line, written during the room, names the generated profile too (it fell back to "the profile
+        /// template call (no read seen ...)" because the room's answer comes only at its end).
+        /// </summary>
+        [Fact]
+        public void ASlowBotsLineNamesTheGeneratedProfile()
+        {
+            var roomLines = new List<string>();
+            GameDataHooks.Reset();
+            GameDataHooks.Configure(l => { lock (roomLines) roomLines.Add(l); });
+            GameDataHooks.BotRoomProfile = BotLoadoutHooks.RoomProfilePart;
+            GameDataHooks.BotRoomGenerated = BotLoadoutHooks.RoomGenerated;
+            GameDataHooks.SlowBotThresholdMs = 0;   // every bot gets its line
+            BotLoadoutHooks.RoomNumber = () => GameDataHooks.BotRoomNumber;
+            var game = new Game();
+            BotLoadoutHooks.UseBindings(game.Bindings());
+            GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkRoomBegin);
+            Assert.False(BotLoadoutHooks.RoomGenerated(GameDataHooks.BotRoomNumber));
+            GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkLoop);
+            GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkBotBegin);
+            GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkTemplate);
+            System.Threading.Thread.Sleep(5);       // the template phase shows on the bot's line from 1 ms on
+            Assert.True(SpawnBot(Player(), out _));
+            Assert.True(BotLoadoutHooks.RoomGenerated(GameDataHooks.BotRoomNumber));
+            Assert.False(BotLoadoutHooks.RoomGenerated(GameDataHooks.BotRoomNumber + 1));
+            GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkBotEnd);
+            GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkBalance);
+            GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkRoomEnd);
+            string slow;
+            lock (roomLines) slow = roomLines.Single(l => l.StartsWith("bots: CloseRoom 1, bot 1 took "));
+            output.WriteLine(slow);
+            Assert.Contains("the generated profile (patch 'botloadout': the player's summary and each bot's build)", slow);
+            Assert.DoesNotContain("no read seen", slow);
+            string line;
+            lock (roomLines) line = roomLines.Single(l => l.StartsWith("bots: CloseRoom 1 "));
+            Assert.Contains("; profile: generated (DefaultProfile.tx ", line);   // asking during the room did not take the room's part
+        }
+
+        /// <summary>Build 37: the summary time is the sum of every Summarize call of the room; more than one is said so (it read "once").</summary>
+        [Fact]
+        public void TheRoomLineSaysHowManySummariesItsTimeCovers()
+        {
+            var one = new BotLoadoutHooks.Room { Generated = 2, SummaryCalls = 1, SummaryTicks = Stopwatch.Frequency / 2 };
+            Assert.Contains("the player's summary 500.0 ms once, per bot ", BotLoadoutHooks.Describe(one));
+            var two = new BotLoadoutHooks.Room { Generated = 2, SummaryCalls = 2, SummaryTicks = Stopwatch.Frequency / 2 };
+            Assert.Contains("the player's summary 500.0 ms in 2 summaries, per bot ", BotLoadoutHooks.Describe(two));
         }
 
         [Fact]

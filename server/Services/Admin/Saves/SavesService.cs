@@ -954,7 +954,8 @@ namespace McvsOffline.Server.Services.Admin.Saves
                 asOf = modified.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC";
             int parts = export.Parts.Count;
             return "MCVS Encore save of " + who + " (level " + bundle.Level.ToString(CultureInfo.InvariantCulture) + ", revision "
-                   + bundle.Revision.ToString(CultureInfo.InvariantCulture) + "), as of the game's save of " + (asOf ?? "unknown") + ".\n"
+                   + bundle.Revision.ToString(CultureInfo.InvariantCulture) + "), as of the game's save of " + (asOf ?? "unknown") + ", made by "
+                   + bundle.ServerLabel() + ".\n"
                    + parts.ToString(CultureInfo.InvariantCulture) + (parts == 1 ? " part" : " parts")
                    + ". To import it: in the game open Settings > Account > MCVS Encore > Saves > Import and paste the parts,\n"
                    + "in any order, one or several at a time (everything from MCVS-SAVE to ~).";

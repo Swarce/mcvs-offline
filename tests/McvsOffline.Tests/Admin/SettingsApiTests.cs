@@ -70,7 +70,7 @@ namespace McvsOffline.Tests.Admin
             Assert.Matches("^[0-9]+:[0-9]+$", (string)body["fingerprint"]);
             Assert.Empty((List<object>)body["restartPending"]);
             var groups = ((List<object>)body["groups"]).Cast<Dictionary<string, object>>().ToList();
-            Assert.Equal(new[] { "gameplay", "graphics", "economy", "unlocks", "liveops", "diagnostics", "advanced" }, groups.Select(g => (string)g["id"]));
+            Assert.Equal(new[] { "gameplay", "graphics", "economy", "unlocks", "liveops", "diagnostics", "page", "advanced" }, groups.Select(g => (string)g["id"]));
             Assert.Equal("Graphics", groups[1]["label"]);
             Assert.Equal("Unlocks & codes", groups[3]["label"]);
 
@@ -105,6 +105,60 @@ namespace McvsOffline.Tests.Admin
             var presets = ((List<object>)body["presets"]).Cast<Dictionary<string, object>>().ToList();
             var relaxed = (Dictionary<string, object>)presets.Single(p => (string)p["id"] == "relaxed")["values"];
             Assert.Equal(0.5, relaxed["economy.priceMultiplier"]);
+        }
+
+        /// <summary>
+        /// Build 37: GET settings keeps every field an older page reads (file, fallback, error, fingerprint, restartPending, groups
+        /// with their keys and fields, presets) and adds the new page's layout, a summary per key and the diagnostics mode's
+        /// remaining starts. A master's state follows the saved values; the appearance keys save like any other key.
+        /// </summary>
+        [Fact]
+        public void TheOldFieldsStayAndTheLayoutIsAdded()
+        {
+            using var rig = new Rig();
+            var body = AdminTestClient.Json(rig.Client.Get("settings"));
+            foreach (string field in new[] { "file", "fallback", "error", "fingerprint", "restartPending", "groups", "presets" })
+                Assert.True(body.ContainsKey(field), field);
+            var oldFields = new[] { "key", "label", "help", "type", "default", "apply", "editable", "confirm", "confirmWhen", "backupBefore", "value" };
+            int keys = 0;
+            foreach (Dictionary<string, object> group in ((List<object>)body["groups"]).Cast<Dictionary<string, object>>())
+            {
+                Assert.Equal(new[] { "id", "label", "keys" }, group.Keys);
+                if ((string)group["id"] == "advanced") continue;
+                foreach (Dictionary<string, object> entry in ((List<object>)group["keys"]).Cast<Dictionary<string, object>>())
+                {
+                    foreach (string field in oldFields) Assert.True(entry.ContainsKey(field), entry["key"] + "." + field);
+                    Assert.False(string.IsNullOrEmpty((string)entry["summary"]), (string)entry["key"]);
+                    keys++;
+                }
+            }
+            Assert.Equal(SettingsSchema.Keys.Count - 1, keys);   // all but the PC's frame rate limit (no host: not Windows)
+            Assert.Null(body["diagnosticsModeStartsLeft"]);
+
+            var layout = (Dictionary<string, object>)body["layout"];
+            Assert.Equal(1L, layout["version"]);
+            var tabs = ((List<object>)layout["tabs"]).Cast<Dictionary<string, object>>().Select(t => (string)t["id"]).ToList();
+            Assert.Equal(new[] { "gameplay", "graphics", "progress", "system", "bots", "graphicsDetails", "economy", "liveops", "menus",
+                                 "diagnostics", "saves", "advanced", "developer" }, tabs);
+            string State(Dictionary<string, object> b, string id) =>
+                (string)((List<object>)((Dictionary<string, object>)b["layout"])["masters"]).Cast<Dictionary<string, object>>().Single(m => (string)m["id"] == id)["state"];
+            Assert.Equal("on", State(body, "dynamicBots"));
+            Assert.Equal("standard", State(body, "rewardsPace"));
+            Assert.Equal("off", State(body, "bugReportMode"));
+
+            Assert.Equal(200, rig.Save(new Dictionary<string, object>
+            {
+                ["embedded.bots.emotes"] = "off", ["economy.versusCoinsMultiplier"] = 5.0, ["admin.appearance"] = "solid", ["admin.motion"] = "reduced",
+            }).StatusCode);
+            body = AdminTestClient.Json(rig.Client.Get("settings"));
+            Assert.Equal("custom", State(body, "dynamicBots"));
+            Assert.Equal("fast", State(body, "rewardsPace"));
+            Assert.Equal("solid", JsonPath.Get(rig.Disk(), "admin.appearance"));
+            Assert.Equal("reduced", Entry(body, "admin.motion")["value"]);
+            Assert.DoesNotContain("admin.appearance", ((List<object>)body["restartPending"]).Cast<string>());   // applies at once
+
+            rig.Server.Context.Settings.Set(Settings.DiagnosticsModeStartsLeftKey, 2L);
+            Assert.Equal(2L, AdminTestClient.Json(rig.Client.Get("settings"))["diagnosticsModeStartsLeft"]);
         }
 
         [Fact]
@@ -308,6 +362,88 @@ namespace McvsOffline.Tests.Admin
             // The page's own save is the new reference: no conflict now; an old fingerprint is one, though.
             Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 3.0 }).StatusCode);
             Assert.Equal(409, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 4.0 }, fingerprint: fingerprint).StatusCode);
+        }
+
+        /// <summary>
+        /// Build 37 (the owner's build-36 log: the game's PERFORMANCE page saved graphics.msaa, then the page's Save got 409, a WARN
+        /// "edited outside the page" and a needless .bak): a save through the same Settings object (the game's settings menu, the
+        /// host) is no conflict, for a page loaded before or after it; an edit outside the process still is.
+        /// </summary>
+        [Fact]
+        public void TheGamesOwnSettingsWritesAreNoConflict()
+        {
+            using var rig = new Rig();
+            string before = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            var settings = rig.Server.Context.Settings;
+
+            // The game's own menu saves (a later mtime, as on the phone).
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x2" });
+            File.SetLastWriteTimeUtc(rig.SettingsPath, DateTime.UtcNow.AddSeconds(3));
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x4" });
+
+            // A page loaded before the game's save: its old fingerprint is still good; nothing kept, no WARN.
+            var saved = rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }, fingerprint: before);
+            Assert.Equal(200, saved.StatusCode);
+            Assert.Null(AdminTestClient.At(saved, "overwrittenCopy"));
+            Assert.Empty(Directory.GetFiles(rig.DataDir, "settings.json.bak-*"));
+            Assert.Equal("x4", JsonPath.Get(rig.Disk(), "graphics.msaa"));            // the game's write is kept
+            Assert.Equal(2.0, JsonPath.Get(rig.Disk(), "economy.xpMultiplier"));
+            Assert.True(rig.Logs.Contains("settings.json was saved by the game"));
+            Assert.DoesNotContain(rig.Logs.Snapshot(), e => e.Level == LogLevel.Warn && e.Message.Contains("settings"));
+
+            // A page loaded after the game's save gets the new stamp.
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "off" });
+            File.SetLastWriteTimeUtc(rig.SettingsPath, DateTime.UtcNow.AddSeconds(6));
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x2" });
+            string after = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            Assert.Equal(Settings.StampOf(rig.SettingsPath), after);
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 3.0 }, fingerprint: after).StatusCode);
+
+            // An edit outside the process is still a conflict.
+            string now = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            File.AppendAllText(rig.SettingsPath, " ");
+            File.SetLastWriteTimeUtc(rig.SettingsPath, DateTime.UtcNow.AddSeconds(9));
+            Assert.Equal(409, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 4.0 }, fingerprint: now).StatusCode);
+        }
+
+        /// <summary>
+        /// Build 37 review: the fingerprints remembered from the game's own saves stop counting once the page itself saves. Page A
+        /// loads, the game saves, page B saves: A's old fingerprint is a conflict now (it would overwrite B's values otherwise).
+        /// </summary>
+        [Fact]
+        public void APageSaveEndsTheGraceForFingerprintsOlderThanTheGamesSave()
+        {
+            using var rig = new Rig();
+            string pageA = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            var settings = rig.Server.Context.Settings;
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x2" });
+            File.SetLastWriteTimeUtc(rig.SettingsPath, DateTime.UtcNow.AddSeconds(3));
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x4" });
+
+            string pageB = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            Assert.NotEqual(pageA, pageB);
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "off" });  // the game again: B's stamp is remembered too
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }, fingerprint: pageB).StatusCode);
+
+            var late = rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 5.0 }, fingerprint: pageA);
+            Assert.Equal(409, late.StatusCode);
+            Assert.Equal("file_changed", AdminTestClient.At(late, "error"));
+            Assert.Equal(409, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 5.0 }, fingerprint: pageB).StatusCode);
+            Assert.Equal(2.0, JsonPath.Get(rig.Disk(), "economy.xpMultiplier"));
+            Assert.Empty(Directory.GetFiles(rig.DataDir, "settings.json.bak-*"));
+        }
+
+        /// <summary>Build 37 review: after a Repair, a fingerprint from before it (or remembered from a game save) is a conflict.</summary>
+        [Fact]
+        public void ARepairEndsTheGraceForOldFingerprints()
+        {
+            const string broken = "{\n  \"economy\": { oops }\n}\n";
+            using var rig = new Rig(broken);
+            string before = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            Assert.Equal(200, rig.Client.Post("settings/repair", new Dictionary<string, object> { ["confirm"] = "move-aside" }).StatusCode);
+            Assert.Equal(409, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }, fingerprint: before).StatusCode);
+            string after = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }, fingerprint: after).StatusCode);
         }
 
         [Fact]

@@ -74,6 +74,22 @@ namespace McvsOffline
         private static MatchState current;
         private static WeakReference closedWorld;   // the World of the match that ended last: no new match for it (its teardown)
         private static int matchCounter;
+
+        // Build 37: the cost of the three hooks on the game thread (Stopwatch ticks; plain fields: the game thread only; no allocation).
+        private static long orderCalls, orderTicks, orderMax, clashCalls, clashTicks, clashMax, nextCalls, nextTicks, nextMax;
+
+        /// <summary>Tests: the hooks' calls so far (the process).</summary>
+        internal static long OrderCalls { get { return orderCalls; } }
+
+        internal static long ClashCalls { get { return clashCalls; } }
+
+        private static void Spent(ref long calls, ref long ticks, ref long max, long started)
+        {
+            long spent = Stopwatch.GetTimestamp() - started;
+            calls++;
+            ticks += spent;
+            if (spent > max) max = spent;
+        }
         // ---- process counters (under gate)
         private static int matchesLogged, matchesWithDuplicate, duplicatesGranted, operatorLines, totalRepicksClash, totalRepicksCooldown,
                            totalSwaps, totalSwapsRouted, totalDistinctMatches;
@@ -299,6 +315,7 @@ namespace McvsOffline
             public bool DuplicateGranted;
             public int PoolMax, PoolMin = 0x7fffffff, Orderings, RepicksClash, RepicksCooldown, Swaps, SwapsRouted;
             public int EmoteSeen, EmoteWith;
+            public long Started, OrderCalls0, OrderTicks0, ClashCalls0, ClashTicks0, NextCalls0, NextTicks0;
             public readonly List<int> EmoteWithout = new List<int>();
             public readonly List<long> EmoteChecked = new List<long>();
             // The latest look at the match's players (from the last call): team, bot or player, the merc it plays or is about to.
@@ -348,6 +365,14 @@ namespace McvsOffline
         /// </summary>
         public static object BotMercsOrder(object mercs, object player)
         {
+            long started = Stopwatch.GetTimestamp();
+            object result = OrderCore(mercs, player);
+            Spent(ref orderCalls, ref orderTicks, ref orderMax, started);
+            return result;
+        }
+
+        private static object OrderCore(object mercs, object player)
+        {
             try
             {
                 int[] pool = mercs as int[];
@@ -394,6 +419,14 @@ namespace McvsOffline
         public static bool BotMercsClash(bool unbalanced, object root)
         {
             if (unbalanced || !distinct) return unbalanced;
+            long started = Stopwatch.GetTimestamp();
+            bool result = ClashCore(root);
+            Spent(ref clashCalls, ref clashTicks, ref clashMax, started);
+            return result;
+        }
+
+        private static bool ClashCore(object root)
+        {
             try
             {
                 Bindings b = Bind(root);
@@ -460,6 +493,14 @@ namespace McvsOffline
         public static int BotMercsNext(int merc, object player)
         {
             if (!distinct) return merc;
+            long started = Stopwatch.GetTimestamp();
+            int result = NextCore(merc, player);
+            Spent(ref nextCalls, ref nextTicks, ref nextMax, started);
+            return result;
+        }
+
+        private static int NextCore(int merc, object player)
+        {
             try
             {
                 Bindings b = Bind(player);
@@ -583,6 +624,7 @@ namespace McvsOffline
                     double draw;
                     if (d != null) draw = d();
                     else lock (gate) draw = random.NextDouble();
+                    string line = null;
                     lock (gate)
                     {
                         bool granted = match.DuplicateGranted;
@@ -592,15 +634,26 @@ namespace McvsOffline
                             state.Duplicate = DuplicateYes;
                             state.DuplicateMerc = target;
                             duplicatesGranted++;
+                            // Build 37: the grant itself (the owner's build-36 log showed a same-team pair and "granted 1", not which).
+                            if (operatorLines < OperatorLineLimit) line = GrantLine(match.Number, squad, target, draw, chance);
                         }
                         else
                         {
                             state.Duplicate = DuplicateNo;
                         }
                     }
+                    if (line != null) Info(line);
                 }
             }
             return state.Duplicate == DuplicateYes ? state.DuplicateMerc : 0;
+        }
+
+        /// <summary>"bots: operators: the same-team duplicate of match 1 is granted: a bot of Arc may play merc 11, which a teammate bot plays (draw 0.0123 under the chance 0.02; at most one per match)". Team and merc only.</summary>
+        internal static string GrantLine(int match, string squad, int merc, double draw, double chance)
+        {
+            return "bots: operators: the same-team duplicate of match " + match.ToString(CultureInfo.InvariantCulture) + " is granted: a bot of " + (squad ?? "(no team)") +
+                   " may play merc " + merc.ToString(CultureInfo.InvariantCulture) + ", which a teammate bot plays (draw " + draw.ToString("0.0000", CultureInfo.InvariantCulture) +
+                   " under the chance " + chance.ToString("0.###", CultureInfo.InvariantCulture) + "; at most one per match) (patch 'botmercs')";
         }
 
         /// <summary>
@@ -655,7 +708,10 @@ namespace McvsOffline
                 {
                     if (closedWorld != null && ReferenceEquals(closedWorld.Target, world)) return false;   // a dead bot's refresh after the end
                     line = CloseMatchLocked();
-                    current = new MatchState { World = new WeakReference(world), Number = NextMatchNumber() };
+                    current = new MatchState { World = new WeakReference(world), Number = NextMatchNumber(), Started = Stopwatch.GetTimestamp(),
+                                               OrderCalls0 = orderCalls, OrderTicks0 = orderTicks, ClashCalls0 = clashCalls, ClashTicks0 = clashTicks,
+                                               NextCalls0 = nextCalls, NextTicks0 = nextTicks };
+                    orderMax = clashMax = nextMax = 0;
                 }
                 match = current;
                 match.Players = s.Count;
@@ -773,10 +829,29 @@ namespace McvsOffline
                   .Append(m.EmoteSeen.ToString(CultureInfo.InvariantCulture)).Append(" bot characters seen");
                 if (m.EmoteWithout.Count > 0) sb.Append(" (without: mercs ").Append(string.Join(", ", m.EmoteWithout.ConvertAll(x => x.ToString(CultureInfo.InvariantCulture)).ToArray())).Append(')');
             }
+            // Build 37: what the three hooks cost on the game thread during the match (the order's includes the once-per-start data
+            // line when it ran in this match).
+            double seconds = (Stopwatch.GetTimestamp() - m.Started) / (double)Stopwatch.Frequency;
+            sb.Append("; cost: order ");
+            AppendCost(sb, orderCalls - m.OrderCalls0, orderTicks - m.OrderTicks0, orderMax, seconds);
+            sb.Append(", re-pick check ");
+            AppendCost(sb, clashCalls - m.ClashCalls0, clashTicks - m.ClashTicks0, clashMax, seconds);
+            sb.Append(", cooldown swap ");
+            AppendCost(sb, nextCalls - m.NextCalls0, nextTicks - m.NextTicks0, nextMax, seconds);
             sb.Append(m.Distinct ? "; " + DistinctKey + " true" : "; " + DistinctKey + " false: the game's own order");
             if (!avoidPlayer) sb.Append(", " + AvoidPlayerKey + " false");
             sb.Append(" (patch 'botmercs')");
             return sb.ToString();
+        }
+
+        /// <summary>"312 calls 4.10 ms (max 0.30 ms, 0.015 ms per second of the match)".</summary>
+        internal static void AppendCost(StringBuilder sb, long calls, long ticks, long maxTicks, double matchSeconds)
+        {
+            double ms = ticks * 1000.0 / Stopwatch.Frequency, max = maxTicks * 1000.0 / Stopwatch.Frequency;
+            sb.Append(calls.ToString(CultureInfo.InvariantCulture)).Append(" calls ").Append(ms.ToString("0.00", CultureInfo.InvariantCulture))
+              .Append(" ms (max ").Append(max.ToString("0.00", CultureInfo.InvariantCulture)).Append(" ms");
+            if (matchSeconds > 0) sb.Append(", ").Append((ms / matchSeconds).ToString("0.000", CultureInfo.InvariantCulture)).Append(" ms per second of the match");
+            sb.Append(')');
         }
 
         /// <summary>"bot operators: 3 matches, all bots distinct in 2, same-team duplicates in 1 (granted 1), re-picks while dead 4 (clash 3, cooldown 1), cooldown swaps 0 (routed 0); embedded.bots.distinctOperators true".</summary>
@@ -807,6 +882,7 @@ namespace McvsOffline
                 closedWorld = null;
                 matchCounter = matchesLogged = matchesWithDuplicate = duplicatesGranted = operatorLines = 0;
                 totalRepicksClash = totalRepicksCooldown = totalSwaps = totalSwapsRouted = totalDistinctMatches = 0;
+                orderCalls = orderTicks = orderMax = clashCalls = clashTicks = clashMax = nextCalls = nextTicks = nextMax = 0;
                 bindFailedLogged = diagnosticsDone = false;
                 random = new Random(Environment.TickCount);
             }
@@ -1190,11 +1266,31 @@ namespace McvsOffline
             var components = new List<string>();
             CollectComponents(template, components, 0);
             string text = (string)tobject.GetMethod("ToString", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(string) }, null).Invoke(template, new object[] { "j" });
-            string all = string.Join(" ", components.ToArray());
-            Func<string, string> has = suffix => all.IndexOf("." + suffix + " ", StringComparison.Ordinal) >= 0 || all.EndsWith("." + suffix, StringComparison.Ordinal) ? "yes" : "no";
+            Func<string, string> has = type => HasComponent(components, type) ? "yes" : "no";
             return nodes.ToString(CultureInfo.InvariantCulture) + " nodes, text " + (text == null ? 0 : text.Length).ToString(CultureInfo.InvariantCulture) + " chars, " +
                    (declaredBase ? "a declared base (@base)" : "no declared base") + ", components [" + string.Join(", ", components.ToArray()) + "]; profile " +
                    has("PlayerProfileComponent") + ", League " + has("LeagueComponent") + ", Divisions " + has("DivisionsComponent") + ", Gears " + has("GearsComponent");
+        }
+
+        /// <summary>
+        /// Build 37: whether one of the "/Name Type" entries declares <paramref name="type"/>: the exact bare name (DefaultProfile.tx
+        /// writes "PlayerProfileComponent"), or a "Namespace.Type" ending in it, an assembly part after a comma ignored (the rule of
+        /// <c>BotLoadoutHooks.IsComponent</c>). Build 36 asked for a namespace dot and said "profile no, League no, Divisions no,
+        /// Gears no" on the owner's phone, where all four are there.
+        /// </summary>
+        internal static bool HasComponent(List<string> components, string type)
+        {
+            foreach (string entry in components)
+            {
+                if (entry == null) continue;
+                int space = entry.IndexOf(' ');
+                string declared = space < 0 ? entry : entry.Substring(space + 1);
+                int comma = declared.IndexOf(',');
+                if (comma >= 0) declared = declared.Substring(0, comma);
+                declared = declared.Trim();
+                if (declared == type || declared.EndsWith("." + type, StringComparison.Ordinal)) return true;
+            }
+            return false;
         }
 
         /// <summary>The children named "/..." with their @type, at the root and inside a "$default" (at most 2 levels, 64 names).</summary>

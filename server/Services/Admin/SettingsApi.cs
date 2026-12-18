@@ -20,7 +20,8 @@ namespace McvsOffline.Server.Services.Admin
     /// <para>
     /// The file check: the length and last-write time of settings.json are recorded at boot and after each of this
     /// module's saves; a file changed on disk since (edited by hand) answers 409 <c>file_changed</c> unless the request says
-    /// <c>force</c>, which first copies the file to settings.json.bak-&lt;stamp&gt; (newest 3 kept).
+    /// <c>force</c>, which first copies the file to settings.json.bak-&lt;stamp&gt; (newest 3 kept). Build 37: a save made by
+    /// the same process (the game's settings menu, the host) is followed, not a conflict.
     /// </para>
     /// </summary>
     internal sealed class SettingsApi
@@ -32,6 +33,8 @@ namespace McvsOffline.Server.Services.Admin
         private readonly object writeGate = new object();
         private readonly Dictionary<string, string> bootValues = new Dictionary<string, string>(StringComparer.Ordinal);
         private string recordedStamp;
+        private readonly List<string> inProcessStamps = new List<string>();   // earlier recorded stamps replaced by in-process saves (fingerprints still valid)
+        private int inProcessFollowed;
 
         public SettingsApi(AdminApi api)
         {
@@ -78,7 +81,11 @@ namespace McvsOffline.Server.Services.Admin
             body["file"] = Settings.FilePath;
             body["fallback"] = Settings.IsFallback;
             body["error"] = Settings.LoadError;
-            lock (writeGate) body["fingerprint"] = recordedStamp;
+            lock (writeGate)
+            {
+                FollowInProcessSaves();
+                body["fingerprint"] = recordedStamp;
+            }
             body["restartPending"] = ToObjects(RestartPending());
 
             var groups = new List<object>();
@@ -131,6 +138,20 @@ namespace McvsOffline.Server.Services.Admin
                 presets.Add(p);
             }
             body["presets"] = presets;
+
+            // Build 37: the new page's layout (tabs, sections, master switches with their state); groups and presets above stay
+            // as they were for an older page (docs/design/settings-page.md §4.4).
+            string platform = host == null ? null : host.Platform;
+            body["layout"] = SettingsLayout.Describe(platform, key =>
+            {
+                SettingDefinition def = SettingsSchema.Find(key);
+                if (def == null) return null;
+                string ignored;
+                return SettingsSchema.Read(def, Settings, out ignored);
+            });
+            // How many starts the diagnostics mode still runs (host-written, read-only): the page's "2 starts left".
+            object startsLeft = Settings.Get(Settings.DiagnosticsModeStartsLeftKey);
+            body["diagnosticsModeStartsLeft"] = startsLeft is long ? startsLeft : startsLeft is double ? (object)(long)(double)startsLeft : null;
             return body;
         }
 
@@ -248,9 +269,10 @@ namespace McvsOffline.Server.Services.Admin
                 // 3. The file on disk must still be the one this module last saw.
                 bool force = JsonValue.GetBool(body, "force");
                 string fingerprint = JsonValue.GetString(body, "fingerprint");
+                FollowInProcessSaves();
                 string onDisk = DiskStamp();
                 bool changedOnDisk = onDisk != recordedStamp;
-                bool stale = fingerprint != null && fingerprint != recordedStamp;
+                bool stale = fingerprint != null && fingerprint != recordedStamp && !inProcessStamps.Contains(fingerprint);
                 string overwrittenCopy = null;
                 if ((changedOnDisk || stale) && !force)
                 {
@@ -298,7 +320,7 @@ namespace McvsOffline.Server.Services.Admin
                     api.Log.Error("admin: saving settings.json failed", ex);
                     return AdminJson.Error(HttpStatus.InternalServerError, "save_failed", "settings.json could not be saved: " + ex.Message);
                 }
-                recordedStamp = DiskStamp();
+                TakeOwnWrite();
 
                 // 6. The answer, and one log line per change.
                 var applied = new List<object>();
@@ -437,7 +459,7 @@ namespace McvsOffline.Server.Services.Admin
                     api.Log.Error("admin: repairing settings.json failed", ex);
                     return AdminJson.Error(HttpStatus.InternalServerError, "save_failed", "settings.json could not be repaired: " + ex.Message);
                 }
-                recordedStamp = DiskStamp();
+                TakeOwnWrite();
                 string name = moved == null ? null : Path.GetFileName(moved);
                 api.Log.Warn("admin: the unreadable settings.json was moved aside" + (name == null ? "" : " to " + name)
                              + "; the defaults were saved (the host adds its keys at the next start)");
@@ -525,19 +547,48 @@ namespace McvsOffline.Server.Services.Admin
         /// <summary>"&lt;length&gt;:&lt;last-write ticks&gt;" of settings.json, "missing" or "unknown".</summary>
         private string DiskStamp()
         {
-            string path = Settings.FilePath;
-            if (path == null) return "unknown";
-            try
-            {
-                if (!System.IO.File.Exists(path)) return "missing";
-                return new FileInfo(path).Length.ToString(CultureInfo.InvariantCulture) + ":"
-                       + System.IO.File.GetLastWriteTimeUtc(path).Ticks.ToString(CultureInfo.InvariantCulture);
-            }
-            catch (Exception)
-            {
-                return "unknown";
-            }
+            return Settings.StampOf(Settings.FilePath);
         }
+
+        /// <summary>
+        /// Build 37 (the owner's build-36 log: the game's PERFORMANCE page saved <c>graphics.msaa</c>, then the page's Save got 409
+        /// "edited outside the page", a WARN and a needless .bak): a file whose stamp is the one this process's own last save left
+        /// (<see cref="Settings.LastSaveStamp"/>: the game's settings menu, the host) is taken as the recorded one; the stamps it
+        /// replaces stay valid as page fingerprints (the page sends only its changed keys, and the in-process write is already in
+        /// the same <see cref="Settings"/> object, so nothing is lost). 409 stays for a file changed outside the process. Under
+        /// <see cref="writeGate"/>.
+        /// </summary>
+        private void FollowInProcessSaves()
+        {
+            string onDisk = DiskStamp();
+            if (onDisk == recordedStamp || onDisk != Settings.LastSaveStamp) return;
+            RememberInProcess(recordedStamp);
+            recordedStamp = onDisk;
+            inProcessFollowed++;
+            api.Log.Info("admin: settings.json was saved by the game (its own settings menu or the host) since the page's last look: not a change outside the page");
+        }
+
+        /// <summary>
+        /// After this module's own write (a Save, forced or not, or a Repair): the new file is the reference, and the fingerprints
+        /// remembered from in-process saves are dropped. Otherwise a page loaded before the game's own save, then left open while
+        /// another page session saved, would still pass with its old fingerprint and overwrite that session's values (build-37
+        /// review). Under <see cref="writeGate"/>.
+        /// </summary>
+        private void TakeOwnWrite()
+        {
+            recordedStamp = DiskStamp();
+            inProcessStamps.Clear();
+        }
+
+        private void RememberInProcess(string stamp)
+        {
+            if (stamp == null || inProcessStamps.Contains(stamp)) return;
+            inProcessStamps.Add(stamp);
+            if (inProcessStamps.Count > 16) inProcessStamps.RemoveAt(0);
+        }
+
+        /// <summary>Tests: how often the recorded stamp followed a save made elsewhere in the process.</summary>
+        internal int InProcessFollowed { get { lock (writeGate) return inProcessFollowed; } }
 
         /// <summary>Copies settings.json to settings.json.bak-&lt;yyyyMMddTHHmmssZ&gt; (newest 3 kept); its name, or null.</summary>
         private string KeepOverwrittenCopy()

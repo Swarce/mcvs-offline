@@ -241,10 +241,12 @@ class Page {
       },
       getAttribute: (name) => node.attr(String(name).toLowerCase()),
       addEventListener: (type, fn) => {
-        if (['click', 'change', 'input'].indexOf(type) < 0) page.surface('addEventListener', type);
+        if (['click', 'change', 'input', 'scroll'].indexOf(type) < 0) page.surface('addEventListener', type);
         (node.listeners[type] = node.listeners[type] || []).push(fn);
       },
       select: () => { page.selected = node; },
+      // Layout reads (build 37: the selection lens, the shell fit, the dialog's origin): nothing is laid out here.
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }),
       focus: () => { page.focused = node; },
     };
     p = new Proxy({}, {
@@ -260,7 +262,10 @@ class Page {
           case 'checked': return node.props.checked !== undefined ? node.props.checked : node.attrs.has('checked');
           case 'disabled': return node.props.disabled !== undefined ? node.props.disabled : node.attrs.has('disabled');
           case 'scrollTop': return node.scrollTop;
-          case 'offsetTop': return 0;
+          case 'offsetTop': case 'offsetLeft': case 'offsetWidth': case 'offsetHeight':
+          case 'clientWidth': case 'clientHeight': case 'scrollHeight': return 0;
+          case 'offsetParent': return null;
+          case 'scrollLeft': return node.scrollLeft || 0;
           case 'firstChild': return page.wrap(node.children[0] || null);
           default: return page.surface('Element', k);
         }
@@ -280,6 +285,7 @@ class Page {
           case 'checked': node.props.checked = !!v; return true;
           case 'disabled': node.props.disabled = !!v; return true;
           case 'scrollTop': node.scrollTop = Number(v) || 0; return true;
+          case 'scrollLeft': node.scrollLeft = Number(v) || 0; return true;
           case 'innerHTML':
             if (v !== '') throw new Error('innerHTML may only be cleared (design §2.3)');
             for (const c of node.children) c.parent = null;
@@ -334,6 +340,7 @@ class Page {
       createElement: (tag) => page.wrap(new Node(String(tag).toLowerCase())),
       createTextNode: (text) => page.wrap(new Node('#text', String(text))),
       addEventListener: (type, fn) => {
+        if (type === 'touchstart') return; // only makes :active work on Android (no behaviour of its own)
         if (type !== 'visibilitychange') page.surface('document.addEventListener', type);
         page.listeners.visibilitychange.push(fn);
       },
@@ -404,6 +411,7 @@ class Page {
       document: strict('document', Object.assign(doc, { get hidden() { return false; } })),
       window: strict('window', {
         addEventListener: (type, fn) => {
+          if (type === 'resize') return; // the window never changes size here
           if (type !== 'popstate') page.surface('window.addEventListener', type);
           page.listeners.popstate.push(fn);
         },
@@ -551,10 +559,15 @@ class Page {
 
   el(id) { return this.byId(id); }
 
+  // Shown: no ancestor with display: none, and none in the hidden or leaving state of the page's materialize classes
+  // (the Save bar and the dialog stay in the DOM while hidden; build 37).
   isShown(id) {
     let n = typeof id === 'string' ? this.byId(id) : id;
     if (!n) return false;
-    for (; n && n.tag !== '#document'; n = n.parent) if (n.style.display === 'none') return false;
+    for (; n && n.tag !== '#document'; n = n.parent) {
+      if (n.style.display === 'none') return false;
+      if (/(^|\s)is-(hidden|leaving)(\s|$)/.test(n.attr('class') || '')) return false;
+    }
     return !!n;
   }
 
@@ -694,14 +707,25 @@ function httpGet(url, jar) {
 
 // ------------------------------------------------------------------ the scenario (§10.5)
 
+const SCREENS = ['home', 'settings', 'saves', 'logs', 'more'];
+
 async function screenCheck(p, screen, ok, what) {
   await p.tap('nav-' + screen);
   check(p.isShown('screen-' + screen), p.label + ': #screen-' + screen + ' not shown after #nav-' + screen);
-  for (const other of ['status', 'settings', 'saves', 'logs', 'actions', 'about']) {
+  for (const other of SCREENS) {
     if (other !== screen) check(!p.isShown('screen-' + other), p.label + ': #screen-' + other + ' still shown on ' + screen);
   }
   check(ok(), p.label + ': screen ' + screen + ' did not render ' + what);
   log('  screen ' + screen + ' rendered');
+}
+
+const checked = (p, id) => { const n = p.el(id); return n ? n.attr('aria-checked') : null; };
+const rootClass = (p) => p.el('root').attr('class') || '';
+
+// The stepper's + next to the value button #id.
+function plusOf(p, id) {
+  const v = p.el(id);
+  return v && v.parent.children[v.parent.children.indexOf(v) + 1];
 }
 
 async function fullRun(url, jar, mode, fx) {
@@ -714,63 +738,106 @@ async function fullRun(url, jar, mode, fx) {
   check(!p.isShown('banner-error'), 'run 1: #banner-error shown');
   check(jar.cookies.mcvs_s, 'run 1: no mcvs_s cookie after the session exchange');
   check(p.requests.some((r) => r.method === 'POST' && r.url === '/_mcvs/api/v1/session' && r.status === 200), 'run 1: POST session did not succeed');
-  check(p.isShown('screen-status') && /Server/.test(p.text('status-body')), 'run 1: the status screen did not render');
+  check(p.isShown('screen-home') && /Server/.test(p.text('status-body')), 'run 1: the Home screen did not render the status');
+  check(/MCVS Encore build [0-9]+/.test(p.text('status-body')) && !/dev/.test(p.text('status-body').split('Server')[0]), 'run 1: the status heading does not say "MCVS Encore build N"');
+  check(/^build [0-9]+$/.test(p.text('hbuild')) && p.text('conn-text') === 'Connected', 'run 1: the header says "' + p.text('hbuild') + '", "' + p.text('conn-text') + '"');
+  check(p.el('home-top').children.length > 0, 'run 1: Home has no status at a glance');
 
   // Every screen.
-  await screenCheck(p, 'settings', () => !!p.el('set-instantBots') && !!p.el('grp-gameplay'), '#set-instantBots / #grp-gameplay');
+  await screenCheck(p, 'settings', () => !!p.el('set-instantBots') && !!p.el('tab-gameplay'), '#set-instantBots / #tab-gameplay');
   await screenCheck(p, 'saves', () => p.text('saves-current').length > 10, '#saves-current');
   await screenCheck(p, 'logs', () => p.el('logs-files').children.length > 0, '#logs-files');
-  await screenCheck(p, 'actions', () => !!p.el('action-files'), '#action-files');
-  await screenCheck(p, 'about', () => p.text('about-ua') === UA && p.text('about-version') !== '–', '#about-ua / #about-version');
-  await screenCheck(p, 'status', () => /Player/.test(p.text('status-body')), '#status-body');
+  await screenCheck(p, 'more', () => !!p.el('action-files') && p.text('about-ua') === UA && /^MCVS Encore build [0-9]+$/.test(p.text('about-version')),
+                    '#action-files / #about-ua / #about-version (MCVS Encore build N)');
+  await screenCheck(p, 'home', () => /Player/.test(p.text('status-body')), '#status-body');
   if (mode === 'fixtures') {
     check(/Notifications\s*not allowed yet; the game asks once at the main menu/.test(p.text('status-body')), 'fixtures: no notification row');
     check(/Graphics\s*graphics\.profile high, forced HighGPU/.test(p.text('status-body')), 'fixtures: no graphics row');
     check(/HD textures\s*PC textures \(tiers 1-2\), 1750 files installed/.test(p.text('status-body')), 'fixtures: no HD textures row');
     check(/Restart via\s*game \(Android 13\+: may only close the game; then start it again yourself\)/.test(p.text('status-body')),
           'fixtures: the Restart via row does not say the game may only close (Android 13+)');
+    check(/Player0815/.test(p.text('home-top')) && /warning or error/.test(p.text('home-top')), 'fixtures: Home at a glance reads ' + p.text('home-top').slice(0, 200));
   }
   check((mode === 'fixtures' ? /Cosmetic crate\s*guard \(live ops are off\)/ : /Cosmetic crate\s*(dormant|guard|active)/).test(p.text('status-body')),
     'run 1: Status does not show the Cosmetic crate phase');
+  await p.tap('status-details');
+  check(p.isShown('status-body'), 'run 1: Details did not open the status');
   await p.tap('status-storage');
   check(/Total/.test(p.text('status-storage-body')), 'run 1: storage usage not shown');
 
-  // Settings: every group tab, the presets, then a change, the Back guard, Save.
+  // Settings: every tab of the layout (feature tabs, fine-tune tabs, Advanced, Developer).
   await p.tap('nav-settings');
-  const tabs = p.el('settings-tabs').children.map((c) => c.attr('id'));
-  for (const g of ['grp-gameplay', 'grp-economy', 'grp-unlocks', 'grp-liveops', 'grp-diagnostics', 'grp-advanced']) {
-    check(tabs.indexOf(g) >= 0, 'run 1: group tab #' + g + ' missing (have ' + tabs.join(', ') + ')');
+  const tabs = p.el('ptrack').children.map((c) => c.attr('id')).filter((id) => id && /^tab-/.test(id));
+  for (const t of ['tab-gameplay', 'tab-progress', 'tab-system', 'tab-bots', 'tab-economy', 'tab-menus', 'tab-advanced', 'tab-developer']) {
+    check(tabs.indexOf(t) >= 0, 'run 1: settings tab #' + t + ' missing (have ' + tabs.join(', ') + ')');
+    check(p.el('h' + t) && p.el('s' + t), 'run 1: #' + t + ' has no header (#h' + t + ') or sidebar (#s' + t + ') twin');
   }
   for (const id of tabs) {
     await p.tap(id);
-    check(p.el('settings-body').children.length > 0, 'run 1: group ' + id + ' rendered nothing');
+    check(p.el('settings-body').children.length > 0, 'run 1: tab ' + id + ' rendered nothing');
+    check(p.text('ptitle').length > 0, 'run 1: tab ' + id + ' has no title');
   }
-  if (await p.tap('grp-economy')) {
-    for (const preset of ['preset-standard', 'preset-relaxed', 'preset-fast']) check(p.el(preset), 'run 1: ' + preset + ' missing');
-    // The presets own the five multipliers only: a pending crate edit survives one (and a multiplier Relaxed leaves out
-    // goes back to its default).
-    const items = p.el('set-economy-collector-itemsPerCrate');
-    const plus = items && items.parent.children[items.parent.children.indexOf(items) + 1];
-    if (check(plus, 'run 1: no + next to #set-economy-collector-itemsPerCrate')) await p.tap(plus, 'itemsPerCrate +1');
-    const credits = p.el('set-economy-creditsMultiplier');
-    const creditsPlus = credits && credits.parent.children[credits.parent.children.indexOf(credits) + 1];
-    if (check(creditsPlus, 'run 1: no + next to #set-economy-creditsMultiplier')) await p.tap(creditsPlus, 'creditsMultiplier +0.1');
-    await p.tap('preset-relaxed');
-    check(p.text('set-economy-versusCoinsMultiplier') === '2.0', 'run 1: preset Relaxed did not fill VersusCoins (' + p.text('set-economy-versusCoinsMultiplier') + ')');
-    check(p.text('set-economy-creditsMultiplier') === '1.0', 'run 1: preset Relaxed left Credits at ' + p.text('set-economy-creditsMultiplier') + ', not its default');
-    check(p.text('set-economy-collector-itemsPerCrate') === '6', 'run 1: preset Relaxed changed the items per crate (' + p.text('set-economy-collector-itemsPerCrate') + ', not the edited 6)');
-    const crate = p.el('set-economy-collector-enabled');
-    check(crate && crate.props.checked !== false, 'run 1: preset Relaxed switched the Cosmetic crate off');
-    check(!p.backCloses(), 'run 1: a pending preset edit left no history entry for Back');
-    await p.tap('settings-discard');
-    check(p.disabled(p.el('settings-save')), 'run 1: Save enabled after Discard');
-    // Nothing left to lose: the page takes its entry off again, so hardware Back closes the browser (§2.1, C18).
-    check(p.backCloses(), 'run 1: after Discard hardware Back would not close the browser (' + p.index + ' entries above the page)');
-  }
+  check(!p.isShown('settings-back'), 'run 1: a back link without a "Fine-tune" link');
+
+  // Rewards pace (a preset choice on Progress) fills the five multipliers on Economy; the crate's keys stay.
+  await p.tap('tab-economy');
+  if (check(plusOf(p, 'set-economy-collector-itemsPerCrate'), 'run 1: no + next to #set-economy-collector-itemsPerCrate')) await p.tap(plusOf(p, 'set-economy-collector-itemsPerCrate'), 'itemsPerCrate +1');
+  if (check(plusOf(p, 'set-economy-creditsMultiplier'), 'run 1: no + next to #set-economy-creditsMultiplier')) await p.tap(plusOf(p, 'set-economy-creditsMultiplier'), 'creditsMultiplier +0.1');
+  check(/Custom/.test(p.text('mstat-rewardsPace')), 'run 1: Rewards pace is not Custom after a multiplier left its preset (' + p.text('mstat-rewardsPace') + ')');
+  await p.tap('tab-progress');
+  check(checked(p, 'preset-custom') === 'true', 'run 1: the preset choice does not show Custom');
+  for (const preset of ['preset-standard', 'preset-relaxed', 'preset-fast']) check(p.el(preset), 'run 1: ' + preset + ' missing');
+  await p.tap('preset-relaxed');
+  check(checked(p, 'preset-relaxed') === 'true', 'run 1: Relaxed is not selected after choosing it');
+  check(/^Rewards pace Relaxed filled in/.test(p.text('toast-text')), 'run 1: the preset toast does not name its master (' + p.text('toast-text') + ')');
+  const crate = p.el('set-economy-collector-enabled');
+  check(crate && crate.attr('aria-checked') === 'true', 'run 1: preset Relaxed switched the Cosmetic crate off');
+  // Build 37 review: a master that needs another one that is off reads off and is disabled (it read "on, dimmed").
+  check(checked(p, 'set-liveops-arenaEvents') === 'true' && !p.disabled(p.el('set-liveops-arenaEvents')), 'run 1: Special Events is not on and enabled by default');
+  await p.tap('set-liveops-enabled');
+  check(checked(p, 'set-liveops-arenaEvents') === 'false' && p.disabled(p.el('set-liveops-arenaEvents')) && /Off because Live events is off/.test(p.text('feat-specialEvents')),
+        'run 1: with Live events off, Special Events reads ' + checked(p, 'set-liveops-arenaEvents') + ' (' + p.text('feat-specialEvents').slice(0, 120) + ')');
+  await p.tap('set-liveops-enabled');
+  check(checked(p, 'set-liveops-arenaEvents') === 'true' && !p.disabled(p.el('set-liveops-arenaEvents')), 'run 1: Special Events did not come back with Live events');
+  await p.tap('tab-economy');
+  check(p.text('set-economy-versusCoinsMultiplier') === '2.0', 'run 1: preset Relaxed did not fill VersusCoins (' + p.text('set-economy-versusCoinsMultiplier') + ')');
+  check(p.text('set-economy-creditsMultiplier') === '1.0', 'run 1: preset Relaxed left Credits at ' + p.text('set-economy-creditsMultiplier') + ', not its preset value');
+  check(p.text('set-economy-collector-itemsPerCrate') === '6', 'run 1: preset Relaxed changed the items per crate (' + p.text('set-economy-collector-itemsPerCrate') + ', not the edited 6)');
+  check(!p.backCloses(), 'run 1: a pending preset edit left no history entry for Back');
+  check(p.isShown('savebar') && /unsaved change/.test(p.text('settings-dirty')), 'run 1: the Save bar is not shown with pending edits');
+  await p.tap('settings-discard');
+  check(p.disabled(p.el('settings-save')) && !p.isShown('savebar'), 'run 1: Save enabled or the Save bar shown after Discard');
+  // Nothing left to lose: the page takes its entry off again, so hardware Back closes the browser (§2.1, C18).
+  check(p.backCloses(), 'run 1: after Discard hardware Back would not close the browser (' + p.index + ' entries above the page)');
+
+  // A master switch: off stages its members' off values; a value row dims; one member back on makes it Custom (mixed);
+  // the Custom dialog's "Turn all on" restores the preset values (here the stored ones: nothing left to save).
+  await p.tap('tab-gameplay');
+  check(checked(p, 'sw-dynamicBots') === 'true', 'run 1: Dynamic bots is not on by default (' + checked(p, 'sw-dynamicBots') + ')');
+  await p.tap('sw-dynamicBots');
+  check(checked(p, 'sw-dynamicBots') === 'false', 'run 1: Dynamic bots did not turn off');
+  check(/^[2-9] unsaved changes/.test(p.text('settings-dirty')), 'run 1: turning Dynamic bots off staged ' + p.text('settings-dirty'));
+  check(p.el('htab-bots') && /has changes/.test(p.el('tab-bots').attr('aria-label') || ''), 'run 1: Bot behaviour has no changes dot');
+  const link = [...walk(p.el('settings-body'))].find((n) => n.tag === 'button' && /Fine-tune in Bot behaviour/.test(textOf(n)));
+  if (check(link, 'run 1: no "Fine-tune in Bot behaviour" link')) await p.tap(link);
+  check(p.text('ptitle') === 'Bot behaviour' && p.isShown('settings-back'), 'run 1: the Fine-tune link did not open Bot behaviour with a back link');
+  const dup = p.el('row-embedded-bots-duplicateOperatorChance');
+  check(dup && /\bdim\b/.test(dup.attr('class') || '') && /No effect while Dynamic bots is off/.test(textOf(dup)), 'run 1: the value row does not dim while Dynamic bots is off');
+  check(/Off/.test(p.text('mstat-dynamicBots')), 'run 1: the Bot behaviour status row reads ' + p.text('mstat-dynamicBots'));
+  await p.tap('set-embedded-bots-distinctOperators');
+  await p.tap('settings-back');
+  check(p.text('ptitle') === 'Gameplay', 'run 1: the back link did not return to Gameplay');
+  check(checked(p, 'sw-dynamicBots') === 'mixed' && /Custom: [0-9]+ of [0-9]+ parts off/.test(p.text('feat-dynamicBots')),
+        'run 1: one member on does not make Dynamic bots Custom (' + checked(p, 'sw-dynamicBots') + ', ' + p.text('feat-dynamicBots').slice(0, 160) + ')');
+  await p.tap('sw-dynamicBots');
+  check(p.isShown('dialog') && /partly on/.test(p.text('dialog-title')) && p.button('dialog-buttons', 'Turn all off'), 'run 1: a Custom master did not ask (Turn all on / Turn all off / Keep)');
+  await p.tap('dialog-ok', 'Turn all on');
+  check(checked(p, 'sw-dynamicBots') === 'true' && /No changes/.test(p.text('settings-dirty')), 'run 1: "Turn all on" did not restore the stored values (' + p.text('settings-dirty') + ')');
+  check(p.backCloses(), 'run 1: after "Turn all on" hardware Back would not close the browser');
+
+  // The Back guard on a plain switch, then Save.
   const pushesBefore = p.pushes;
-  await p.tap('grp-gameplay');
-  const instant = p.el('set-instantBots');
-  const before = instant && instant.props.checked !== undefined ? instant.props.checked : instant && instant.attrs.has('checked');
+  const before = checked(p, 'set-instantBots') === 'true';
   await p.tap('set-instantBots');
   check(p.pushes === pushesBefore + 1, 'run 1: a pending setting edit pushed ' + (p.pushes - pushesBefore) + ' history entries, not 1');
   check(!p.disabled(p.el('settings-save')), 'run 1: Save disabled with a pending edit');
@@ -785,12 +852,31 @@ async function fullRun(url, jar, mode, fx) {
   if (p.isShown('dialog')) await p.tap('dialog-ok', 'confirm the save');
   check(/No changes/.test(p.text('settings-dirty')), 'run 1: settings still dirty after Save (' + p.text('settings-dirty') + ')');
   check(/Saved/.test(p.text('toast-text')), 'run 1: no "Saved" toast (' + p.text('toast-text') + ')');
-  const after = p.el('set-instantBots');
-  check(after && after.props.checked === !before, 'run 1: #set-instantBots does not show the saved value');
+  check(checked(p, 'set-instantBots') === String(!before), 'run 1: #set-instantBots does not show the saved value');
   // C18: edit, Back, Stay, Save, Back closes the browser (the entry is gone after the save).
   check(p.backCloses(), 'run 1: after Save hardware Back would not close the browser (' + p.index + ' entries above the page)');
 
+  // Appearance and Motion: previewed at once (body classes), saved to admin.appearance and admin.motion.
+  await p.tap('tab-system');
+  await p.tap('set-admin-appearance-frosted');
+  check(p.text('set-admin-motion-auto') === 'Automatic', 'run 1: Motion\'s first choice reads "' + p.text('set-admin-motion-auto') + '", not "Automatic"');
+  await p.tap('set-admin-motion-reduced');
+  check(/\bap-frosted\b/.test(rootClass(p)) && /\bmo-reduced\b/.test(rootClass(p)), 'run 1: Appearance/Motion not previewed (' + rootClass(p) + ')');
+  await p.tap('settings-save');
+  check(/No changes/.test(p.text('settings-dirty')) && /\bap-frosted\b/.test(rootClass(p)), 'run 1: Appearance not kept after Save (' + rootClass(p) + ')');
+  if (mode === 'fixtures') check(fx.state.values['admin.appearance'] === 'frosted' && fx.state.values['admin.motion'] === 'reduced', 'fixtures: the page keys were not saved');
+
+  // A master with a restart member, saved: the restart banner and the header pill.
+  await p.tap('tab-gameplay');
+  await p.tap('sw-dynamicBots');
+  await p.tap('settings-save');
+  check(p.isShown('banner-restart') && /after a restart/.test(p.text('banner-restart-text')), 'run 1: no restart banner after saving Dynamic bots off');
+  check(/\bon\b/.test(p.el('pill').attr('class') || '') && /^[1-9][0-9]*$/.test(p.text('pill-n')), 'run 1: the header pill does not show the restart count');
+
   // A dialog (the confirmation of a risky setting): Back closes it and keeps the edit; Discard then leaves no entry.
+  await p.tap('tab-developer');
+  check(!p.el('set-devMenu'), 'run 1: the Developer tab is not collapsed when it opens');
+  await p.tap('dev-open');
   await p.tap('set-devMenu');
   await p.tap('settings-save');
   if (check(p.isShown('dialog'), 'run 1: enabling the cheat menu did not ask first')) {
@@ -803,7 +889,7 @@ async function fullRun(url, jar, mode, fx) {
   check(p.backCloses(), 'run 1: after the dialog and Discard Back would not close the browser');
   // The browser's Forward button onto the old entry: the page takes it off again.
   if (await p.forward()) check(p.backCloses(), 'run 1: Forward onto the page\'s old entry left it there');
-  log('  settings: instantBots ' + before + ' -> ' + !before + ', Back guard and Save ok');
+  log('  settings: tabs, presets, master off/Custom/Turn all on, instantBots ' + before + ' -> ' + !before + ', Appearance, Back guard and Save ok');
 
   // Logs: open a file, filter, then build the zip.
   await p.tap('nav-logs');
@@ -816,13 +902,15 @@ async function fullRun(url, jar, mode, fx) {
     await p.tap('logs-back');
   }
   await p.tap('logs-tab-share');
+  check(/\bpri\b/.test(p.el('logs-build').attr('class') || ''), 'run 1: Build the zip is not the tinted action before the zip exists');
   await p.tap('logs-build');
   check(/\.zip/.test(p.text('logs-built')), 'run 1: the zip was not built (' + p.text('logs-built') + ')');
   await p.tap('logs-tab-view');
   log('  logs: viewer, filter, copy and zip ok');
 
-  // Saves: export as text in Discord-sized parts, then paste them back (two pastes).
+  // Saves: the backup settings rows, then export as text in Discord-sized parts and paste them back (two pastes).
   await p.tap('nav-saves');
+  check(!!p.el('set-storage-backups-keep') && !!p.el('set-storage-backups-intervalMinutes'), 'run 1: the backup settings are not on Saves');
   await p.tap('saves-open-export');
   await p.choose('export-partsize', '1900');
   await p.tap('export-copy');
@@ -863,10 +951,9 @@ async function fullRun(url, jar, mode, fx) {
   }
   if (mode === 'fixtures') await fixtureExtras(p, fx);
 
-  await p.tap('nav-actions');
+  await p.tap('nav-more');
   await p.tap('action-files');
   check(p.isShown('action-files-body') && p.text('action-files-body').length > 10, 'run 1: "Where are my files" is empty');
-  await p.tap('nav-about');
 
   check(!p.isShown('banner-error'), 'run 1: #banner-error shown at the end');
   check(!p.isShown('dialog') && p.backCloses(), 'run 1: with nothing open or unsaved, hardware Back would not close the browser at the end ('
@@ -874,12 +961,13 @@ async function fullRun(url, jar, mode, fx) {
   check(p.pageErrorsShown() === null, 'run 1: the page reported errors: ' + p.pageErrorsShown());
   p.close();
 
-  // Activity re-creation: the same URL (used ticket) with the cookie: the session is kept.
+  // Activity re-creation: the same URL (used ticket) with the cookie: the session is kept, and so is the look.
   const p2 = await new Page('run 2 (re-created)', origin, jar).load(url);
   log('run 2: re-creation with the used ticket and the cookie');
   check(!p2.isShown('banner-nosession'), 'run 2: #banner-nosession shown after re-creation');
   check(!p2.disabled(p2.el('nav-settings')), 'run 2: navigation locked after re-creation');
   check(!p2.requests.some((r) => r.url === '/_mcvs/api/v1/session'), 'run 2: the used ticket was sent again although the cookie was valid');
+  check(/\bap-frosted\b/.test(rootClass(p2)) && /\bmo-reduced\b/.test(rootClass(p2)), 'run 2: the saved Appearance/Motion not applied at boot (' + rootClass(p2) + ')');
   check(p2.pageErrorsShown() === null, 'run 2: page errors: ' + p2.pageErrorsShown());
   p2.close();
 
@@ -887,9 +975,12 @@ async function fullRun(url, jar, mode, fx) {
   const p3 = await new Page('run 3 (view mode)', origin, new CookieJar()).load(origin + new URL(url).pathname + '#news');
   log('run 3: #news without a cookie');
   check(p3.isShown('banner-viewmode'), 'run 3: #banner-viewmode not shown');
-  check(p3.isShown('screen-about'), 'run 3: the About screen is not shown');
+  check(p3.isShown('screen-about') && !p3.isShown('screen-actions'), 'run 3: About is not shown, or Actions are');
   check(p3.disabled(p3.el('nav-settings')), 'run 3: Settings is not disabled in view mode');
   check(p3.requests.some((r) => r.url === '/_mcvs/api/v1/ping' && r.status === 200), 'run 3: no successful ping in view mode');
+  check(p3.text('conn-text') === 'View only', 'run 3: the header says ' + p3.text('conn-text'));
+  // Build 37 review: no separator before an empty platform ("View only ·").
+  check(p3.text('hplat') !== '' || !p3.isShown('hplat-sep'), 'run 3: a separator before an empty platform');
   check(p3.pageErrorsShown() === null, 'run 3: page errors: ' + p3.pageErrorsShown());
   p3.close();
 
@@ -958,7 +1049,7 @@ async function fixtureExtras(p, fx) {
   // Copy through the hidden textarea, then through the game, while the clipboard API is missing.
   p.options.clipboard = 'command';
   await p.tap('nav-settings');
-  await p.tap('grp-unlocks');
+  await p.tap('tab-menus');
   const copy = p.button('settings-body', 'Copy');
   if (check(copy, 'fixtures: no Copy button for the unlock codes')) {
     const n = p.clipboard.length;
@@ -972,6 +1063,9 @@ async function fixtureExtras(p, fx) {
   await p.tap('nav-logs');
   await p.tap('logs-tab-share');
   await p.tap('logs-build');
+  // Build 37 review: once the zip exists the tint moves to the next step, Share.
+  check(/\bpri\b/.test(p.el('logs-share').attr('class') || '') && !/\bpri\b/.test(p.el('logs-build').attr('class') || ''),
+        'fixtures: the tint did not move from Build the zip to Share (' + p.el('logs-build').attr('class') + ' / ' + p.el('logs-share').attr('class') + ')');
   await p.tap('logs-share');
   check(/within a minute/.test(p.text('logs-built')), 'fixtures: logs share result missing (' + p.text('logs-built') + ')');
   await p.tap('logs-share-text');
@@ -991,7 +1085,7 @@ async function fixtureExtras(p, fx) {
     check(/10:42:39\.123 ERROR/.test(p.text('logs-view')), 'fixtures: game.log times not shown (' + p.text('logs-view').slice(0, 120) + ')');
     await p.tap('logs-back');
   }
-  await p.tap('nav-actions');
+  await p.tap('nav-more');
   await p.tap('action-crm-reload');
   check(/takes effect/.test(p.text('toast-text')), 'fixtures: CRM rebuild not confirmed');
   // Remove HD textures (host.hdInstalled): asks first, turns hd.enabled off, offers the restart that puts the originals back.
@@ -1039,16 +1133,24 @@ async function repairRun(fx) {
   log('run 4: broken settings.json');
   check(p.isShown('screen-settings'), 'run 4: #s=settings did not open Settings');
   check(p.isShown('settings-repairpanel'), 'run 4: the repair panel is not shown');
-  check(!p.isShown('bar-settings'), 'run 4: Save shown with a broken settings.json');
+  check(!p.isShown('settings-normal') && !p.isShown('savebar'), 'run 4: the settings or the Save bar shown with a broken settings.json');
+  // Build 37 review: the settings tabs go while the panel stands in for them (the CSS hides the bars under body.repair; a tab
+  // reached anyway, e.g. through a "Fine-tune" link, keeps the panel and selects nothing).
+  check(/(^|\s)repair(\s|$)/.test(p.el('root').attr('class') || ''), 'run 4: the body has no repair class (the settings tabs stay live)');
+  await p.tap('tab-bots');
+  check(p.isShown('settings-repairpanel') && !p.isShown('settings-normal'), 'run 4: a tab replaced the repair panel');
+  check(p.el('tab-bots').attr('aria-selected') !== 'true', 'run 4: a tab looks selected under the repair panel');
+  check(p.text('ptitle') === 'Settings' && p.text('hscreen') === 'Settings', 'run 4: the repair panel is titled "' + p.text('ptitle') + '" / "' + p.text('hscreen') + '", not Settings');
   await p.tap('settings-showfile');
   check(p.isShown('settings-filetext') && /\*\*\*/.test(p.text('settings-filetext')), 'run 4: the file text is not shown');
   await p.tap('settings-repair');
   await p.tap('dialog-ok', 'move aside');
   check(!p.isShown('settings-repairpanel') && p.isShown('settings-normal'), 'run 4: still broken after the repair');
+  check(!/(^|\s)repair(\s|$)/.test(p.el('root').attr('class') || ''), 'run 4: the repair class stayed after the repair');
   check(/Moved to/.test(p.text('toast-text')), 'run 4: no confirmation of the repair');
   check(p.isShown('banner-restart'), 'run 4: no restart banner after the repair');
   // Copying with no clipboard API and no copy command goes through the game (POST clipboard).
-  await p.tap('grp-unlocks');
+  await p.tap('tab-menus');
   const copy = p.button('settings-body', 'Copy');
   if (check(copy, 'run 4: no Copy button')) {
     await p.tap(copy);
@@ -1078,7 +1180,7 @@ async function windowsRun(fx) {
   await p.tap('nav-saves');
   check(/Play this account on this PC/.test(p.text('saves-accounts')) && !/phone/.test(p.text('saves-accounts')),
         'run 4b: the accounts list says ' + p.text('saves-accounts').slice(0, 200));
-  await p.tap('nav-actions');
+  await p.tap('nav-more');
   await p.tap('action-files');
   check(p.isShown('action-files-body') && !/adb /.test(p.text('action-files-body')), 'run 4b: "Where are my files" shows adb commands');
   check(p.pageErrorsShown() === null, 'run 4b: page errors: ' + p.pageErrorsShown());
@@ -1090,6 +1192,7 @@ async function windowsRun(fx) {
 async function clientRuns(fx) {
   fx.state.client = { storePatch: true, inboxPatch: false, notActive: null };
   const p = await new Page('run 4c (no inbox patch)', fx.origin, new CookieJar()).load(fx.origin + '/_mcvs/ui/#t=' + fx.mintTicket() + '&s=status');
+  check(p.isShown('screen-home'), 'run 4c: s=status (an older name) did not open Home');
   check(p.isShown('banner-inactive') && /without MCVS Encore's 'inbox' patch: opening the inbox freezes the game/.test(p.text('banner-inactive-text')),
         'run 4c: the missing inbox patch banner reads "' + p.text('banner-inactive-text') + '"');
   check(/Game patches\s*missing: inbox \(big unlock codes freeze the inbox\)/.test(p.text('status-body')), 'run 4c: no "Game patches" row');
@@ -1215,7 +1318,7 @@ const OTHER = 'fedcba9876543210fedcba98';
 const ISO = (ms) => new Date(ms).toISOString();
 
 function schema() {
-  const k = (key, label, type, def, apply, extra) => Object.assign({ key, label, help: label + ' (help).', type, default: def, apply, editable: true, confirm: null, confirmWhen: null, backupBefore: null }, extra || {});
+  const k = (key, label, type, def, apply, extra) => Object.assign({ key, label, help: label + ' (help).', summary: label + '.', type, default: def, apply, editable: true, confirm: null, confirmWhen: null, backupBefore: null }, extra || {});
   const num = (lo, hi, step) => ({ min: lo, max: hi, step });
   const cfmEnable = (text) => ({ confirm: text, confirmWhen: 'enable', backupBefore: 'enable' });
   const season = { confirm: 'Changing this starts a new season now.', confirmWhen: 'any', backupBefore: 'any' };
@@ -1225,6 +1328,9 @@ function schema() {
       k('devMenu', 'Developer cheat menu', 'bool', false, 'restart', cfmEnable('Cheats can damage your profile. A backup of your save is made now.')),
       k('leaderboards.virtualPlayers', 'Leaderboard opponents', 'bool', true, 'live'),
       k('geo.country', 'Country', 'string', 'US', 'restart', { pattern: '^[A-Z]{2}$', maxLength: 2 }),
+      k('embedded.bots.distinctOperators', 'Bots play different operators', 'bool', true, 'restart'),
+      k('embedded.bots.emotes', 'Bot emotes', 'enum', 'normal', 'restart', { options: ['off', 'calm', 'normal', 'lively'] }),
+      k('embedded.bots.duplicateOperatorChance', 'Chance of a repeated operator', 'number', 0.02, 'restart', num(0, 1, 0.01)),
     ] },
     { id: 'graphics', label: 'Graphics', keys: [
       k('hd.enabled', 'HD textures', 'bool', true, 'restart'),
@@ -1247,6 +1353,7 @@ function schema() {
     ] },
     { id: 'liveops', label: 'Live ops', keys: [
       k('liveops.enabled', 'Live events', 'bool', true, 'menu'),
+      k('liveops.arenaEvents', 'Special Events', 'bool', true, 'menu'),
       k('liveops.seasonDays', 'Season length (days)', 'int', 7, 'menu', Object.assign(num(1, 28, 1), season)),
       k('liveops.seasonStart', 'Season anchor (UTC)', 'string', '2024-01-01T00:00:00Z', 'menu', Object.assign({ pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$', maxLength: 20 }, season)),
       k('liveops.dailyResetHour', 'Daily reset hour (UTC)', 'int', 0, 'menu', num(0, 23, 1)),
@@ -1260,12 +1367,59 @@ function schema() {
       k('gameLog.levels', 'Game log levels', 'tokens', 'error warning', 'restart', { options: ['error', 'warning', 'info', 'debug'] }),
       k('gameLog.file', 'Copy the game log', 'bool', true, 'restart'),
     ] },
+    { id: 'page', label: 'This page', keys: [
+      k('admin.appearance', 'Appearance', 'enum', 'glass', 'live', { options: ['glass', 'frosted', 'solid'] }),
+      k('admin.motion', 'Motion', 'enum', 'auto', 'live', { options: ['auto', 'full', 'reduced'] }),
+    ] },
     { id: 'advanced', label: 'Advanced', keys: [
       { key: 'port', label: 'Port', type: 'int', editable: false, value: 51780 },
       { key: 'superPassword', label: 'Super password', type: 'string', editable: false, display: '•••• (default)' },
       { key: 'crm.overlay', label: 'CRM overlay', type: 'object', editable: false, display: 'not set' },
     ] },
   ];
+}
+
+// The layout of GET settings (SettingsLayout.cs) for the fixture keys: feature tabs with masters, fine-tune tabs, the
+// Saves screen's backup rows, Advanced and Developer. The page renders from it; the live run gets the server's own.
+function fixtureLayout() {
+  const T = (id, label, kind, sections, extra) => Object.assign({ id, label, kind, help: null, sections }, extra || {});
+  const S = (id, label, rows) => ({ id, label, help: null, rows: rows.map((r) => (typeof r === 'string' ? { key: r } : r)) });
+  const M = (master, key) => (key ? { master, key } : { master });
+  const eco = ['economy.versusCoinsMultiplier', 'economy.creditsMultiplier', 'economy.xpMultiplier', 'economy.priceMultiplier', 'crm.dailyCapMultiplier'];
+  const tabs = [
+    T('gameplay', 'Gameplay', 'feature', [S('main', null, ['instantBots', M('dynamicBots'), 'leaderboards.virtualPlayers'])]),
+    T('progress', 'Progress', 'feature', [S('main', null, [M('rewardsPace'), 'economy.collector.enabled', M('liveEvents', 'liveops.enabled'), M('specialEvents', 'liveops.arenaEvents'), 'unlockAll'])]),
+    T('system', 'System', 'feature', [S('main', null, [M('autoBackups'), 'hd.enabled']), S('page', 'This page', ['admin.appearance', 'admin.motion'])]),
+    T('bots', 'Bot behaviour', 'finetune', [S('operators', 'Operators', ['embedded.bots.distinctOperators', 'embedded.bots.duplicateOperatorChance']), S('emotes', 'Emotes', ['embedded.bots.emotes'])]),
+    T('economy', 'Economy', 'finetune', [S('multipliers', 'Multipliers', eco), S('crate', 'Cosmetic crate', ['economy.collector.itemsPerCrate'])]),
+    T('liveops', 'Live ops', 'finetune', [S('seasons', 'Seasons', ['liveops.seasonDays', 'liveops.seasonStart', 'liveops.dailyResetHour']), S('weekly', 'Weekly events', ['liveops.modifiers', 'liveops.difficulty'])]),
+    T('menus', 'Menus & codes', 'finetune', [S('codes', 'Redeem codes', ['assets.couponsEnabled', 'crm.redeemCoupons']), S('openPage', 'Opening this page', ['admin.redeemCode']), S('region', 'Region', ['geo.country'])]),
+    T('diagnostics', 'Diagnostics', 'finetune', [S('logFiles', 'Log files', ['logging.fileLevel', 'gameLog.file'])]),
+    T('saves', 'Backups', 'screen', [S('backups', 'Backup settings', ['storage.backups.keep', 'storage.backups.intervalMinutes'])], { screen: 'saves' }),
+    T('advanced', 'Advanced', 'readonly', [S('network', 'Network', ['port']), S('login', 'Game server login', ['superPassword']), S('store', 'Store and CRM', ['crm.overlay'])]),
+    T('developer', 'Developer', 'developer', [S('testing', null, ['devMenu', 'gameLog.levels', 'unlocks.batchSize'])]),
+  ];
+  const mem = (key, on, off, extra) => Object.assign({ key, on, off, counts: true }, extra || {});
+  const masters = [
+    { id: 'dynamicBots', label: 'Dynamic bots', help: 'Bots of their own.', kind: 'switch', apply: 'restart', fineTune: 'bots', fineTuneSection: 'operators', requires: null, offNote: null,
+      members: [mem('embedded.bots.distinctOperators', true, false), mem('embedded.bots.emotes', 'normal', 'off', { onValues: ['calm', 'lively'] })],
+      values: ['embedded.bots.duplicateOperatorChance'] },
+    { id: 'rewardsPace', label: 'Rewards pace', help: 'How fast you earn.', kind: 'preset', apply: 'menu', fineTune: 'economy', fineTuneSection: 'multipliers', requires: null, offNote: null,
+      members: eco.map((key) => mem(key, 1.0, null)), values: [], presets: ['standard', 'relaxed', 'fast'] },
+    { id: 'liveEvents', label: 'Live events', help: 'Seasons and events.', kind: 'switch', apply: 'menu', fineTune: 'liveops', fineTuneSection: 'seasons', requires: null, offNote: 'Off also stops the Special Events.',
+      members: [mem('liveops.enabled', true, false)], values: ['liveops.seasonDays'] },
+    { id: 'specialEvents', label: 'Special Events', help: 'A new Arena mode every few hours.', kind: 'switch', apply: 'menu', fineTune: 'liveops', fineTuneSection: 'seasons', requires: 'liveEvents', offNote: null,
+      members: [mem('liveops.arenaEvents', true, false)], values: [] },
+    { id: 'autoBackups', label: 'Automatic backups', help: 'Backups of your save.', kind: 'switch', apply: 'live', fineTune: 'saves', fineTuneSection: 'backups', requires: null, offNote: null,
+      members: [mem('storage.backups.keep', 20, 0, { onMin: 1 })], values: ['storage.backups.intervalMinutes'] },
+  ];
+  const keys = {};
+  for (const t of tabs) for (const s of t.sections) for (const r of s.rows) if (r.key) keys[r.key] = { tab: t.id, section: s.id };
+  for (const m of masters) {
+    for (const x of m.members) keys[x.key] = Object.assign(keys[x.key] || {}, { master: m.id, role: 'member' });
+    for (const v of m.values) keys[v] = Object.assign(keys[v] || {}, { master: m.id, role: 'value' });
+  }
+  return { version: 1, stateRule: 'fixture', tabs, masters, keys };
 }
 
 function startFixtures(html) {
@@ -1307,13 +1461,15 @@ function startFixtures(html) {
     groups: groups.map((g) => ({ id: g.id, label: g.label, keys: g.keys.map((k) => Object.assign({}, k, k.editable ? { value: state.values[k.key] } : {})) })),
     presets: [
       { id: 'standard', label: 'Standard', values: { 'economy.versusCoinsMultiplier': 1, 'economy.creditsMultiplier': 1, 'economy.xpMultiplier': 1, 'economy.priceMultiplier': 1, 'crm.dailyCapMultiplier': 1 } },
-      { id: 'relaxed', label: 'Relaxed', values: { 'economy.versusCoinsMultiplier': 2, 'economy.priceMultiplier': 0.5 } },
-      { id: 'fast', label: 'Fast', values: { 'economy.versusCoinsMultiplier': 5 } },
+      { id: 'relaxed', label: 'Relaxed', values: { 'economy.versusCoinsMultiplier': 2, 'economy.creditsMultiplier': 1, 'economy.xpMultiplier': 1, 'economy.priceMultiplier': 0.5, 'crm.dailyCapMultiplier': 1 } },
+      { id: 'fast', label: 'Fast', values: { 'economy.versusCoinsMultiplier': 5, 'economy.creditsMultiplier': 1, 'economy.xpMultiplier': 1, 'economy.priceMultiplier': 1, 'crm.dailyCapMultiplier': 1 } },
     ],
+    layout: fixtureLayout(),
+    diagnosticsModeStartsLeft: null,
   });
   const caps = { openPage: true, shareFile: true, saveToDownloads: true, shareText: true, clipboard: true, toast: true, save: true, exit: true };
   const statusBody = (storage) => ({
-    version: '0.1.0-dev', build: '9',
+    version: '9', build: '9', display: 'MCVS Encore build 9',
     server: { started: ISO(started), uptimeSeconds: Math.round((Date.now() - started) / 1000) + 3600, instance: 'mcvs1a2b3c4d', port, bind: '127.0.0.1', lanMode: false, hostCheck: true, dataDir: '/storage/emulated/0/Android/data/com.gameloft.android.ANMP.GloftMVHM/files/McvsOffline', dataPack: '/storage/emulated/0/Android/data/com.gameloft.android.ANMP.GloftMVHM/files/Data' },
     host: { platform: state.platform, sdkInt: state.platform === 'android' ? 36 : null, deviceId: 'dev', logsDir: '/storage/emulated/0/Android/data/com.gameloft.android.ANMP.GloftMVHM/files/McvsOffline/logs', fallbackLogsDir: null, publicLogsDir: '/storage/emulated/0/Download/MCVS-Offline', mirror: 'active, 3 files, last copy 12 s ago', watchdog: 'game thread tid 1234, paused for the page', browser: 'initialized', browserOpen: true, freeBytes: 12345678901, gameCredential: 'anonymous:a1b2…f9e8', restartVia: 'game', missingJni: [], capabilities: caps,
             relaunchUnconfirmed: true, notifications: 'not allowed yet; the game asks once at the main menu',

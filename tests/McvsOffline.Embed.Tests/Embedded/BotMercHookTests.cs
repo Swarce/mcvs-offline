@@ -53,6 +53,26 @@ namespace McvsOffline.Embed.Tests.Embedded
             return copy;
         }
 
+        /// <summary>
+        /// Build 37: the data line's DefaultProfile.tx parts. The owner's build-36 log listed the four components with bare type names
+        /// ("/Profile PlayerProfileComponent") and the line still said "profile no, League no, Divisions no, Gears no".
+        /// </summary>
+        [Fact]
+        public void TheDataLineFindsComponentsWithBareOrFullTypeNames()
+        {
+            var bare = new List<string> { "/Profile PlayerProfileComponent", "/League LeagueComponent", "/Gears GearsComponent", "/Divisions DivisionsComponent" };
+            foreach (string type in new[] { "PlayerProfileComponent", "LeagueComponent", "GearsComponent", "DivisionsComponent" })
+                Assert.True(BotMercHooks.HasComponent(bare, type), type);
+            var full = new List<string> { "/P Game.PlayerProfileComponent", "/L Game.LeagueComponent, Game", "/X ?" };
+            Assert.True(BotMercHooks.HasComponent(full, "PlayerProfileComponent"));
+            Assert.True(BotMercHooks.HasComponent(full, "LeagueComponent"));
+            Assert.False(BotMercHooks.HasComponent(full, "GearsComponent"));
+            // A longer name that only ends with the letters is not the component.
+            Assert.False(BotMercHooks.HasComponent(new List<string> { "/G MyGearsComponent", "/D Game.OldDivisionsComponent" }, "GearsComponent"));
+            Assert.False(BotMercHooks.HasComponent(new List<string> { "/D Game.OldDivisionsComponent" }, "DivisionsComponent"));
+            Assert.False(BotMercHooks.HasComponent(new List<string>(), "LeagueComponent"));
+        }
+
         [Fact]
         public void TheOrderIsAPermutationOfTheGamesArrayForAnyInput()
         {
@@ -694,6 +714,11 @@ namespace Game
             Assert.Contains("same-team duplicates 2 bots (chance 1 per bot, granted 1)", line);
             Assert.Contains("realized so far 1 of 1 matches (100.0 %)", line);
             Assert.Contains("Arc [player merc 1, 2, 2, 0]", line);
+            // Build 37: the grant is logged when it is decided: team and merc only.
+            Assert.Equal("bots: operators: the same-team duplicate of match 1 is granted: a bot of Arc may play merc 2, which a teammate bot plays " +
+                         "(draw 0.5000 under the chance 1; at most one per match) (patch 'botmercs')",
+                         lines.Single(l => l.Contains("duplicate of match")));
+            Assert.True(lines.IndexOf(lines.Single(l => l.Contains("duplicate of match"))) < lines.IndexOf(line));
         }
 
         [Fact]
@@ -715,6 +740,9 @@ namespace Game
             Assert.StartsWith("bots: operators match 2: Arc [player merc 4], Korp [5]; distinct 1/1 bots", line);
             Assert.Contains("pool 3 (the game's allowed mercs per bot)", line);
             Assert.Contains("orderings 2", line);
+            // Build 37: the cost of the three hooks during the match.
+            Assert.Matches(@"; cost: order 2 calls \d+\.\d\d ms \(max \d+\.\d\d ms, \d+\.\d{3} ms per second of the match\), re-pick check 0 calls 0\.00 ms " +
+                           @"\(max 0\.00 ms, 0\.000 ms per second of the match\), cooldown swap 0 calls 0\.00 ms", line);
             Assert.EndsWith(BotMercHooks.DistinctKey + " true (patch 'botmercs')", line);
             Assert.StartsWith("bot operators: 1 matches ended, all bots distinct in 1, same-team duplicates in 0", BotMercHooks.Describe());
             // A new GS World closes the previous match without a period change.

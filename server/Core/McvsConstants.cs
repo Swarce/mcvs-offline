@@ -4,14 +4,45 @@ using McvsOffline.Server.Core.Http;
 
 namespace McvsOffline.Server.Core
 {
-    /// <summary>Server version (also reported by GET / and the Server header).</summary>
+    /// <summary>
+    /// The version of MCVS Encore. Since build 37 the build number IS the version (the owner: "the current builds are already
+    /// release builds"): people see <see cref="Display"/> ("MCVS Encore build 37"), machine fields carry the number alone
+    /// (<see cref="Build"/>, <see cref="Current"/>). Up to build 36 <see cref="Current"/> was "0.1.0-dev"; saves, install
+    /// manifests and logs written then still carry it, and every reader accepts both (<see cref="Describe"/>). The assembly
+    /// version (Directory.Build.props, 0.1.0) is not this: the patched PC game DLLs reference the server assembly by its own
+    /// version, which never changes.
+    /// </summary>
     public static class McvsVersion
     {
-        // The embedded build cannot carry AssemblyVersion attributes (trimmed mscorlib), so the version lives here.
-        public const string Current = "0.1.0-dev";
+        /// <summary>The build number (docs/STATUS.md "build N"), bumped for every build handed to a device test.</summary>
+        public const string Build = "37";
 
-        /// <summary>The device build number (docs/STATUS.md "build N"), bumped for every build handed to a device test.</summary>
-        public const string Build = "36";
+        /// <summary>
+        /// The machine version: the build number (GET /, the Server header, save bundles' <c>server.version</c>, the PC install
+        /// manifest). The embedded build cannot carry AssemblyVersion attributes (trimmed mscorlib), so it lives here; the PC
+        /// installer reads it from the server DLL with Cecil, so it stays a constant.
+        /// </summary>
+        public const string Current = Build;
+
+        /// <summary>The name people see: "MCVS Encore build 37" (page header, About, the log's start lines).</summary>
+        public const string Display = "MCVS Encore build " + Build;
+
+        /// <summary>The version label of old builds (0.1 up to build 36), as old saves, manifests and logs carry it.</summary>
+        public const string LegacyVersion = "0.1.0-dev";
+
+        /// <summary>
+        /// A version as people read it: a bare build number ("37") gives "build 37"; anything else (an old "0.1.0-dev",
+        /// "mcvs-offline/0.1.0-dev") is returned as it is; null or empty gives "?".
+        /// </summary>
+        public static string Describe(string version)
+        {
+            if (string.IsNullOrEmpty(version)) return "?";
+            for (int i = 0; i < version.Length; i++)
+            {
+                if (version[i] < '0' || version[i] > '9') return version;
+            }
+            return "build " + version;
+        }
     }
 
     /// <summary>Fixed facts about the game build we serve (APK 1.17.32). Configurable values live in Settings.</summary>

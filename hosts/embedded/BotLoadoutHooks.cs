@@ -129,6 +129,7 @@ namespace McvsOffline
             public int Generated, Copied, Faults, CheapUnlocks, GameUnlocks, InitializedBeforeUnlock, UnlockCalls, WeaponNotOwned;
             public string CopyReason;
             public long SummaryTicks, BuildTicks, WriteTicks;
+            public int SummaryCalls;   // build 37: Summarize calls in the room (the line said "once" for their sum)
             public int SkinsChanged, CamosChanged, WeaponsChanged, Entries, LastEntries, LastGears;
         }
 
@@ -279,6 +280,7 @@ namespace McvsOffline
                 summary = null;
             }
             r.SummaryTicks += Stopwatch.GetTimestamp() - started;
+            r.SummaryCalls++;
             if (refused != null) return r.Refusal = refused;
             r.Summaries.Add(new KeyValuePair<object, Summary>(humanProfile, summary));
             r.LastEntries = summary.Entries.Count;
@@ -703,6 +705,19 @@ namespace McvsOffline
         // =========================================================================================== the room's line
 
         /// <summary>
+        /// Build 37 review: whether this patch gave at least one bot of room <paramref name="roomNumber"/> a generated profile so far
+        /// (a fault counts, as on the room's part). Asked by the host's slow-bot line during the room; the room is not forgotten.
+        /// </summary>
+        public static bool RoomGenerated(int roomNumber)
+        {
+            lock (gate)
+            {
+                Room r = room;
+                return r != null && r.Number == roomNumber && (r.Generated > 0 || r.Faults > 0);
+            }
+        }
+
+        /// <summary>
         /// The host (GameDataHooks' room line, patch 'botspawn') asks at the end of CloseRoom <paramref name="roomNumber"/>: "profile:
         /// generated (...)" or "profile: copied (reason)", or null when this patch saw no bot in that room. Forgets the room.
         /// </summary>
@@ -741,7 +756,7 @@ namespace McvsOffline
             sb.Append(" (DefaultProfile.tx ").Append(r.Nodes.ToString(CultureInfo.InvariantCulture)).Append(" nodes; ")
               .Append(r.LastEntries.ToString(CultureInfo.InvariantCulture)).Append(" merc entries, locked until the unlock; ")
               .Append(r.LastGears.ToString(CultureInfo.InvariantCulture)).Append(" gears; 0 owned signatures; the player's summary ").Append(Ms(r.SummaryTicks))
-              .Append(" once, per bot ").Append(Ms(r.BuildTicks / Math.Max(1, r.Generated + r.Faults))).Append(" to build and ").Append(Ms(r.WriteTicks / Math.Max(1, r.Generated)))
+              .Append(r.SummaryCalls > 1 ? " in " + r.SummaryCalls.ToString(CultureInfo.InvariantCulture) + " summaries" : " once").Append(", per bot ").Append(Ms(r.BuildTicks / Math.Max(1, r.Generated + r.Faults))).Append(" to build and ").Append(Ms(r.WriteTicks / Math.Max(1, r.Generated)))
               .Append(" to write on average; variety: skins changed on ").Append(r.SkinsChanged.ToString(CultureInfo.InvariantCulture)).Append(" of ")
               .Append(r.Entries.ToString(CultureInfo.InvariantCulture)).Append(" entries, camos on ").Append(r.CamosChanged.ToString(CultureInfo.InvariantCulture));
             if (weaponVarietyOn) sb.Append(", weapons on ").Append(r.WeaponsChanged.ToString(CultureInfo.InvariantCulture));

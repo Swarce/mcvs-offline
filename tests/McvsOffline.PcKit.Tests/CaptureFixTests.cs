@@ -191,16 +191,16 @@ namespace McvsOffline.PcKit.Tests
         {
             using (var box = new KitSandbox())
             {
-                Assert.Equal("kit " + KitServer.Version() + ", sha256 " + KitSha(), KitServer.Identity(box.Env));
+                Assert.Equal("kit " + KitServer.Label() + ", sha256 " + KitSha(), KitServer.Identity(box.Env));
                 Assert.Equal(0, Program.Run(box.Env, box.Options("probe")));
                 Assert.Equal(0, Program.Run(box.Env, box.Options("collect")));
                 string log = File.ReadAllText(Directory.GetFiles(Path.Combine(box.Temp, "McvsOffline", "kit"), KitLog.FileName).Single());
-                Assert.Contains("== probe (kit " + KitServer.Version() + ", sha256 " + KitSha() + ")", log);
-                Assert.Contains("== collect (kit " + KitServer.Version() + ", sha256 " + KitSha() + ")", log);
+                Assert.Contains("== probe (kit " + KitServer.Label() + ", sha256 " + KitSha() + ")", log);
+                Assert.Contains("== collect (kit " + KitServer.Label() + ", sha256 " + KitSha() + ")", log);
                 using (ZipArchive zip = ZipFile.OpenRead(Directory.GetFiles(box.Env.Desktop, "mcvs-offline-pc-*.zip").Single()))
                 {
                     string summary = Read(zip, "summary.txt");
-                    Assert.StartsWith("MCVS Encore PC collect, 2026-11-02 18:00:00, kit " + KitServer.Version() + ", sha256 " + KitSha() + "\r\n", summary);
+                    Assert.StartsWith("MCVS Encore PC collect, 2026-11-02 18:00:00, kit " + KitServer.Label() + ", sha256 " + KitSha() + "\r\n", summary);
                 }
                 box.Env.KitPath = () => Path.Combine(box.Root, "missing.exe");
                 Assert.EndsWith(", sha256 unknown", KitServer.Identity(box.Env));

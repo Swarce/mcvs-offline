@@ -243,6 +243,7 @@ namespace McvsOffline.Tests.Admin
             Assert.StartsWith("MCVS Encore report", report);
             Assert.Contains("Note: lag", report);
             Assert.Contains("== Status ==", report);
+            Assert.Contains("== Status ==\nMCVS Encore build " + McvsOffline.Server.Core.McvsVersion.Build + "\n", report.Replace("\r\n", "\n"));   // build 37
             Assert.Contains("ERROR [storage] disk", report);
             Assert.Contains("crash line 1", report);
             Assert.DoesNotContain("[crm] built", report);   // INFO is not a problem

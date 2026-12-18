@@ -31,6 +31,7 @@ namespace McvsOffline.Tests.Admin
             "diagnostics.mode", "embedded.bots.dataDiagnostics", "storage.backups.keep", "storage.backups.intervalMinutes", "storage.autoRestoreCorrupt", "logging.fileLevel", "logging.keepStarts",
             "gameLog.levels",
             "gameLog.mute", "gameLog.file", "diagnostics.watchdog", "diagnostics.threadDump", "diagnostics.hitchDumps", "diagnostics.publicLogCopy", "tracking.disable",
+            "admin.appearance", "admin.motion",
         };
 
         private static SettingDefinition Def(string key) => SettingsSchema.Find(key) ?? throw new Exception(key + " not editable");
@@ -42,7 +43,7 @@ namespace McvsOffline.Tests.Admin
         {
             Assert.Equal(EditableKeys, SettingsSchema.Keys.Select(k => k.Key).ToArray());
             var groups = SettingsSchema.Groups.Select(g => g.Id).ToList();
-            Assert.Equal(new[] { "gameplay", "graphics", "economy", "unlocks", "liveops", "diagnostics", "advanced" }, groups);
+            Assert.Equal(new[] { "gameplay", "graphics", "economy", "unlocks", "liveops", "diagnostics", "page", "advanced" }, groups);
             foreach (SettingDefinition def in SettingsSchema.Keys)
             {
                 Assert.False(string.IsNullOrEmpty(def.Label), def.Key);

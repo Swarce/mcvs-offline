@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using McvsOffline.Embed.Tests.Support;
 using McvsOffline.Patcher.Pc;
+using McvsOffline.Server.Core;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -78,6 +79,30 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
 
             boot = PcBootActivation.Read(Start("2026-10-29T19:00:00", true, AllYes) + Start("2026-10-29T20:00:00", false, Wr2Patches));
             Assert.True(boot.NotActive);
+        }
+
+        /// <summary>
+        /// Build 37: the start line says "MCVS Encore build 37 embedded host starting"; up to build 36 it said "MCVS Encore 0.1.0-dev
+        /// embedded host starting". A bootstrap.log holds both after an update, and both are starts.
+        /// </summary>
+        [Fact]
+        public void TheOldAndTheNewStartLinesAreBothStarts()
+        {
+            string old = Start("2026-10-29T17:53:17", false, Wr2Patches);
+            string current = Start("2026-12-17T10:00:00", true, AllYes).Replace("MCVS Encore 0.1.0-dev embedded host", McvsVersion.Display + " embedded host");
+            Assert.Contains("MCVS Encore build " + McvsVersion.Build + " embedded host starting (platform windows)", current);
+
+            PcBootActivation boot = PcBootActivation.Read(current);
+            Assert.NotNull(boot);
+            Assert.False(boot.NotActive);
+            Assert.Equal("2026-12-17T10:00:00.425Z", boot.Started);
+
+            boot = PcBootActivation.Read(old + current);
+            Assert.False(boot.NotActive);
+            Assert.Equal("2026-12-17T10:00:00.425Z", boot.Started);
+            boot = PcBootActivation.Read(current + old);
+            Assert.True(boot.NotActive);
+            Assert.Equal("2026-10-29T17:53:17.425Z", boot.Started);
         }
 
         [Fact]

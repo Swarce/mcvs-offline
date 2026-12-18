@@ -52,6 +52,7 @@ namespace McvsOffline.PcKit
             GameLocation game = TryLocate(env, options, out problem);
             var log = new KitLog(KitFolder(env, game == null ? null : game.Directory), env.Out, env.Error, env.Now);
             log.Detail("== " + options.Command + " (" + KitServer.Identity(env) + ")");
+            if (options.Command == "status") log.Info(Title());   // build 37 review: status names the kit's build first
             if (game != null) log.Info("game folder: " + game.Directory + " (" + game.How + ")");
             switch (options.Command)
             {
@@ -329,7 +330,7 @@ namespace McvsOffline.PcKit
         /// <summary>The double-click menu: a numbered list until 0 or the end of the input; <paramref name="run"/> runs a choice.</summary>
         public static int Menu(KitEnvironment env, KitOptions options, Func<KitOptions, int> run)
         {
-            env.Out.WriteLine("MCVS Encore - PC kit " + KitServer.Version());
+            env.Out.WriteLine(Title());
             while (true)
             {
                 env.Out.WriteLine();
@@ -388,8 +389,19 @@ namespace McvsOffline.PcKit
             }
         }
 
-        public const string Usage =
-            "MCVS Encore - PC kit for the Steam build of Modern Combat Versus (6372049); no command: a menu\n\n" +
+        /// <summary>"MCVS Encore build 37 - PC kit": the first line of the menu, <c>status</c> and <c>--help</c> (owner decision, build 37).</summary>
+        public static string Title()
+        {
+            return "MCVS Encore " + KitServer.Label() + " - PC kit";
+        }
+
+        /// <summary>The usage text; its first line names the kit's build (build 37 review).</summary>
+        public static string Usage
+        {
+            get { return Title() + " for the Steam build of Modern Combat Versus (6372049); no command: a menu\n\n" + UsageBody; }
+        }
+
+        private const string UsageBody =
             "Usage: McvsOffline.PcKit <command> [options]\n\n" +
             "Commands:\n" +
             "  install [--patch default|<ids>] [--port n] [--dry-run] [--force]\n" +

@@ -12,8 +12,11 @@ namespace McvsOffline.Server.Services.Admin
     /// </summary>
     internal sealed class AdminPortal : IAdminPortal
     {
-        /// <summary>The screens a page URL may select (<c>&amp;s=</c>).</summary>
-        public static readonly string[] Screens = { "status", "settings", "saves", "logs", "actions", "about" };
+        /// <summary>
+        /// The screens a page URL may select (<c>&amp;s=</c>). Since build 37 the page calls Status "home" and shows Actions
+        /// and About on "more"; it still reads the older names, which hosts and older links send.
+        /// </summary>
+        public static readonly string[] Screens = { "status", "settings", "saves", "logs", "actions", "about", "home", "more" };
 
         private readonly AdminApi api;
         private readonly AdminSecurity security;

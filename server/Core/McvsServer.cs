@@ -169,7 +169,8 @@ namespace McvsOffline.Server
             }
 
             Log log = logger.For("core");
-            log.Info("MCVS Encore server " + McvsVersion.Current + ", data directory " + dataDir);
+            // "MCVS Encore server build 37, ..." (up to build 36 "MCVS Encore server 0.1.0-dev, ..."): the same start, either way.
+            log.Info("MCVS Encore server build " + McvsVersion.Build + ", data directory " + dataDir);
 
             DataPack pack = null;
             if (!string.IsNullOrEmpty(options.DataPackDir))

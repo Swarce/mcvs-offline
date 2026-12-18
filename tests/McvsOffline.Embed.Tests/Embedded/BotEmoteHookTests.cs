@@ -578,9 +578,13 @@ namespace McvsOffline.Embed.Tests.Embedded
             string end = lines.Single(l => l.StartsWith("bots: emotes match "));
             output.WriteLine(end);
             Assert.Matches(@"^bots: emotes match 2: level normal; sent \d+( \([A-Za-z]+ \d+(, [A-Za-z]+ \d+)*\))?, by enemy bots \d+, by ally bots \d+, per bot max \d+; " +
-                           @"broadcast on the GS \d+, seen on the player's World \d+; draws \d+, silent \d+; suppressed: cooldown \d+, budget \d+, rate \d+, " +
+                           @"broadcast on the GS \d+, seen on the player's World \d+; seen hook: [^;]+; draws \d+, silent \d+; suppressed: cooldown \d+, budget \d+, rate \d+, " +
                            @"spacing \d+, danger \d+, player fighting \d+, dead \d+, ultimate used \d+, no emote component \d+, queue \d+, failed \d+; " +
-                           @"emote component on 7 of 7 bots \(patch 'botemotes'\)$", end);
+                           @"queued at the end \d+; per trigger \(draws/won/sent/suppressed\):( [A-Za-z]+ \d+/\d+/\d+/\d+(, [A-Za-z]+ \d+/\d+/\d+/\d+)*| none); " +
+                           @"player deaths \d+ \(by bots \d+\), deaths without a killer \d+; " +
+                           @"emote component on 7 of 7 bots; cost: pump \d+ calls \d+\.\d\d ms \(max \d+\.\d\d ms, \d+\.\d{3} ms per second of the match\), " +
+                           @"handlers \d+ calls \d+\.\d\d ms \(max \d+\.\d\d ms, \d+\.\d{3} ms per second of the match\) \(patch 'botemotes'\)$", end);
+            Assert.Contains("; seen hook: subscribed before the match (a BT_Root's first tick there), client emote events 0", end);
             Assert.True(game.Sends.Count <= 3 * 10 + 3);
             Assert.DoesNotContain("player name", end);
             // After the end, the World is not reopened.
@@ -588,6 +592,138 @@ namespace McvsOffline.Embed.Tests.Embedded
             game.Pump(1);
             Assert.Null(BotEmoteHooks.CurrentDirector);
             Assert.Contains("bot emotes: 1 matches ended, sent ", BotEmoteHooks.Describe());
+        }
+
+        /// <summary>
+        /// Build 37 (the owner's build-36 log said "seen on the player's World 0" while the owner saw the ally bots' Thanks): in a
+        /// match where no BT_Root ever ticks on the client World, the pump subscribes the player's World the host knows at the
+        /// match's first look; one line says so; the client's emote events are counted, raw and filtered with reasons; the
+        /// subscription is removed at the end and made again for the next match.
+        /// </summary>
+        [Fact]
+        public void ThePlayersWorldIsSubscribedFromTheHostWhenNoClientBtRootTicks()
+        {
+            var game = new FakeGame();
+            BotEmoteHooks.UseBindings(game.Bindings());
+            BotEmoteHooks.ConfigureBotEmotes("normal", false);
+            BotEmoteHooks.MatchPeriod = () => 1;
+            int looks = 0;
+            object client = null;   // the client World is not known for the first two looks
+            BotEmoteHooks.PlayerWorld = () =>
+            {
+                looks++;
+                return looks <= 2 ? null : client;
+            };
+            game.Start(3, 4);
+            client = null;
+            game.Pump(0);
+            game.Pump(1);
+            Assert.Equal(0, game.SeenHooks);
+            client = game.ClientWorld;
+            game.Pump(1);
+            Assert.Equal(1, game.SeenHooks);
+            Assert.Contains("bots: emotes: the player's World is subscribed for the emotes seen there (from the host's client World; match 1, +2.0 s; subscription 1 of this start)", lines);
+            for (int i = 0; i < 5; i++) game.Pump(1);
+            Assert.Equal(1, game.SeenHooks);   // once: not again while it holds
+            Assert.Equal(3, looks);
+            // The GS World is never taken for the player's.
+            BotEmoteHooks.PlayerWorld = () => game.World;
+
+            game.SeenOnClient(game.Bots[0], BotEmoteHooks.Thanks);
+            game.SeenOnClient(game.Bots[5], BotEmoteHooks.VoiceLine);
+            game.SeenOnClient(game.HumanBot, BotEmoteHooks.Hello);                            // the player's own
+            BotEmoteHooks.BotEmoteEvent(new FakeEmoteEvent { Character = null, Emote = 3 }, BotEmoteHooks.KindEmoteSeen);   // no character
+            game.EndMatch();
+            Assert.Equal(0, game.SeenHooks);
+            string end = lines.Last();
+            output.WriteLine(end);
+            Assert.Contains("seen on the player's World 2 (Thanks 1, VoiceLine 1); seen hook: subscribed at +2.0 s (the host's client World), " +
+                            "client emote events 4 (not counted: the player's own 1, no character 1, no player 0, unknown emote 0), client BT_Root first ticks 0", end);
+
+            // The next match (its own GS World) subscribes again at its first look.
+            var next = new FakeGame();
+            BotEmoteHooks.UseBindings(next.Bindings());
+            BotEmoteHooks.MatchPeriod = () => 3;
+            BotEmoteHooks.PlayerWorld = () => next.ClientWorld;
+            next.Start(1, 1);
+            next.Pump(0);
+            Assert.Equal(1, next.SeenHooks);
+            Assert.Contains(lines, l => l.Contains("(from the host's client World; match 2, +0.0 s; subscription 2 of this start)"));
+        }
+
+        /// <summary>Build 37: without the host's World and without a client BT_Root tick, the match line says "never".</summary>
+        [Fact]
+        public void TheMatchLineSaysWhenThePlayersWorldWasNeverSubscribed()
+        {
+            var game = new FakeGame();
+            BotEmoteHooks.UseBindings(game.Bindings());
+            BotEmoteHooks.ConfigureBotEmotes("normal", false);
+            BotEmoteHooks.PlayerWorld = () => null;
+            game.Start(1, 2);
+            for (int i = 0; i < 5; i++) game.Pump(1);
+            game.EndMatch();
+            Assert.Equal(0, game.SeenHooks);
+            Assert.Contains("; seen hook: never (the player's World looked for 5 times, not found 5), client emote events 0", lines.Last());
+            Assert.Contains("the player's World subscribed 0 times", BotEmoteHooks.Describe());
+        }
+
+        /// <summary>
+        /// Build 37: per trigger, every draw won is sent, suppressed, or still queued at the end (won = sent + suppressed + queued);
+        /// the player's deaths are counted with the bots' share; the cost of the pump and the handlers is on the line.
+        /// </summary>
+        [Fact]
+        public void PerTriggerCountsAddUpAndThePlayersDeathsAndTheCostAreCounted()
+        {
+            var game = new FakeGame { Zone = true };
+            BotEmoteHooks.UseBindings(game.Bindings());
+            BotEmoteHooks.ConfigureBotEmotes("lively", false);
+            game.Start(3, 4);
+            game.Pump(0);
+            var rng = new Random(37);
+            int playerKills = 0, suicides = 0;
+            for (int i = 0; i < 900; i++)
+            {
+                if (rng.Next(15) == 0 && game.HumanBot.Alive)
+                {
+                    game.Kill(game.Bots[3 + rng.Next(4)].Player, game.HumanPlayer);
+                    playerKills++;
+                }
+                else if (rng.Next(200) == 0 && game.HumanBot.Alive)
+                {
+                    game.Kill(game.HumanPlayer, game.HumanPlayer);   // a fall: no other killer
+                    suicides++;
+                }
+                FakeBot a = game.Bots[rng.Next(7)], b = game.Bots[rng.Next(7)];
+                if (a.Ally != b.Ally && rng.Next(3) == 0) game.KillBot(a, b);
+                if (rng.Next(20) == 0) game.Capture(rng.Next(2), game.Bots.Select(x => x.Player).ToArray());
+                game.Pump(0.5);
+                game.Pump(0.5);
+                foreach (FakeBot x in game.Bots) if (!x.Alive && rng.Next(4) == 0) game.Respawn(x);
+                if (!game.HumanBot.Alive && rng.Next(3) == 0) game.Respawn(game.HumanBot);
+            }
+            BotEmoteHooks.Director d = BotEmoteHooks.CurrentDirector;
+            int pending = d.Queue.Count(q => !q.Probe);
+            for (int t = 0; t < BotEmoteHooks.TriggerCount; t++)
+            {
+                Assert.True(d.TriggerWon[t] <= d.TriggerDraws[t]);
+                Assert.True(d.TriggerSent[t] + d.TriggerSuppressed[t] <= d.TriggerWon[t]);
+            }
+            Assert.Equal(d.TriggerWon.Sum(), d.TriggerSent.Sum() + d.TriggerSuppressed.Sum() + pending);
+            Assert.Equal(d.Draws, d.TriggerDraws.Sum());
+            Assert.Equal(d.MatchSent, d.TriggerSent.Sum());
+            Assert.Equal(d.Suppressed.Sum(), d.TriggerSuppressed.Sum());
+            Assert.Equal(d.Draws - d.SilentDraws, d.TriggerWon.Sum());
+            Assert.True(d.TriggerDraws[(int)Trigger.KilledPlayer] > 0);
+            Assert.True(BotEmoteHooks.PumpCalls >= 1800);
+            Assert.True(BotEmoteHooks.HandlerCalls > 0);
+            game.EndMatch();
+            string end = lines.Last();
+            output.WriteLine(end);
+            Assert.Contains("; player deaths " + (playerKills + suicides) + " (by bots " + playerKills + "), deaths without a killer " + suicides + ";", end);
+            Assert.Contains("; queued at the end " + pending + ";", end);
+            Assert.Contains(" KilledPlayer " + d.TriggerDraws[(int)Trigger.KilledPlayer] + "/" + d.TriggerWon[(int)Trigger.KilledPlayer] + "/" +
+                            d.TriggerSent[(int)Trigger.KilledPlayer] + "/" + d.TriggerSuppressed[(int)Trigger.KilledPlayer], end);
+            Assert.Matches(@"; cost: pump \d+ calls ", end);
         }
 
         [Fact]
@@ -644,8 +780,11 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             output.WriteLine("allocated over 80,000 ticks: " + allocated + " bytes; pump calls " + calls);
-            Assert.Equal(0, allocated);
+            Assert.Equal(0, allocated);   // build 37: the cost counters included
             Assert.Equal(0, persona.Writes);   // nothing of part 2 with the personalities off
+            // Build 37: every call is counted (the GS root's timed, the client root's only counted).
+            Assert.True(BotPersonaHooks.TickCalls >= 40100, BotPersonaHooks.TickCalls.ToString());
+            Assert.True(BotPersonaHooks.TickClientCalls >= 40100, BotPersonaHooks.TickClientCalls.ToString());
             // A throwing extension never reaches the game (the tick's latch stays open).
             BotPersonaHooks.Extension = (bb, now) => throw new InvalidOperationException("broken");
             Threads.Sleep(1100);
