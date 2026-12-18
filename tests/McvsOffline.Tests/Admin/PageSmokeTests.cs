@@ -348,6 +348,22 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal("reduced", Nested(settings, SettingsSchema.MotionKey));
             Assert.Equal(false, Nested(settings, SettingsSchema.DistinctOperatorsKey));
             Assert.Equal("off", Nested(settings, SettingsSchema.BotEmotesKey));
+            // Build 38: the spawn speedups are Faster match start's, which Dynamic bots off leaves on; the emote test stays off.
+            foreach (string key in new[] { SettingsSchema.FastSpawnKey, SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotCheapUnlockKey })
+                Assert.NotEqual((object)false, NestedOrNull(settings, key));
+            Assert.NotEqual((object)true, NestedOrNull(settings, SettingsSchema.BotEmoteProbeKey));
+        }
+
+        private static object NestedOrNull(Dictionary<string, object> root, string key)
+        {
+            object node = root;
+            foreach (string part in key.Split('.'))
+            {
+                var map = node as Dictionary<string, object>;
+                if (map == null || !map.ContainsKey(part)) return null;
+                node = map[part];
+            }
+            return node;
         }
 
         /// <summary>A dotted key of settings.json, which stores "a.b" as {"a": {"b": …}}.</summary>

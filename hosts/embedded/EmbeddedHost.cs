@@ -798,7 +798,7 @@ namespace McvsOffline.Embedded
             bool distinctOperators = Settings.GetBool(BotMercHooks.DistinctKey, true);
             bool avoidPlayer = Settings.GetBool(BotMercHooks.AvoidPlayerKey, true);
             double duplicateChance = Settings.GetDouble(BotMercHooks.DuplicateChanceKey, BotMercHooks.DefaultDuplicateChance);
-            bool dataDiagnostics = Settings.GetBool(BotMercHooks.DiagnosticsKey, true);
+            bool dataDiagnostics = Settings.GetBool(BotMercHooks.DiagnosticsKey, false);
             BotMercHooks.ConfigureBotMercs(distinctOperators, avoidPlayer, duplicateChance, dataDiagnostics);
             Log.Info("settings " + BotMercHooks.DistinctKey + " " + (distinctOperators ? "true" : "false") + ", " + BotMercHooks.AvoidPlayerKey + " " +
                      (avoidPlayer ? "true" : "false") + ", " + BotMercHooks.DuplicateChanceKey + " " +
@@ -1161,6 +1161,8 @@ namespace McvsOffline.Embedded
                                                       javaStacks, 1000, null, threadDump)
                     {
                         Notice = s => watchdogLog.Info(WithoutTag(s, "[watchdog] ")),
+                        // Build 38: a STALL or HITCH inside a room's bot spawn says so (the spawn speedups' state included).
+                        Context = GameDataHooks.SpawnContext,
                         // Build 30: the 1-5 s blocks of the owner's results screen and match start are under the first stall
                         // report; a hitch notice (INFO) says where the game thread is, the first two with the native stacks.
                         // Armed at the first match (the first GS lobbyconfigs request, the automatch's, about 2 s before the GS World:
@@ -1389,7 +1391,21 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(BotMercHooks.DistinctKey, true);
             changed |= AddDefault(BotMercHooks.AvoidPlayerKey, true);
             changed |= AddDefault(BotMercHooks.DuplicateChanceKey, BotMercHooks.DefaultDuplicateChance);
-            changed |= AddDefault(BotMercHooks.DiagnosticsKey, true);
+            // Build 38: the bot data line is off by default (the owner's build-37 log showed the corrected component check; it cost
+            // about 30 ms inside the hitch after every start's first bot spawn). Builds 36 and 37 wrote true into every settings.json
+            // with this default, so a stored true without the marker is turned off once; turned on again (Developer) it stays on.
+            changed |= AddDefault(BotMercHooks.DiagnosticsKey, false);
+            if (Settings.Get(BotMercHooks.DiagnosticsVersionKey) == null)
+            {
+                if (Settings.Get(BotMercHooks.DiagnosticsKey) is bool on && on)
+                {
+                    Settings.Set(BotMercHooks.DiagnosticsKey, false);
+                    Log.Info("settings: " + BotMercHooks.DiagnosticsKey + " turned off once (build 38: the bot data line is off by default; builds 36 " +
+                             "and 37 stored true). Turn Developer, 'Bot data line in the log' on again to keep it.");
+                }
+                Settings.Set(BotMercHooks.DiagnosticsVersionKey, BotMercHooks.DiagnosticsVersion);
+                changed = true;
+            }
             // Build 36 part 2 (patch 'botpersona'): both platforms; personalities with the aim at each team's average, no bodyguard.
             changed |= AddDefault(BotPersonaHooks.PersonalitiesKey, true);
             changed |= AddDefault(BotPersonaHooks.JitterKey, BotPersonaHooks.DefaultJitter);

@@ -143,6 +143,7 @@ namespace McvsOffline.Tests.Admin
             string State(Dictionary<string, object> b, string id) =>
                 (string)((List<object>)((Dictionary<string, object>)b["layout"])["masters"]).Cast<Dictionary<string, object>>().Single(m => (string)m["id"] == id)["state"];
             Assert.Equal("on", State(body, "dynamicBots"));
+            Assert.Equal("on", State(body, "fasterMatchStart"));
             Assert.Equal("standard", State(body, "rewardsPace"));
             Assert.Equal("off", State(body, "bugReportMode"));
 
@@ -152,6 +153,7 @@ namespace McvsOffline.Tests.Admin
             }).StatusCode);
             body = AdminTestClient.Json(rig.Client.Get("settings"));
             Assert.Equal("custom", State(body, "dynamicBots"));
+            Assert.Equal("on", State(body, "fasterMatchStart"));   // build 38: the spawn speedups are not Dynamic bots
             Assert.Equal("fast", State(body, "rewardsPace"));
             Assert.Equal("solid", JsonPath.Get(rig.Disk(), "admin.appearance"));
             Assert.Equal("reduced", Entry(body, "admin.motion")["value"]);

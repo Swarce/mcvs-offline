@@ -32,6 +32,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Notice = s => notices.Enqueue(s),
                 HitchMs = 400,
                 HitchDumps = 1,
+                Context = () => "inside CloseRoom 1's bot spawn (test)",   // build 38: GameDataHooks.SpawnContext in the host
             };
             Assert.True(watchdog.Bind(typeof(HitchGame)));
             game.Start();
@@ -44,7 +45,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)), 10000),
                             "notices:\n" + string.Join("\n", notices) + "\nreports:\n" + string.Join("\n", reports));
                 string hitch = notices.Single(n => n.StartsWith("[watchdog] HITCH: the game thread has not finished a frame for ", StringComparison.Ordinal));
-                Assert.Contains("  server: server state", hitch);
+                Assert.Contains("  server: server state\n  context: inside CloseRoom 1's bot spawn (test)\n", hitch);
                 Assert.Contains("  game thread ", hitch);
                 Assert.Matches(@"for \d+ ms; frame clock \(totalTime\) unchanged for \d+ ms", hitch);
                 string over = notices.Single(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal));

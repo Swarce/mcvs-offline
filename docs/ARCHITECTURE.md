@@ -315,11 +315,13 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   allocation of ours per call; the game's own `ActivePlayers` enumerator is the only allocation. Per-bot state lives in a
   `ConditionalWeakTable` keyed by the bot's PlayerComponent; the match is the GS World (held by a `WeakReference`), closed
   at `MatchClock`'s period change or when a new GS World appears; a dead bot's refresh on a closed match's World gets the
-  game's results and opens no new match (the operators line shows each player's merc at the last bot event, not at the
-  match end). Off the GS World (`SceneExtentions.IsServer` false) every
+  game's results and opens no new match. Since build 38 the operators line is one look at every player of the match's GS
+  World at the match clock's period change (ConfirmedMercId, else the merc it is about to play), whatever the switch, with
+  "snapshot at +N s"; a match closed by a new World keeps the last look a hook took. Off the GS World (`SceneExtentions.IsServer` false) every
   hook returns the game's result. Settings `embedded.bots.distinctOperators` (true; false = the game's order, the operators line
   still written), `embedded.bots.avoidPlayerOperator` (true), `embedded.bots.duplicateOperatorChance` (0.02, clamped 0-1),
-  `embedded.bots.dataDiagnostics` (true). Log lines: one `bots: operators match N: Arc [...], Korp [...]; distinct n/7 bots;
+  `embedded.bots.dataDiagnostics` (false since build 38; a stored true without `embedded.bots.dataDiagnosticsVersion` is
+  turned off once by `EmbeddedHost.AddEmbeddedDefaults`). Log lines: one `bots: operators match N: Arc [...], Korp [...]; distinct n/7 bots;
   same-team duplicates ... (chance ..., granted ...); realized so far k of m matches (...); pool ...; re-picks while dead:
   clash j, cooldown k; cooldown swaps s (routed r); orderings ...` line per match (merc ids and team names only, the player's
   marked `player merc`; at most 200 per process), a status part `bot operators: ...`, and once per start a `bots: data` line

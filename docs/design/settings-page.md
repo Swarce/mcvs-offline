@@ -385,7 +385,7 @@ settings.json keeps the key; nothing reads it.)
 | Gameplay | `embedded.bots.personalityJitter` | How much bots of one style differ | number 0–0.3, step 0.01 | 0.15 | restart | Build 36 part 2 (patch `botpersona`). "How much two bots of the same play style differ from each other … Aim is not affected." |
 | Gameplay | `embedded.bots.bodyguard` | A bodyguard bot in your team | bool | false | restart | Build 36 part 2 (patch `botpersona`). "On: one bot of your own team may be a bodyguard that follows you and protects you … Enemy bots never follow or protect anyone." |
 | Gameplay | `embedded.bots.emotes` | Bot emotes | enum off/calm/normal/lively | normal | restart | Build 36 part 3 (patch `botemotes`), embedded host only (Android and PC). "How often bots use the game's emotes. An enemy bot may wave or laugh after it killed you; ally bots may call out their ultimate, a capture or a thank-you. Most of the time a bot stays silent, never while you are fighting. Normal (the default): at most 3 per minute for the whole match …" |
-| Gameplay | `embedded.bots.emoteProbe` | Bot emote test | bool | false | restart | Build 36 part 3 (patch `botemotes`). "A test for bug reports: the first enemy bot of each match waves when it first appears and laughs the first time it kills you, and the log says whether each was sent." |
+| Gameplay | `embedded.bots.emoteProbe` | Bot emote test | bool | false | restart | Build 36 part 3 (patch `botemotes`). "A test for bug reports: the first enemy bot of each match waves when it first appears and laughs the first time it kills you, and the log says whether each was sent." Build 38: Dynamic bots off turns it off too (an off-only member). |
 | Gameplay | `embedded.bots.generatedProfile` | Lighter bot profiles | bool | true | restart | Build 36 part 4 (patch `botloadout`), embedded host only (Android and PC). Each bot's profile is DefaultProfile.tx plus the player's merc entries, gears and numbers; checked per room at run time (a failed check: build 35's copy for that room, with the reason on the `bots: CloseRoom` line). The help says a pause of a few seconds remains. |
 | Gameplay | `embedded.bots.loadoutVariety` | Bots wear different skins | bool | true | restart | Build 36 part 4. Each bot's skin and weapon camo drawn from the ones the player owns for that operator. |
 | Gameplay | `embedded.bots.weaponVariety` | Bots use different weapons | bool | false | restart | Build 36 part 4. A different weapon the player owns for that operator; off by default because it can change a bot's strength. |
@@ -420,7 +420,7 @@ settings.json keeps the key; nothing reads it.)
 | Live ops | `liveops.arenaMap` | Special Event map | enum `Random`, `Snow`, `Desert`, `Favelas`, `Rooftop`, `DogDays`, `Port`, `Stadium`, `Stadium2` | `Random` | menu | |
 | Live ops | `crm.newsfeedLink` | Inbox message for this page | bool | true | menu | The "MCVS Encore" inbox message (§9.1). Off removes it at the next CRM fetch. |
 | Diagnostics | `diagnostics.mode` | Diagnostics mode (for bug reports) | bool | false | restart | Build 33 (issue #21), embedded host only (Android and PC; the standalone server ignores it). "For the next 3 starts: server.log at debug detail (every request and response) and, on Android, thread dumps of the first 3 hitches of each start. Then it turns itself off. ..." The host counts the starts in `diagnostics.modeStartsLeft` (not on the page; `Settings.BeginDiagnosticsModeStart`; a save that turns the switch on or off clears it, `Settings.SetAndSave`) and passes the debug level to the server as `ServerOptions.FileLevelAtLeast`, so `logging.fileLevel` is never changed by it. |
-| Diagnostics | `embedded.bots.dataDiagnostics` | Bot data line in the log | bool | true | restart | Build 36 part 1 (patch `botmercs`), embedded host only. "On (the default): once per start, at the first bot match, the log gets one line about the game's bot data (the size of the bot tables, the operator cooldown, the default bot profile's parts). It reads data only and helps the next builds. Off: no such line." |
+| Diagnostics | `embedded.bots.dataDiagnostics` | Bot data line in the log | bool | false (true up to build 37) | restart | Build 36 part 1 (patch `botmercs`), embedded host only. Build 38: off by default; a stored true without the marker `embedded.bots.dataDiagnosticsVersion` (written by builds 36-37's defaults) is turned off once by the embedded host, with one line. "On: once per start, at the first bot match, the log gets one line about the game's bot data (...). It reads data only and costs about 30 ms once, inside the pause after the bots spawn. Off (the default since build 38): no such line." |
 | Diagnostics | `storage.backups.keep` | Automatic backups kept | int 0–200 | 20 | live | Per account. Counts only the automatic backups taken every N minutes; backups before imports, restores, risky settings and events, and your own backups are kept separately (§6.3). 0: no new automatic backups (existing ones stay). `confirmWhen: decrease`: "Older automatic backups beyond the new number are deleted at the next automatic backup." |
 | Diagnostics | `storage.backups.intervalMinutes` | Minutes between automatic backups | int 5–1440 | 30 | live | |
 | Diagnostics | `storage.autoRestoreCorrupt` | Repair unreadable saves | bool | true | live | An unreadable save file is replaced by its newest readable backup (the broken file is kept). |
@@ -485,12 +485,22 @@ back to its default); the Cosmetic crate's `economy.collector.*` keys in the sam
 
 ### 3.4 Layout and master switches (build 37, `server/Services/Admin/SettingsLayout.cs`)
 
+Build 38 (owner decision "Keep spawn speedups on"): Dynamic bots controls only how bots play; the three spawn speedups
+(`fastSpawn`, `generatedProfile`, `cheapUnlock`) moved to their own master, **Faster match start** (on by default; Gameplay's
+new Matches section; its rows in Bot behaviour's Match loading section). Nothing was migrated: a `settings.json` saved
+with Dynamic bots off in build 37 shows both masters off, and one tap turns Faster match start back on. Dynamic bots off
+also stages the emote test (`embedded.bots.emoteProbe`) off, as an off-only member, so off is a clean "the game's own bots"
+baseline (the build-37 A/B ran with the test on); turning Dynamic bots on never turns the test on. The row note was the
+alternative; the member was chosen because the layout already had members that count for nothing (`counts` false) and the
+page needed one line (skip a member without an `on` value when turning on).
+
 The build-37 page (the owner's "Liquid glass, redesigned") is laid out in two layers, from the server's layout table; the
 page still keeps no key list of its own. **No key is renamed, removed or added for the layout**: a master switch has no
 key of its own, so `settings.json`, saves and older builds stay compatible. The only new keys are `admin.appearance` and
 `admin.motion` (§3.1).
 
-* **Feature tabs** (kind `feature`): Gameplay, Graphics & performance, Progress, System. Plain switches, the few plain
+* **Feature tabs** (kind `feature`): Gameplay (build 38: two sections, Matches and Bots and rivals), Graphics &
+  performance, Progress, System. Plain switches, the few plain
   choices (graphics profile, the PC frame rate limit, Appearance, Motion) and the master switches.
 * **Fine-tune tabs** (kind `finetune`): Bot behaviour, Graphics details, Economy, Live ops, Menus & codes, Diagnostics.
   Every value and sub-switch, in titled sections.
@@ -506,16 +516,17 @@ key (Live events = `liveops.enabled`, Special Events = `liveops.arenaEvents`) is
 the one of §3.1/§3.2 (`SettingsSchema.IsShownOn`): a hidden key's row, a hidden member of a master, a master with no
 member left and an empty section or tab are left out.
 
-**Master switches.** Each lists its members (key, `on` = the preset value, `off` = the value turning it off stages or
-`null` = left as it is, optional `onValues` that also count as on, optional `onMin` for numbers, `counts` = whether the
-key decides the state), its family's value keys (never changed by the master), its fine-tune tab and section, and its
+**Master switches.** Each lists its members (key, `on` = the preset value, or `null` for an off-only member (build 38:
+turning the master on leaves the key as it is), `off` = the value turning it off stages or `null` = left as it is,
+optional `onValues` that also count as on, optional `onMin` for numbers, `counts` = whether the key decides the state), its family's value keys (never changed by the master), its fine-tune tab and section, and its
 apply badge (the slowest member's: restart, then menu, then live). The page shows that badge until the master stages
 edits; then it shows the slowest of the members it actually stages (build 37 review: a master with a live member and a
 restart member would otherwise say "After a restart" when only the live one changes).
 
 | Id | Label (tab) | Members (on → off) | Values | Badge |
 |---|---|---|---|---|
-| `dynamicBots` | Dynamic bots (Gameplay) | `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `personalities`, `generatedProfile`, `loadoutVariety`, `cheapUnlock`, `fastSpawn` true → false; `emotes` normal (calm, lively also on) → off | `duplicateOperatorChance`, `personalityJitter`, `bodyguard`, `weaponVariety` | restart |
+| `dynamicBots` | Dynamic bots (Gameplay › Bots and rivals) | `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `personalities`, `loadoutVariety` true → false; `emotes` normal (calm, lively also on) → off; `emoteProbe` off-only (→ false, not counted; on leaves it) | `duplicateOperatorChance`, `personalityJitter`, `bodyguard`, `weaponVariety` | restart |
+| `fasterMatchStart` | Faster match start (Gameplay › Matches; build 38) | `embedded.bots.fastSpawn`, `generatedProfile`, `cheapUnlock` true → false (fine-tune: Bot behaviour › Match loading) | | restart |
 | `smootherMatches` | Smoother matches (Graphics & performance) | `embedded.profile.gsMatchAutoSave` false → true (inverted), `embedded.profile.fastSave`, `embedded.bots.moveFromRest` true → false | | restart |
 | `tidyMenus` | Tidy game menus (System) | `admin.settingsMenu.trim`, `sameFrame`, `aboutCentre` (Android), `admin.accountMenu.hideDeadButtons` (Android) true → false | | live |
 | `rewardsPace` | Rewards pace (Progress; a preset choice) | the five economy keys of §3.3; Standard / Relaxed / Fast, any other combination is Custom | | menu |

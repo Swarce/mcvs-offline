@@ -719,7 +719,7 @@ namespace McvsOffline
 
         /// <summary>
         /// The host (GameDataHooks' room line, patch 'botspawn') asks at the end of CloseRoom <paramref name="roomNumber"/>: "profile:
-        /// generated (...)" or "profile: copied (reason)", or null when this patch saw no bot in that room. Forgets the room.
+        /// generated (...)" or "profile: the full profile (reason)", or null when this patch saw no bot in that room. Forgets the room.
         /// </summary>
         public static string RoomProfilePart(int roomNumber)
         {
@@ -748,7 +748,8 @@ namespace McvsOffline
             sb.Append("profile: ");
             if (r.Generated == 0 && r.Faults == 0)
             {
-                sb.Append("copied (").Append(r.CopyReason ?? "no bot reached the fill").Append(')');
+                // Build 38: "the full profile" (the player's whole profile for each bot); "copies" means only botspawn's copies of the shared read.
+                sb.Append("the full profile (").Append(r.CopyReason ?? "no bot reached the fill").Append(')');
                 return sb.ToString();
             }
             sb.Append("generated");
@@ -767,7 +768,7 @@ namespace McvsOffline
             if (!cheapUnlockOn) sb.Append(" (" + CheapUnlockKey + " false)");
             sb.Append("; profiles initialized before InitBotPlayer ").Append(r.InitializedBeforeUnlock.ToString(CultureInfo.InvariantCulture)).Append(" of ")
               .Append(r.UnlockCalls.ToString(CultureInfo.InvariantCulture)).Append(')');
-            if (r.Copied > 0) sb.Append("; copied ").Append(r.Copied.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(r.CopyReason ?? "?").Append(')');
+            if (r.Copied > 0) sb.Append("; the full profile for ").Append(r.Copied.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(r.CopyReason ?? "?").Append(')');
             if (r.Faults > 0) sb.Append("; a fault while filling ").Append(r.Faults.ToString(CultureInfo.InvariantCulture)).Append(" (those bots keep DefaultProfile.tx's own values)");
             return sb.ToString();
         }
@@ -833,7 +834,7 @@ namespace McvsOffline
             if (line != null) Info(line);
         }
 
-        /// <summary>"bot loadouts: generated 14 bots in 2 rooms, copied 0; ...".</summary>
+        /// <summary>"bot loadouts: 2 rooms, generated 14 bots, the full profile 0; ...".</summary>
         public static string Describe()
         {
             lock (gate)
@@ -842,7 +843,7 @@ namespace McvsOffline
                                   WeaponVarietyKey + " " + (weaponVarietyOn ? "true" : "false") + ", " + CheapUnlockKey + " " + (cheapUnlockOn ? "true" : "false");
                 if (roomsSeen == 0) return "bot loadouts: no bot room yet (or no 'botloadout' patch); " + settings;
                 return "bot loadouts: " + roomsSeen.ToString(CultureInfo.InvariantCulture) + (roomsSeen == 1 ? " room, " : " rooms, ") + "generated " +
-                       botsGenerated.ToString(CultureInfo.InvariantCulture) + " bots, copied " + botsCopied.ToString(CultureInfo.InvariantCulture) +
+                       botsGenerated.ToString(CultureInfo.InvariantCulture) + " bots, the full profile " + botsCopied.ToString(CultureInfo.InvariantCulture) +
                        (lastCopyReason != null ? " (last: " + lastCopyReason + ")" : "") + ", faults " + faults.ToString(CultureInfo.InvariantCulture) +
                        (latch != null ? " (copy path for the session)" : "") + "; unlock without the game's build " + cheapUnlocks.ToString(CultureInfo.InvariantCulture) +
                        ", the game's " + gameUnlocks.ToString(CultureInfo.InvariantCulture) + "; " + settings;

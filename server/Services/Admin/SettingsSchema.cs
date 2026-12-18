@@ -954,7 +954,8 @@ namespace McvsOffline.Server.Services.Admin
                        "off", "calm", "normal", "lively"),
                 Bool("gameplay", BotEmoteProbeKey, "Bot emote test", false, Restart,
                      "A test for bug reports: the first enemy bot of each match waves when it first appears and laughs the first time "
-                     + "it kills you, and the log says whether each was sent. Off (the default) for normal play."),
+                     + "it kills you, and the log says whether each was sent. Off (the default) for normal play. Turning Dynamic bots "
+                     + "off turns this off too; turning Dynamic bots on leaves it off."),
                 // Read by the embedded host at start (BotLoadoutHooks.ConfigureBotLoadout; patch 'botloadout', build 36).
                 Bool("gameplay", BotGeneratedProfileKey, "Lighter bot profiles", true, Restart,
                      "On (the default): each bot's profile is made from the game's own starter profile plus only what a bot uses of "
@@ -1150,10 +1151,11 @@ namespace McvsOffline.Server.Services.Admin
                      + "The dumps can make those hitches noticeably longer (a dump pauses the game while it runs), and the larger "
                      + "log costs some speed."),
                 // Build 36 part 1 (patch 'botmercs'): read by the embedded host at start (BotMercHooks.ConfigureBotMercs).
-                Bool("diagnostics", BotDataDiagnosticsKey, "Bot data line in the log", true, Restart,
-                     "On (the default): once per start, at the first bot match, the log gets one line about the game's bot data (the size "
-                     + "of the bot tables, the operator cooldown, the default bot profile's parts). It reads data only and helps the next "
-                     + "builds. Off: no such line."),
+                // Build 38: off by default (a stored true from builds 36-37 is turned off once by the embedded host).
+                Bool("diagnostics", BotDataDiagnosticsKey, "Bot data line in the log", false, Restart,
+                     "On: once per start, at the first bot match, the log gets one line about the game's bot data (the size of the bot "
+                     + "tables, the operator cooldown, the default bot profile's parts). It reads data only and costs about 30 ms once, "
+                     + "inside the pause after the bots spawn. Off (the default since build 38): no such line."),
                 Confirmed(Integer("diagnostics", "storage.backups.keep", "Automatic backups kept", 20, 0, 200, 1, Live,
                                   "Per account. Counts only the automatic backups taken every N minutes; backups before imports, "
                                   + "restores, risky settings and events, and your own backups are kept separately. "

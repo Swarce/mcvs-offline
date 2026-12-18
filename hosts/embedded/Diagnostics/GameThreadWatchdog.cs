@@ -204,6 +204,12 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         public DeviceMonitor Device { get; set; }
 
+        /// <summary>
+        /// Build 38: what the game thread is known to be doing (the host: <c>GameDataHooks.SpawnContext</c>, inside a bot spawn room),
+        /// written as a "context:" line under the server line of a STALL or HITCH report; null or a null answer: no line. Any thread.
+        /// </summary>
+        public Func<string> Context { get; set; }
+
         /// <summary>At most this many "frames:" lines per process (one per match).</summary>
         public int FrameLineLimit { get; set; } = 200;
 
@@ -842,6 +848,15 @@ namespace McvsOffline.Embedded.Diagnostics
             try
             {
                 if (serverState != null) sb.Append("  server: ").Append(serverState()).Append('\n');
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                Func<string> context = Context;
+                string known = context == null ? null : context();
+                if (!string.IsNullOrEmpty(known)) sb.Append("  context: ").Append(known).Append('\n');
             }
             catch (Exception)
             {

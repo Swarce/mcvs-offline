@@ -102,7 +102,10 @@ namespace McvsOffline.Tests.Admin
                     SettingDefinition def = SettingsSchema.Find(member.Key);
                     Assert.True(def != null, m.Id + ": " + member.Key);
                     Assert.True(SettingsSchema.IsShownOn(member.Key, platform), member.Key);
-                    Assert.True(SettingsSchema.Validate(def, member.On, out _, out string problem), member.Key + " on: " + problem);
+                    string problem;
+                    // An off-only member (build 38) has no on value, never decides the state, and has an off value.
+                    if (member.On == null) Assert.True(!member.Counts && member.Off != null, member.Key + ": an off-only member");
+                    else Assert.True(SettingsSchema.Validate(def, member.On, out _, out problem), member.Key + " on: " + problem);
                     if (member.Off != null) Assert.True(SettingsSchema.Validate(def, member.Off, out _, out problem), member.Key + " off: " + problem);
                     if (member.OnValues != null)
                         foreach (object v in member.OnValues) Assert.True(SettingsSchema.Validate(def, v, out _, out problem), member.Key + ": " + problem);
@@ -120,7 +123,7 @@ namespace McvsOffline.Tests.Admin
                 if (m.Kind == SettingsLayout.MasterPreset)
                     foreach (string id in m.Presets) Assert.Contains(SettingsSchema.Presets, p => p.Id == id);
             }
-            Assert.Equal(9, view.Masters.Count);
+            Assert.Equal(10, view.Masters.Count);
         }
 
         [Fact]
@@ -147,7 +150,7 @@ namespace McvsOffline.Tests.Admin
                 else Assert.True(state == "on", m.Id + " is " + state + " by default");
                 // A master that is on by default has its members' defaults as its preset (on) values.
                 if (m.Kind == SettingsLayout.MasterSwitch && m.Id != "bugReportMode")
-                    foreach (MasterMember member in m.Members)
+                    foreach (MasterMember member in m.Members.Where(x => x.On != null))
                         Assert.True(SettingsLayout.Same(SettingsSchema.Find(member.Key).Default, member.On), member.Key);
             }
             SettingPreset standard = SettingsSchema.Presets.Single(p => p.Id == "standard");
@@ -162,9 +165,15 @@ namespace McvsOffline.Tests.Admin
         public void DynamicBotsStates()
         {
             SettingMaster bots = SettingsLayout.FindMaster("dynamicBots");
+            // Build 38: only how bots play (the spawn speedups are Faster match start), and the emote test as an off-only member.
             Assert.Equal(new[] { SettingsSchema.DistinctOperatorsKey, SettingsSchema.AvoidPlayerOperatorKey, SettingsSchema.BotPersonalitiesKey,
-                                 SettingsSchema.BotEmotesKey, SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotLoadoutVarietyKey,
-                                 SettingsSchema.BotCheapUnlockKey, SettingsSchema.FastSpawnKey }, bots.Members.Select(m => m.Key));
+                                 SettingsSchema.BotEmotesKey, SettingsSchema.BotLoadoutVarietyKey, SettingsSchema.BotEmoteProbeKey }, bots.Members.Select(m => m.Key));
+            MasterMember probe = bots.Members.Single(m => m.Key == SettingsSchema.BotEmoteProbeKey);
+            Assert.Null(probe.On);
+            Assert.Equal(false, probe.Off);
+            Assert.False(probe.Counts);
+            // The probe never decides the state: on with the probe on, off with it left on.
+            Assert.Equal("on", SettingsLayout.StateOf(bots, Defaults(new Dictionary<string, object> { [SettingsSchema.BotEmoteProbeKey] = true })));
             Assert.Equal("on", SettingsLayout.StateOf(bots, Defaults()));
             // Another on value than the preset, or a value key away from its default: on, tuned.
             Assert.Equal("tuned", SettingsLayout.StateOf(bots, Defaults(new Dictionary<string, object> { [SettingsSchema.BotEmotesKey] = "calm" })));
@@ -175,9 +184,48 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal("custom", SettingsLayout.StateOf(bots, Defaults(new Dictionary<string, object> { [SettingsSchema.BotEmotesKey] = "off" })));
             var off = bots.Members.ToDictionary(m => m.Key, m => m.Off);
             Assert.Equal("off", SettingsLayout.StateOf(bots, Defaults(off)));
+            off[SettingsSchema.BotEmoteProbeKey] = true;
+            Assert.Equal("off", SettingsLayout.StateOf(bots, Defaults(off)));
+            off[SettingsSchema.BotEmoteProbeKey] = false;
             off[SettingsSchema.BotBodyguardKey] = true;   // a value key does not make an off master custom
             Assert.Equal("off", SettingsLayout.StateOf(bots, Defaults(off)));
             Assert.Equal("restart", SettingsLayout.ApplyOf(bots));
+        }
+
+        /// <summary>
+        /// Build 38 (owner decision "Keep spawn speedups on"): the three spawn speedups are their own master on the Gameplay tab's
+        /// Matches section, fine-tuned in Bot behaviour's Match loading; on by default; nothing is migrated (the state follows the keys).
+        /// </summary>
+        [Fact]
+        public void FasterMatchStartHoldsTheThreeSpawnSpeedups()
+        {
+            SettingMaster fast = SettingsLayout.FindMaster("fasterMatchStart");
+            Assert.Equal("Faster match start", fast.Label);
+            Assert.Equal(new[] { SettingsSchema.FastSpawnKey, SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotCheapUnlockKey }, fast.Members.Select(m => m.Key));
+            Assert.All(fast.Members, m => Assert.Equal((true, (object)true, (object)false), (m.Counts, m.On, m.Off)));
+            Assert.Equal(("bots", "loading"), (fast.FineTuneTab, fast.FineTuneSection));
+            Assert.Equal("on", SettingsLayout.StateOf(fast, Defaults()));
+            Assert.Equal("custom", SettingsLayout.StateOf(fast, Defaults(new Dictionary<string, object> { [SettingsSchema.FastSpawnKey] = false })));
+            Assert.Equal("off", SettingsLayout.StateOf(fast, Defaults(fast.Members.ToDictionary(m => m.Key, m => m.Off))));
+            Assert.Equal("restart", SettingsLayout.ApplyOf(fast));
+            // A settings.json of build 37 saved with Dynamic bots off (all eight parts false): Dynamic bots off, Faster match start
+            // off too (its keys say so; the page shows it and one tap turns it on).
+            var build37Off = new Dictionary<string, object>
+            {
+                [SettingsSchema.DistinctOperatorsKey] = false, [SettingsSchema.AvoidPlayerOperatorKey] = false, [SettingsSchema.BotPersonalitiesKey] = false,
+                [SettingsSchema.BotEmotesKey] = "off", [SettingsSchema.BotGeneratedProfileKey] = false, [SettingsSchema.BotLoadoutVarietyKey] = false,
+                [SettingsSchema.BotCheapUnlockKey] = false, [SettingsSchema.FastSpawnKey] = false,
+            };
+            Assert.Equal("off", SettingsLayout.StateOf(SettingsLayout.FindMaster("dynamicBots"), Defaults(build37Off)));
+            Assert.Equal("off", SettingsLayout.StateOf(fast, Defaults(build37Off)));
+            LayoutView view = SettingsLayout.For("android");
+            LayoutTab gameplay = view.Tabs.Single(t => t.Id == "gameplay");
+            Assert.Equal(new[] { "matches", "bots" }, gameplay.Sections.Select(x => x.Id));
+            Assert.Equal("Matches", gameplay.Sections[0].Label);
+            Assert.Contains(gameplay.Sections[0].Rows, r => r.Master == "fasterMatchStart");
+            Assert.Contains(gameplay.Sections[1].Rows, r => r.Master == "dynamicBots");
+            Assert.Equal(new[] { SettingsSchema.FastSpawnKey, SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotCheapUnlockKey },
+                         view.Tabs.Single(t => t.Id == "bots").Sections.Single(x => x.Id == "loading").Rows.Select(r => r.Key));
         }
 
         [Fact]
@@ -281,7 +329,7 @@ namespace McvsOffline.Tests.Admin
             var live = (Dictionary<string, object>)keys["liveops.enabled"];   // a master that is one key: its home is the master's row
             Assert.Equal(("progress", "main", "liveEvents", "member"), ((string)live["tab"], (string)live["section"], (string)live["master"], (string)live["role"]));
             var instant = (Dictionary<string, object>)keys["instantBots"];
-            Assert.Equal(("gameplay", "main"), ((string)instant["tab"], (string)instant["section"]));
+            Assert.Equal(("gameplay", "matches"), ((string)instant["tab"], (string)instant["section"]));
             Assert.False(instant.ContainsKey("master"));
             var masters = ((List<object>)layout["masters"]).Cast<Dictionary<string, object>>().ToList();
             var bots = masters.Single(m => (string)m["id"] == "dynamicBots");
@@ -289,6 +337,13 @@ namespace McvsOffline.Tests.Admin
             var emotes = ((List<object>)bots["members"]).Cast<Dictionary<string, object>>().Single(m => (string)m["key"] == SettingsSchema.BotEmotesKey);
             Assert.Equal(("normal", "off"), ((string)emotes["on"], (string)emotes["off"]));
             Assert.Equal(new object[] { "calm", "lively" }, (List<object>)emotes["onValues"]);
+            var probeJson = ((List<object>)bots["members"]).Cast<Dictionary<string, object>>().Single(m => (string)m["key"] == SettingsSchema.BotEmoteProbeKey);
+            Assert.Null(probeJson["on"]);
+            Assert.Equal((false, false), ((bool)probeJson["off"], (bool)probeJson["counts"]));
+            var probeHome = (Dictionary<string, object>)keys[SettingsSchema.BotEmoteProbeKey];
+            Assert.Equal(("developer", "dynamicBots", "member"), ((string)probeHome["tab"], (string)probeHome["master"], (string)probeHome["role"]));
+            var fastJson = masters.Single(m => (string)m["id"] == "fasterMatchStart");
+            Assert.Equal(("on", "restart", "bots", "loading"), ((string)fastJson["state"], (string)fastJson["apply"], (string)fastJson["fineTune"], (string)fastJson["fineTuneSection"]));
             Assert.Equal(new object[] { "standard", "relaxed", "fast" }, (List<object>)masters.Single(m => (string)m["id"] == "rewardsPace")["presets"]);
             // It serializes (no type the page's JSON cannot carry).
             Assert.Contains("\"dynamicBots\"", MiniJson.Serialize(layout));

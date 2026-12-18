@@ -329,9 +329,9 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.StartsWith("profile: generated (DefaultProfile.tx ", part);
             Assert.Contains("4 merc entries, locked until the unlock; 2 gears; 0 owned signatures", part);
             Assert.Contains("variety: skins changed on 28 of 28 entries, camos on 0", part);   // the draw: the first owned skin "1" (equipped "5"), camo "1" (equipped "1")
-            Assert.DoesNotContain("copied", part);
+            Assert.DoesNotContain("the full profile", part);
             Assert.Null(RoomPart());   // the room is forgotten
-            Assert.Contains("generated 7 bots, copied 0", BotLoadoutHooks.Describe());
+            Assert.Contains("generated 7 bots, the full profile 0", BotLoadoutHooks.Describe());
             Assert.Single(lines, l => l.StartsWith("bots: loadout components (first room of this session, type names only): DefaultProfile.tx [/PlayerProfile Game.PlayerProfileComponent, "));
         }
 
@@ -347,21 +347,21 @@ namespace McvsOffline.Embed.Tests.Embedded
             roomNumber = 2;
             BotLoadoutHooks.ConfigureBotLoadout(false, true, false, true);
             Assert.False(SpawnBot(Player(), out bot));
-            Assert.Equal("profile: copied (embedded.bots.generatedProfile false)", RoomPart());
+            Assert.Equal("profile: the full profile (embedded.bots.generatedProfile false)", RoomPart());
             Assert.Equal(0, game.Instantiations);
         }
 
         public static TheoryData<string, string> Refusals() => new TheoryData<string, string>
         {
-            { "base", "copied (DefaultProfile.tx has a declared base (@base))" },
-            { "large", "copied (DefaultProfile.tx has more than 20000 nodes (a full profile?))" },
-            { "nogears", "copied (DefaultProfile.tx declares no GearsComponent (gear bonuses would be lost))" },
-            { "noleague", "copied (DefaultProfile.tx declares no LeagueComponent)" },
-            { "nodefault", "copied (DefaultProfile.tx was not found)" },
-            { "playernogears", "copied (the player's profile object has no GearsComponent)" },
-            { "playernomercs", "copied (the player's profile has no merc entries)" },
-            { "noplayer", "copied (no player profile (the game's DefaultProfile bot))" },
-            { "checkthrows", "copied (DefaultProfile.tx could not be checked (InvalidOperationException))" },
+            { "base", "the full profile (DefaultProfile.tx has a declared base (@base))" },
+            { "large", "the full profile (DefaultProfile.tx has more than 20000 nodes (a full profile?))" },
+            { "nogears", "the full profile (DefaultProfile.tx declares no GearsComponent (gear bonuses would be lost))" },
+            { "noleague", "the full profile (DefaultProfile.tx declares no LeagueComponent)" },
+            { "nodefault", "the full profile (DefaultProfile.tx was not found)" },
+            { "playernogears", "the full profile (the player's profile object has no GearsComponent)" },
+            { "playernomercs", "the full profile (the player's profile has no merc entries)" },
+            { "noplayer", "the full profile (no player profile (the game's DefaultProfile bot))" },
+            { "checkthrows", "the full profile (DefaultProfile.tx could not be checked (InvalidOperationException))" },
         };
 
         /// <summary>The per-room checks with synthetic trees, and the player's side: any failed check is build 35's copy for the room, with the reason.</summary>
@@ -393,7 +393,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             output.WriteLine(part);
             Assert.Equal("profile: " + expected, part);
             Assert.Equal(0, game.Instantiations);
-            Assert.Contains("copied 3", BotLoadoutHooks.Describe());
+            Assert.Contains("the full profile 3", BotLoadoutHooks.Describe());
         }
 
         [Fact]
@@ -421,11 +421,11 @@ namespace McvsOffline.Embed.Tests.Embedded
             string part = RoomPart();
             output.WriteLine(part);
             Assert.StartsWith("profile: generated for 1 of 3 bots (", part);
-            Assert.Contains("; copied 2 (a fault while building a bot's entries)", part);
+            Assert.Contains("; the full profile for 2 (a fault while building a bot's entries)", part);
             Assert.Single(lines, l => l.StartsWith("bots: loadout: InvalidOperationException while building a bot's merc entries and gears"));
             roomNumber = 2;
             Assert.False(SpawnBot(human, out _));
-            Assert.Equal("profile: copied (a fault earlier this session (InvalidOperationException while building a bot's merc entries and gears (that bot got build 35's copy)))", RoomPart());
+            Assert.Equal("profile: the full profile (a fault earlier this session (InvalidOperationException while building a bot's merc entries and gears (that bot got build 35's copy)))", RoomPart());
         }
 
         [Fact]
@@ -440,7 +440,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.False(SpawnBot(human, out _));             // the latch: copied
             string part = RoomPart();
             output.WriteLine(part);
-            Assert.Contains("; copied 1 (a fault earlier this session", part);
+            Assert.Contains("; the full profile for 1 (a fault earlier this session", part);
             Assert.Contains("; a fault while filling 1 (those bots keep DefaultProfile.tx's own values)", part);
             Assert.Single(lines, l => l.Contains("while filling a generated profile"));
             Assert.Contains("faults 1 (copy path for the session)", BotLoadoutHooks.Describe());

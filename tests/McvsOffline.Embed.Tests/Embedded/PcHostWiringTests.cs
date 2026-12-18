@@ -85,7 +85,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal("always", GameHooks.StepGateMode);
                 // Build 27: patch 'botmove' is in the PC default set; its switch is written on.
                 var bots = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["bots"];
-                Assert.Equal(new[] { "moveFromRest", "fastSpawn", "distinctOperators", "avoidPlayerOperator", "duplicateOperatorChance", "dataDiagnostics",
+                Assert.Equal(new[] { "moveFromRest", "fastSpawn", "distinctOperators", "avoidPlayerOperator", "duplicateOperatorChance", "dataDiagnostics", "dataDiagnosticsVersion",
                                      "personalities", "personalityJitter", "bodyguard", "emotes", "emoteProbe", "generatedProfile", "loadoutVariety", "weaponVariety", "cheapUnlock" },
                              bots.Keys.ToArray());
                 Assert.Equal(true, bots["moveFromRest"]);
@@ -96,7 +96,8 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(true, bots["distinctOperators"]);
                 Assert.Equal(true, bots["avoidPlayerOperator"]);
                 Assert.Equal(0.02, Convert.ToDouble(bots["duplicateOperatorChance"], System.Globalization.CultureInfo.InvariantCulture));
-                Assert.Equal(true, bots["dataDiagnostics"]);
+                Assert.Equal(false, bots["dataDiagnostics"]);   // build 38: off by default
+                Assert.Equal(38L, Convert.ToInt64(bots["dataDiagnosticsVersion"], System.Globalization.CultureInfo.InvariantCulture));
                 Assert.True(BotMercHooks.DistinctOperators);
                 // Build 36 part 2: patch 'botpersona' is in the PC default set; its three switches follow.
                 Assert.Equal(true, bots["personalities"]);

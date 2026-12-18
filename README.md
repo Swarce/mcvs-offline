@@ -331,7 +331,15 @@ part fixes what the owner's build-36 log showed: the emote "seen" counter (the o
 a false freeze report while the game was in the background, the log copies in Downloads stopping for the session, a false
 "edited outside the page" after the game's own settings save, a failed shop purchase reported as a crash, and misleading
 counters; it adds the per-match cost of the bot features to the log, to find why combat frames were slower than in build 34.
-Not tried on a phone or on Windows yet.
+Not tried on a phone or on Windows yet. The owner reports that the new page looks fine and performs well in the game.
+Build 38 (in progress): the owner decided to keep the faster match start on. **Dynamic bots** now controls only how bots
+play (operators, personalities, emotes, skins; off also turns the emote test off); the three spawn speedups moved to their
+own switch, **Faster match start** (Gameplay, on by default): turning Dynamic bots off no longer brings back the
+multi-second freeze when a match starts. A settings file saved with Dynamic bots off keeps its values: both switches show off
+and one tap turns Faster match start on again. Its first part also fixes the bot log lines of the owner's build-37 log (the
+"bot lives" count, the operators line taken at the match end, the probe's operator, the cost of the bot work with
+personalities off), turns the once-per-start bot data line off by default, and times two more steps of the bot spawn. Not
+tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

@@ -194,7 +194,8 @@ Gameplay: **Bots play different operators** (`embedded.bots.distinctOperators`, 
 (`embedded.bots.avoidPlayerOperator`, on) and **Chance of a repeated operator in a team**
 (`embedded.bots.duplicateOperatorChance`, 0.02 per bot); each applies at the next start. The log gets one `[game] bots:
 operators match N: ...` line per match (operator ids only, yours marked `player merc`) and, once per start, one `[game] bots:
-data ...` line about the game's bot tables (Settings › Developer, **Bot data line in the log**). The patch edits
+data ...` line about the game's bot tables (Settings › Developer, **Bot data line in the log**; off by default since build
+38). The patch edits
 `Game.dll`, which the install already redirects, so the install still writes six game DLLs. Not tried on Windows yet.
 
 **Bot personalities (build 36).** The `botpersona` patch (in the default set, the 26th) gives each bot of a match a play style
@@ -216,7 +217,9 @@ danger or while you are fighting (you took or dealt damage in the last 4 seconds
 exception while you have not fought again), and on "normal" there are at most 3 per minute for the whole match, ally callouts included. Settings › Bot behaviour:
 **Bot emotes** (`embedded.bots.emotes`: off, calm, normal (the default), lively) and **Bot emote test**
 (`embedded.bots.emoteProbe`, off: the first enemy bot of each match waves when it first appears and laughs the first time it
-kills you, for a bug report); each applies at the next start. The log gets one `[game] bots: emotes match N: ...` line at the
+kills you, for a bug report; since build 38 **Dynamic bots** off turns it off too); each applies at the next start. Since
+build 38 the bot spawn's three speedups (**Faster bot spawn**, **Lighter bot profiles**, **Quicker bot operator unlock**)
+are one switch of their own, **Faster match start** (Gameplay, on), and no longer part of **Dynamic bots**. The log gets one `[game] bots: emotes match N: ...` line at the
 end of a match (counts only). The patch edits `Game.dll`, which the install already redirects. Not tried on Windows yet.
 
 **Lighter bot profiles (build 36).** The `botloadout` patch (in the default set, the 28th; it needs `botspawn`) makes each

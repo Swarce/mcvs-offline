@@ -532,11 +532,13 @@ namespace McvsOffline.Embed.Tests.Embedded
             for (int i = 0; i < 20; i++) game.Pump(0.25);
             Assert.Single(game.Sends);
             game.Respawn(game.HumanBot);
+            // Build 38: the line names the bot's merc at the send (it re-picked since the match's first look).
+            hello.Bot.Player.Merc = 47;
             game.Kill(hello.Bot.Player, game.HumanPlayer);
             for (int i = 0; i < 20; i++) game.Pump(0.25);
             Assert.Equal(2, game.Sends.Count);
             Assert.Equal(BotEmoteHooks.Laugh, game.Sends[1].Emote);
-            Assert.Contains(lines, l => l.StartsWith("bots: emote probe match 1: Laugh sent by the first enemy bot") && l.Contains("at its first kill of the player"));
+            Assert.Contains(lines, l => l.StartsWith("bots: emote probe match 1: Laugh sent by the first enemy bot (merc 47)") && l.Contains("at its first kill of the player"));
             game.SeenOnClient(hello.Bot, BotEmoteHooks.Hello);
             game.EndMatch();
             string end = lines.Last();
@@ -577,13 +579,13 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(0, game.SeenHooks);
             string end = lines.Single(l => l.StartsWith("bots: emotes match "));
             output.WriteLine(end);
-            Assert.Matches(@"^bots: emotes match 2: level normal; sent \d+( \([A-Za-z]+ \d+(, [A-Za-z]+ \d+)*\))?, by enemy bots \d+, by ally bots \d+, per bot max \d+; " +
+            Assert.Matches(@"^bots: emotes match 2: level normal; sent \d+( \([A-Za-z]+ \d+(, [A-Za-z]+ \d+)*\))?, by enemy bots \d+, by ally bots \d+, per bot max \d+ \(probes not counted\); " +
                            @"broadcast on the GS \d+, seen on the player's World \d+; seen hook: [^;]+; draws \d+, silent \d+; suppressed: cooldown \d+, budget \d+, rate \d+, " +
                            @"spacing \d+, danger \d+, player fighting \d+, dead \d+, ultimate used \d+, no emote component \d+, queue \d+, failed \d+; " +
                            @"queued at the end \d+; per trigger \(draws/won/sent/suppressed\):( [A-Za-z]+ \d+/\d+/\d+/\d+(, [A-Za-z]+ \d+/\d+/\d+/\d+)*| none); " +
-                           @"player deaths \d+ \(by bots \d+\), deaths without a killer \d+; " +
+                           @"player deaths \d+ \(by bots \d+\), deaths without a killer \d+ \(bots and the player\); " +
                            @"emote component on 7 of 7 bots; cost: pump \d+ calls \d+\.\d\d ms \(max \d+\.\d\d ms, \d+\.\d{3} ms per second of the match\), " +
-                           @"handlers \d+ calls \d+\.\d\d ms \(max \d+\.\d\d ms, \d+\.\d{3} ms per second of the match\) \(patch 'botemotes'\)$", end);
+                           @"lock wait \d+\.\d\d ms \(max \d+\.\d\d ms\), handlers \d+ calls \d+\.\d\d ms \(max \d+\.\d\d ms, \d+\.\d{3} ms per second of the match\) \(patch 'botemotes'\)$", end);
             Assert.Contains("; seen hook: subscribed before the match (a BT_Root's first tick there), client emote events 0", end);
             Assert.True(game.Sends.Count <= 3 * 10 + 3);
             Assert.DoesNotContain("player name", end);
@@ -719,7 +721,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             game.EndMatch();
             string end = lines.Last();
             output.WriteLine(end);
-            Assert.Contains("; player deaths " + (playerKills + suicides) + " (by bots " + playerKills + "), deaths without a killer " + suicides + ";", end);
+            Assert.Contains("; player deaths " + (playerKills + suicides) + " (by bots " + playerKills + "), deaths without a killer " + suicides + " (bots and the player);", end);
             Assert.Contains("; queued at the end " + pending + ";", end);
             Assert.Contains(" KilledPlayer " + d.TriggerDraws[(int)Trigger.KilledPlayer] + "/" + d.TriggerWon[(int)Trigger.KilledPlayer] + "/" +
                             d.TriggerSent[(int)Trigger.KilledPlayer] + "/" + d.TriggerSuppressed[(int)Trigger.KilledPlayer], end);

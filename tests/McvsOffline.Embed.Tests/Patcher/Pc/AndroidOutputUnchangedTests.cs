@@ -115,11 +115,13 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// Build 35: Game.dll also patched by 'botspawn' (the bot spawn's timing marks, GetProfileTemplate's read through the
         /// McvsBotSpawn helper, references to GameDataHooks.BotSpawnMark and BotProfileKey); every other file is build 34's. The review
         /// fixes changed it (CloseRoom's catch marks RoomFailed, Mark clears on it, ProfileTemplate loads the kept read once): the
-        /// file and the method fingerprints moved, the reference tables did not.
+        /// file and the method fingerprints moved, the reference tables did not. Build 38: 'botspawn' adds two marks in
+        /// CreateBotWithProfile (the FedId set, the signature lists), so this pin and every later Game.dll pin moved again (the file
+        /// and the method fingerprints; the reference tables did not).
         /// </summary>
         private static readonly Dictionary<string, string[]> Build35 = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Game.dll"] = new[] { "1f896640121e4da683413b1a3fcd45768ddb9cd2b2d2a1bb584c0a20bac5d029", "9e15926484e111971e74519dab9314fa7ef30834af16461daafdce1bb919df86", "2e8ce39343ed6a0f4e2094c2759b73ed3e2f2861756c20062e4b35decb09edcd" },
+            ["Game.dll"] = new[] { "4b4c6477db515659baf2e20d279b3e9ee4cd975d46bd8dd27cd6afa4cab0a5a9", "beb2028a0d50dad1306af16b6bbf7a4e16bb5feaaa28e72f3c175df1a151a34e", "2e8ce39343ed6a0f4e2094c2759b73ed3e2f2861756c20062e4b35decb09edcd" },
         };
 
         /// <summary>
@@ -128,7 +130,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// </summary>
         private static readonly Dictionary<string, string[]> Build36 = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Game.dll"] = new[] { "daf2605804a94f2a81c13296431ca2b5d1395ce2c2340ff4205ef8ab94a12c12", "1e31f26d7881ddd23e96b64c6f54744aff748f95c08f9b3de7e0461fafe6ee67", "f70da1e24d004c9461cbc99e688254d46c1fa810becf496dac4c2ee8f098990d" },
+            ["Game.dll"] = new[] { "cbbd5f32b7c76cd75c2c27b706baa0ee61fb681ae2803e9c073b7166c0b20139", "25e10509c49c892c00bf5c553e676c65b59597f988d1f444aab40d2e33dd969d", "f70da1e24d004c9461cbc99e688254d46c1fa810becf496dac4c2ee8f098990d" },
         };
 
         /// <summary>
@@ -139,7 +141,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// </summary>
         private static readonly Dictionary<string, string[]> Build36Persona = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Game.dll"] = new[] { "ab8f8d60ed94232e66ecbff7f21db8e8c45d52322eacdc4bea1b749035abb367", "b11fda127a68fec92c373ad949115adc8e71e4a3ad9f3511210b6fc1cffd60d2", "11fafe05aec076176fd52e638b8ebfa0a75aa52cf9126632e968f2de72a1d2ea" },
+            ["Game.dll"] = new[] { "430cd25bac94e543a3a54ab0c8b211aebf542c9cd17f1cf4d69c55d12932c930", "535086237742866f1865b49996982f776df66d9f02b421c712fc0dd1d20f338c", "11fafe05aec076176fd52e638b8ebfa0a75aa52cf9126632e968f2de72a1d2ea" },
         };
 
         /// <summary>
@@ -148,7 +150,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// </summary>
         private static readonly Dictionary<string, string[]> Build36Emotes = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Game.dll"] = new[] { "3b6fbf962eac7b024e3ce6c083d68ec066f69057bf99f423cf205210820ddcd0", "5ac2ecb726bb0094c93ea480431a9b15af4598a580d34427f113d9523c5fc608", "a864467e58f7e8e00a313a160e987bc6e9b1d1832e745e756c8884107be4bd42" },
+            ["Game.dll"] = new[] { "aec1fa0297d481593fb89c44303485c9303fd22ed0206c2012e7f70f3d4c5250", "c5f5858fcb379769179c3ceacc2b88b09188637c747c08f0bd18e21dd3e032ac", "a864467e58f7e8e00a313a160e987bc6e9b1d1832e745e756c8884107be4bd42" },
         };
 
         /// <summary>
@@ -158,7 +160,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// </summary>
         private static readonly Dictionary<string, string[]> Build36Loadout = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Game.dll"] = new[] { "92716ef50d3f81f342539f9972bdf075968fef73e7b0e4b3a97836de2b020a98", "21aee5fe67385804ada50e1aaaf994961f17b4e64d9db8adb29d5e40349036fe", "271d738920fb27091e65dd716665e0d31e73beec255ca85359d7e78ca934034c" },
+            ["Game.dll"] = new[] { "1d27132262d8e18e376f22d7f69cb37baf45ea0802b97e5b066b61cf8dc7757c", "99dd71466bbe7d7dd573dce074548a797b1e8a90958dfbaf61db63e649c2a768", "271d738920fb27091e65dd716665e0d31e73beec255ca85359d7e78ca934034c" },
         };
 
         private readonly ITestOutputHelper output;

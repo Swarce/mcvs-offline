@@ -835,6 +835,35 @@ async function fullRun(url, jar, mode, fx) {
   check(checked(p, 'sw-dynamicBots') === 'true' && /No changes/.test(p.text('settings-dirty')), 'run 1: "Turn all on" did not restore the stored values (' + p.text('settings-dirty') + ')');
   check(p.backCloses(), 'run 1: after "Turn all on" hardware Back would not close the browser');
 
+  // Build 38: the emote test is an off-only member of Dynamic bots (off stages it off, on leaves it as it is), and the spawn
+  // speedups are their own master, Faster match start, which Dynamic bots does not touch.
+  await p.tap('tab-developer');
+  await p.tap('dev-open');
+  await p.tap('set-embedded-bots-emoteProbe');
+  check(checked(p, 'set-embedded-bots-emoteProbe') === 'true', 'run 1: the emote test did not turn on');
+  await p.tap('tab-gameplay');
+  check(checked(p, 'sw-fasterMatchStart') === 'true', 'run 1: Faster match start is not on by default (' + checked(p, 'sw-fasterMatchStart') + ')');
+  check(p.el('sec-gameplay-matches') && /Matches/.test(p.text('sec-gameplay-matches')) && p.el('feat-fasterMatchStart'), 'run 1: no Faster match start in Gameplay › Matches');
+  await p.tap('sw-dynamicBots');
+  check(checked(p, 'sw-dynamicBots') === 'false' && checked(p, 'sw-fasterMatchStart') === 'true', 'run 1: Dynamic bots off touched Faster match start (' + checked(p, 'sw-fasterMatchStart') + ')');
+  await p.tap('sw-dynamicBots');
+  check(checked(p, 'sw-dynamicBots') === 'true' && /No changes/.test(p.text('settings-dirty')),
+        'run 1: Dynamic bots off then on left changes (' + p.text('settings-dirty') + '): the emote test was not staged off, or on turned it on again');
+  await p.tap('tab-developer');
+  await p.tap('dev-open');
+  check(checked(p, 'set-embedded-bots-emoteProbe') === 'false', 'run 1: after Dynamic bots off and on the emote test reads ' + checked(p, 'set-embedded-bots-emoteProbe'));
+  await p.tap('tab-gameplay');
+  await p.tap('sw-fasterMatchStart');
+  check(checked(p, 'sw-fasterMatchStart') === 'false' && checked(p, 'sw-dynamicBots') === 'true' && /^(1 unsaved change|[23] unsaved changes)/.test(p.text('settings-dirty')),
+        'run 1: Faster match start off (' + checked(p, 'sw-fasterMatchStart') + ', ' + p.text('settings-dirty') + ')');
+  check(/Bots then wear what you equipped/.test(p.text('feat-fasterMatchStart')), 'run 1: Faster match start off shows no off note');
+  await p.tap('tab-bots');
+  check(/Off/.test(p.text('mstat-fasterMatchStart')) && /On/.test(p.text('mstat-dynamicBots')), 'run 1: the Bot behaviour status rows read ' +
+        p.text('mstat-fasterMatchStart') + ' / ' + p.text('mstat-dynamicBots'));
+  await p.tap('settings-discard');
+  check(/No changes/.test(p.text('settings-dirty')) && p.backCloses(), 'run 1: Discard after Faster match start left changes or a history entry');
+  await p.tap('tab-gameplay');
+
   // The Back guard on a plain switch, then Save.
   const pushesBefore = p.pushes;
   const before = checked(p, 'set-instantBots') === 'true';
@@ -1331,6 +1360,8 @@ function schema() {
       k('embedded.bots.distinctOperators', 'Bots play different operators', 'bool', true, 'restart'),
       k('embedded.bots.emotes', 'Bot emotes', 'enum', 'normal', 'restart', { options: ['off', 'calm', 'normal', 'lively'] }),
       k('embedded.bots.duplicateOperatorChance', 'Chance of a repeated operator', 'number', 0.02, 'restart', num(0, 1, 0.01)),
+      k('embedded.bots.emoteProbe', 'Bot emote test', 'bool', false, 'restart'),
+      k('embedded.bots.fastSpawn', 'Faster bot spawn', 'bool', true, 'restart'),
     ] },
     { id: 'graphics', label: 'Graphics', keys: [
       k('hd.enabled', 'HD textures', 'bool', true, 'restart'),
@@ -1387,23 +1418,27 @@ function fixtureLayout() {
   const M = (master, key) => (key ? { master, key } : { master });
   const eco = ['economy.versusCoinsMultiplier', 'economy.creditsMultiplier', 'economy.xpMultiplier', 'economy.priceMultiplier', 'crm.dailyCapMultiplier'];
   const tabs = [
-    T('gameplay', 'Gameplay', 'feature', [S('main', null, ['instantBots', M('dynamicBots'), 'leaderboards.virtualPlayers'])]),
+    T('gameplay', 'Gameplay', 'feature', [S('matches', 'Matches', ['instantBots', M('fasterMatchStart')]), S('bots', 'Bots and rivals', [M('dynamicBots'), 'leaderboards.virtualPlayers'])]),
     T('progress', 'Progress', 'feature', [S('main', null, [M('rewardsPace'), 'economy.collector.enabled', M('liveEvents', 'liveops.enabled'), M('specialEvents', 'liveops.arenaEvents'), 'unlockAll'])]),
     T('system', 'System', 'feature', [S('main', null, [M('autoBackups'), 'hd.enabled']), S('page', 'This page', ['admin.appearance', 'admin.motion'])]),
-    T('bots', 'Bot behaviour', 'finetune', [S('operators', 'Operators', ['embedded.bots.distinctOperators', 'embedded.bots.duplicateOperatorChance']), S('emotes', 'Emotes', ['embedded.bots.emotes'])]),
+    T('bots', 'Bot behaviour', 'finetune', [S('operators', 'Operators', ['embedded.bots.distinctOperators', 'embedded.bots.duplicateOperatorChance']), S('emotes', 'Emotes', ['embedded.bots.emotes']),
+      S('loading', 'Match loading', ['embedded.bots.fastSpawn'])]),
     T('economy', 'Economy', 'finetune', [S('multipliers', 'Multipliers', eco), S('crate', 'Cosmetic crate', ['economy.collector.itemsPerCrate'])]),
     T('liveops', 'Live ops', 'finetune', [S('seasons', 'Seasons', ['liveops.seasonDays', 'liveops.seasonStart', 'liveops.dailyResetHour']), S('weekly', 'Weekly events', ['liveops.modifiers', 'liveops.difficulty'])]),
     T('menus', 'Menus & codes', 'finetune', [S('codes', 'Redeem codes', ['assets.couponsEnabled', 'crm.redeemCoupons']), S('openPage', 'Opening this page', ['admin.redeemCode']), S('region', 'Region', ['geo.country'])]),
     T('diagnostics', 'Diagnostics', 'finetune', [S('logFiles', 'Log files', ['logging.fileLevel', 'gameLog.file'])]),
     T('saves', 'Backups', 'screen', [S('backups', 'Backup settings', ['storage.backups.keep', 'storage.backups.intervalMinutes'])], { screen: 'saves' }),
     T('advanced', 'Advanced', 'readonly', [S('network', 'Network', ['port']), S('login', 'Game server login', ['superPassword']), S('store', 'Store and CRM', ['crm.overlay'])]),
-    T('developer', 'Developer', 'developer', [S('testing', null, ['devMenu', 'gameLog.levels', 'unlocks.batchSize'])]),
+    T('developer', 'Developer', 'developer', [S('testing', null, ['devMenu', 'embedded.bots.emoteProbe', 'gameLog.levels', 'unlocks.batchSize'])]),
   ];
   const mem = (key, on, off, extra) => Object.assign({ key, on, off, counts: true }, extra || {});
   const masters = [
     { id: 'dynamicBots', label: 'Dynamic bots', help: 'Bots of their own.', kind: 'switch', apply: 'restart', fineTune: 'bots', fineTuneSection: 'operators', requires: null, offNote: null,
-      members: [mem('embedded.bots.distinctOperators', true, false), mem('embedded.bots.emotes', 'normal', 'off', { onValues: ['calm', 'lively'] })],
+      members: [mem('embedded.bots.distinctOperators', true, false), mem('embedded.bots.emotes', 'normal', 'off', { onValues: ['calm', 'lively'] }),
+        { key: 'embedded.bots.emoteProbe', on: null, off: false, counts: false }],
       values: ['embedded.bots.duplicateOperatorChance'] },
+    { id: 'fasterMatchStart', label: 'Faster match start', help: 'Shorter pause at the start.', kind: 'switch', apply: 'restart', fineTune: 'bots', fineTuneSection: 'loading', requires: null,
+      offNote: 'Bots then wear what you equipped.', members: [mem('embedded.bots.fastSpawn', true, false)], values: [] },
     { id: 'rewardsPace', label: 'Rewards pace', help: 'How fast you earn.', kind: 'preset', apply: 'menu', fineTune: 'economy', fineTuneSection: 'multipliers', requires: null, offNote: null,
       members: eco.map((key) => mem(key, 1.0, null)), values: [], presets: ['standard', 'relaxed', 'fast'] },
     { id: 'liveEvents', label: 'Live events', help: 'Seasons and events.', kind: 'switch', apply: 'menu', fineTune: 'liveops', fineTuneSection: 'seasons', requires: null, offNote: 'Off also stops the Special Events.',

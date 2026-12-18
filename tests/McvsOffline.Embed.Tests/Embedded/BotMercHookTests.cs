@@ -589,6 +589,44 @@ namespace Game
             Assert.False(BotMercHooks.BotMercsClash(false, none.root));
         }
 
+        /// <summary>
+        /// Build 38: the persona's life counter over-counted because the game raises Respawned before <c>RespawnCount++</c> (and may
+        /// respawn twice per spawn, or spawn a new character at a merc change). M2's once-per-death key uses the same character and
+        /// respawn count, but M2 runs only while the bot is dead, when neither changes (the game makes a new character only at a spawn:
+        /// PlayerComponent.SpawnCharacter), so each death is flagged once: a bot whose operator always clashes, 31 deaths with every
+        /// spawn pattern and many looks per death, re-picks 31 times.
+        /// </summary>
+        [Fact]
+        public void TheOncePerDeathKeyHoldsWhenRespawnsRaiseTheCountTwiceOrMakeANewCharacter()
+        {
+            Match m = NewMatch();
+            object player = m.Add("Arc", false, 6);
+            object bot = m.Add("Arc", true, 6, 5, 6, 7);
+            BotMercHooks.ConfigureBotMercs(true, true, 0, false);
+            BotMercHooks.BotMercsOrder(new[] { 5, 6, 7 }, bot);
+            Set(player, "PreselectedMercId", 6);   // the player plays the bot's operator: every death of the bot clashes
+            var life = m.Root(bot, false);
+            int flagged = 0;
+            for (int death = 0; death < 31; death++)
+            {
+                Set(life.character, "IsDead", true);
+                for (int look = 0; look < 6; look++)
+                    if (BotMercHooks.BotMercsClash(false, life.root)) flagged++;
+                if (death % 4 == 3)
+                {
+                    life = m.Root(bot, false);   // a merc change: a new character at the spawn
+                }
+                else
+                {
+                    Set(life.character, "IsDead", false);
+                    int count = Get<int>(life.character, "RespawnCount");
+                    Set(life.character, "RespawnCount", count + (death % 2 == 0 ? 2 : 1));   // OnRespawn twice, or once
+                }
+                Assert.False(BotMercHooks.BotMercsClash(false, life.root));   // never while alive
+            }
+            Assert.Equal(31, flagged);
+        }
+
         [Fact]
         public void TheEpisodeRuleWithAndWithoutACharacter()
         {
@@ -740,6 +778,8 @@ namespace Game
             Assert.StartsWith("bots: operators match 2: Arc [player merc 4], Korp [5]; distinct 1/1 bots", line);
             Assert.Contains("pool 3 (the game's allowed mercs per bot)", line);
             Assert.Contains("orderings 2", line);
+            // Build 38: the list is the match end's own look, and the line says when it was taken.
+            Assert.Matches(@"; distinct 1/1 bots \(an operator no other player plays; snapshot at \+\d+\.\d s, at the match end\);", line);
             // Build 37: the cost of the three hooks during the match.
             Assert.Matches(@"; cost: order 2 calls \d+\.\d\d ms \(max \d+\.\d\d ms, \d+\.\d{3} ms per second of the match\), re-pick check 0 calls 0\.00 ms " +
                            @"\(max 0\.00 ms, 0\.000 ms per second of the match\), cooldown swap 0 calls 0\.00 ms", line);
@@ -752,6 +792,36 @@ namespace Game
             Match third = NewMatch();
             BotMercHooks.BotMercsOrder(new[] { 1, 2 }, third.Add("Arc", true, 0, 1, 2));
             Assert.Equal(2, lines.Count);
+            Assert.Contains(", the last look a hook took);", lines[1]);   // closed by a new World: no end look
+        }
+
+        /// <summary>
+        /// Build 38: the operators line counts "distinct" over one look at every player taken at the match end, whatever the switch:
+        /// with <c>distinctOperators</c> off the re-pick and swap hooks return before they look, so build 37's list could be the
+        /// PreBattle order's; with it on, a dead bot's re-pick look. Both now read the end's mercs.
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void TheOperatorsLineIsTheMatchEndsLookWhateverTheSwitch(bool on)
+        {
+            Match m = NewMatch();
+            object player = m.Add("Arc", false, 4);
+            Set(player, "ConfirmedMercId", 4);
+            object a = m.Add("Arc", true, 5, 4, 5, 6, 7);
+            object k = m.Add("Korp", true, 6, 4, 5, 6, 7);
+            BotMercHooks.ConfigureBotMercs(on, true, 0, false);
+            BotMercHooks.BotMercsOrder(new[] { 4, 5, 6, 7 }, a);   // PreBattle: the last look a hook took (5 and 6)
+            // Later in the match the Korp bot plays the player's operator, then dies (its ConfirmedMercId is 0, MercId says 4).
+            Set(k, "ConfirmedMercId", 4);
+            Set(k, "MercId", 4);
+            Set(a, "ConfirmedMercId", 5);
+            Assert.False(BotMercHooks.BotMercsClash(false, m.Root(a, false).root));   // alive: no look either way
+            MatchEnds();
+            string line = lines.Single(l => l.StartsWith("bots: operators match", StringComparison.Ordinal));
+            output.WriteLine(line);
+            Assert.StartsWith("bots: operators match 1: Arc [player merc 4, 5], Korp [4]; distinct 1/2 bots", line);
+            Assert.Contains(", at the match end);", line);
         }
 
         [Fact]

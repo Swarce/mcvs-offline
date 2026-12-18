@@ -1139,7 +1139,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
   var PART_NAMES = { 60000: 'whole parts', 3900: 'Telegram parts', 1900: 'Discord parts' };
   // Row icons on the feature tabs (masters by id, plain switches by key); one flat colour per tab (spec §2 "Row icons").
   var ICONS = {
-    instantBots: 'bolt', dynamicBots: 'bot', 'crm.botNames': 'tag', 'leaderboards.virtualPlayers': 'trophy',
+    instantBots: 'bolt', dynamicBots: 'bot', fasterMatchStart: 'gauge', 'crm.botNames': 'tag', 'leaderboards.virtualPlayers': 'trophy',
     'graphics.profile': 'monitor', 'hd.enabled': 'hd', 'admin.settingsMenu.performance': 'gauge', 'graphics.pcFpsLimit': 'gauge',
     smootherMatches: 'layers', rewardsPace: 'coins', 'economy.collector.enabled': 'gift', liveEvents: 'calendar',
     specialEvents: 'star', redeemCodes: 'ticket', unlockAll: 'unlock', tidyMenus: 'menu', autoBackups: 'backup',
@@ -2671,7 +2671,8 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     var ms = master.members || [];
     for (var i = 0; i < ms.length; i++) {
       if (turnOn) {
-        if (!isOnValue(ms[i], eff(ms[i].key))) setKey(ms[i].key, ms[i].on);
+        // An off-only member (on: null, build 38: the emote test of Dynamic bots) is left as it is.
+        if (ms[i].on !== null && ms[i].on !== undefined && !isOnValue(ms[i], eff(ms[i].key))) setKey(ms[i].key, ms[i].on);
       } else if (ms[i].off !== null && ms[i].off !== undefined) {
         setKey(ms[i].key, ms[i].off);
       }

@@ -1909,13 +1909,17 @@ namespace McvsOffline
         /// </summary>
         public const int BotMarkRoomFailed = 21;
         /// <summary>One more than the highest mark.</summary>
-        public const int BotMarkCount = 22;
+        /// <summary>Build 38: the profile's FedId set by reflection in CreateBotWithProfile (patch 'botspawn').</summary>
+        public const int BotMarkFedId = 22;
+        /// <summary>Build 38: the three GetSignature*List calls and their picks after AllSignatures (patch 'botspawn').</summary>
+        public const int BotMarkSignatureLists = 23;
+        public const int BotMarkCount = 24;
 
         // The phases the marks start (index into the tick arrays); a bot's phases are PhasePick and up.
         private const int PhaseIdle = 0, PhaseSetup = 1, PhaseLoop = 2, PhaseBalance = 3, PhasePick = 4, PhaseName = 5, PhasePlayerObject = 6,
                           PhaseCreateRest = 7, PhaseTemplateCall = 8, PhaseTemplateRead = 9, PhaseTemplateCheck = 10, PhaseTemplateCopy = 11,
                           PhaseProfileObject = 12, PhaseInitPlayer = 13, PhaseSignatures = 14, PhasePlayerFinish = 15, PhaseProfileFinish = 16,
-                          PhaseInitBot = 17, PhaseListChanged = 18, PhaseCount = 19;
+                          PhaseInitBot = 17, PhaseListChanged = 18, PhaseFedId = 19, PhaseSignatureLists = 20, PhaseCount = 21;
 
         private static readonly string[] PhaseNames =
         {
@@ -1925,6 +1929,7 @@ namespace McvsOffline
             "the checks of a read for a declared base", "copies of the kept read (TNode.Copy)",
             "the profile object (AddGameObject from the template)", "InitPlayer", "AllSignatures", "the Player object's FinishCreate",
             "the profile object's FinishCreate", "InitBotPlayer", "OnPlayerListChanged",
+            "the profile's FedId (set by reflection)", "the three GetSignature*List calls and their picks",
         };
 
         // fastSpawn (volatile). Until the host configures it: on (the patch is only there when the player chose it).
@@ -1959,6 +1964,31 @@ namespace McvsOffline
 
         /// <summary>The value <see cref="ConfigureBotSpawn"/> set (true until then).</summary>
         public static bool FastSpawn { get { return fastSpawn; } }
+
+        /// <summary>
+        /// Build 38, for the watchdog's STALL and HITCH reports (any thread; a racy read of the room's counters, for a log line only):
+        /// "inside CloseRoom 1's bot spawn (bot 5 so far, now in: AllSignatures; embedded.bots.fastSpawn false; ...)" while a room's
+        /// bot spawns run, else null. The owner's build-37 log had a 5 s STALL inside the room with the spawn speedups off, which read
+        /// like a regression without this context.
+        /// </summary>
+        public static string SpawnContext()
+        {
+            try
+            {
+                if (!roomActive) return null;
+                int number = roomNumber, bots = roomBots, phase = roomPhase;
+                string generated = "";
+                Func<int, bool> g = BotRoomGenerated;
+                if (g != null) generated = g(number) ? "; generated bot profiles (patch 'botloadout')" : "; no generated bot profile in this room so far (the player's full profile per bot)";
+                return "inside CloseRoom " + number.ToString(CultureInfo.InvariantCulture) + "'s bot spawn (bot " + bots.ToString(CultureInfo.InvariantCulture) +
+                       " so far, now in: " + (phase >= 0 && phase < PhaseCount ? PhaseNames[phase] : "?") + "; " + FastSpawnKey + " " + (fastSpawn ? "true" : "false") +
+                       generated + "): the bots' spawn, timed on the room's 'bots: CloseRoom' line";
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
 
         /// <summary>
         /// Build 36: true while a room's bot spawns run on this thread (between <see cref="BotMarkRoomBegin"/> and its end); the
@@ -2078,6 +2108,8 @@ namespace McvsOffline
                 case BotMarkProfileFinish: return PhaseProfileFinish;
                 case BotMarkInitBot: return PhaseInitBot;
                 case BotMarkListChanged: return PhaseListChanged;
+                case BotMarkFedId: return PhaseFedId;
+                case BotMarkSignatureLists: return PhaseSignatureLists;
                 default: return PhaseCreateRest;
             }
         }
@@ -2250,7 +2282,9 @@ namespace McvsOffline
             if (roomTextChars > 0) sb.Append(" of a ").Append(roomTextChars.ToString(CultureInfo.InvariantCulture)).Append("-char text");
             sb.Append(" (").Append(Ms(roomTicks[PhaseTemplateRead])).Append(')');
             if (checks > 0) sb.Append(", ").Append(checks.ToString(CultureInfo.InvariantCulture)).Append(checks == 1 ? " check (" : " checks (").Append(Ms(roomTicks[PhaseTemplateCheck])).Append(')');
-            sb.Append(", ").Append(copies.ToString(CultureInfo.InvariantCulture)).Append(copies == 1 ? " copy (" : " copies (").Append(Ms(roomTicks[PhaseTemplateCopy])).Append(')');
+            // Build 38: "copies" means only these (TNode copies of the shared read); botloadout's "full profile" is the other thing.
+            sb.Append(", ").Append(copies.ToString(CultureInfo.InvariantCulture)).Append(copies == 1 ? " copy of the shared read (" : " copies of the shared read (")
+              .Append(Ms(roomTicks[PhaseTemplateCopy])).Append(')');
             if (!fastSpawn) sb.Append("; " + FastSpawnKey + " false: the game's read for every bot");
             else if (roomLayers) sb.Append("; not kept: the text declares @layers, the game's read for every bot");
             else if (roomRefusedText != null) sb.Append("; not kept: the read has a declared base (@base), the game's read for every bot");
@@ -2370,7 +2404,7 @@ namespace McvsOffline
         }
 
         /// <summary>
-        /// "; bot spawns: 2 CloseRooms, 14 bots, 11.2 s (the longest room 5.7 s); profile template reads 2, copies 14 (fastSpawn true)"
+        /// "; bot spawns: 2 CloseRooms, 14 bots, 11.2 s (the longest room 5.7 s); profile template reads 2, copies of the shared read 14 (fastSpawn true)"
         /// or "; bot spawns: none timed yet (no CloseRoom, or no 'botspawn' patch)".
         /// </summary>
         private static string DescribeBotSpawns()
@@ -2381,8 +2415,10 @@ namespace McvsOffline
                 off = Interlocked.CompareExchange(ref botOff, 0, 0);
             return "; bot spawns: " + rooms.ToString(CultureInfo.InvariantCulture) + (rooms == 1 ? " CloseRoom, " : " CloseRooms, ") +
                    Interlocked.CompareExchange(ref botsTimed, 0, 0).ToString(CultureInfo.InvariantCulture) + " bots, " + Ms(Interlocked.Read(ref botRoomTicks)) +
-                   " (the longest room " + Ms(Interlocked.Read(ref botLongestRoomTicks)) + "); profile template reads " +
-                   Interlocked.CompareExchange(ref botReads, 0, 0).ToString(CultureInfo.InvariantCulture) + ", copies " +
+                   " (the longest room " + Ms(Interlocked.Read(ref botLongestRoomTicks)) + ")" +
+                   (roomActive ? " (CloseRoom " + roomNumber.ToString(CultureInfo.InvariantCulture) + " in progress: its bots so far are counted, its time is not)" : "") +
+                   "; profile template reads " +
+                   Interlocked.CompareExchange(ref botReads, 0, 0).ToString(CultureInfo.InvariantCulture) + ", copies of the shared read " +
                    Interlocked.CompareExchange(ref botCopies, 0, 0).ToString(CultureInfo.InvariantCulture) +
                    (refused > 0 ? ", reads not kept (a declared base) " + refused.ToString(CultureInfo.InvariantCulture) : "") +
                    (layers > 0 ? ", texts not kept (@layers) " + layers.ToString(CultureInfo.InvariantCulture) : "") +
