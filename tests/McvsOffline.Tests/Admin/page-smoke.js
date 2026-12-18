@@ -789,8 +789,16 @@ async function fullRun(url, jar, mode, fx) {
   for (const preset of ['preset-standard', 'preset-relaxed', 'preset-fast']) check(p.el(preset), 'run 1: ' + preset + ' missing');
   await p.tap('preset-relaxed');
   check(checked(p, 'preset-relaxed') === 'true', 'run 1: Relaxed is not selected after choosing it');
+  check(/^Rewards pace Relaxed filled in/.test(p.text('toast-text')), 'run 1: the preset toast does not name its master (' + p.text('toast-text') + ')');
   const crate = p.el('set-economy-collector-enabled');
   check(crate && crate.attr('aria-checked') === 'true', 'run 1: preset Relaxed switched the Cosmetic crate off');
+  // Build 37 review: a master that needs another one that is off reads off and is disabled (it read "on, dimmed").
+  check(checked(p, 'set-liveops-arenaEvents') === 'true' && !p.disabled(p.el('set-liveops-arenaEvents')), 'run 1: Special Events is not on and enabled by default');
+  await p.tap('set-liveops-enabled');
+  check(checked(p, 'set-liveops-arenaEvents') === 'false' && p.disabled(p.el('set-liveops-arenaEvents')) && /Off because Live events is off/.test(p.text('feat-specialEvents')),
+        'run 1: with Live events off, Special Events reads ' + checked(p, 'set-liveops-arenaEvents') + ' (' + p.text('feat-specialEvents').slice(0, 120) + ')');
+  await p.tap('set-liveops-enabled');
+  check(checked(p, 'set-liveops-arenaEvents') === 'true' && !p.disabled(p.el('set-liveops-arenaEvents')), 'run 1: Special Events did not come back with Live events');
   await p.tap('tab-economy');
   check(p.text('set-economy-versusCoinsMultiplier') === '2.0', 'run 1: preset Relaxed did not fill VersusCoins (' + p.text('set-economy-versusCoinsMultiplier') + ')');
   check(p.text('set-economy-creditsMultiplier') === '1.0', 'run 1: preset Relaxed left Credits at ' + p.text('set-economy-creditsMultiplier') + ', not its preset value');
@@ -851,6 +859,7 @@ async function fullRun(url, jar, mode, fx) {
   // Appearance and Motion: previewed at once (body classes), saved to admin.appearance and admin.motion.
   await p.tap('tab-system');
   await p.tap('set-admin-appearance-frosted');
+  check(p.text('set-admin-motion-auto') === 'Automatic', 'run 1: Motion\'s first choice reads "' + p.text('set-admin-motion-auto') + '", not "Automatic"');
   await p.tap('set-admin-motion-reduced');
   check(/\bap-frosted\b/.test(rootClass(p)) && /\bmo-reduced\b/.test(rootClass(p)), 'run 1: Appearance/Motion not previewed (' + rootClass(p) + ')');
   await p.tap('settings-save');
@@ -893,6 +902,7 @@ async function fullRun(url, jar, mode, fx) {
     await p.tap('logs-back');
   }
   await p.tap('logs-tab-share');
+  check(/\bpri\b/.test(p.el('logs-build').attr('class') || ''), 'run 1: Build the zip is not the tinted action before the zip exists');
   await p.tap('logs-build');
   check(/\.zip/.test(p.text('logs-built')), 'run 1: the zip was not built (' + p.text('logs-built') + ')');
   await p.tap('logs-tab-view');
@@ -969,6 +979,8 @@ async function fullRun(url, jar, mode, fx) {
   check(p3.disabled(p3.el('nav-settings')), 'run 3: Settings is not disabled in view mode');
   check(p3.requests.some((r) => r.url === '/_mcvs/api/v1/ping' && r.status === 200), 'run 3: no successful ping in view mode');
   check(p3.text('conn-text') === 'View only', 'run 3: the header says ' + p3.text('conn-text'));
+  // Build 37 review: no separator before an empty platform ("View only ·").
+  check(p3.text('hplat') !== '' || !p3.isShown('hplat-sep'), 'run 3: a separator before an empty platform');
   check(p3.pageErrorsShown() === null, 'run 3: page errors: ' + p3.pageErrorsShown());
   p3.close();
 
@@ -1051,6 +1063,9 @@ async function fixtureExtras(p, fx) {
   await p.tap('nav-logs');
   await p.tap('logs-tab-share');
   await p.tap('logs-build');
+  // Build 37 review: once the zip exists the tint moves to the next step, Share.
+  check(/\bpri\b/.test(p.el('logs-share').attr('class') || '') && !/\bpri\b/.test(p.el('logs-build').attr('class') || ''),
+        'fixtures: the tint did not move from Build the zip to Share (' + p.el('logs-build').attr('class') + ' / ' + p.el('logs-share').attr('class') + ')');
   await p.tap('logs-share');
   check(/within a minute/.test(p.text('logs-built')), 'fixtures: logs share result missing (' + p.text('logs-built') + ')');
   await p.tap('logs-share-text');
@@ -1119,11 +1134,19 @@ async function repairRun(fx) {
   check(p.isShown('screen-settings'), 'run 4: #s=settings did not open Settings');
   check(p.isShown('settings-repairpanel'), 'run 4: the repair panel is not shown');
   check(!p.isShown('settings-normal') && !p.isShown('savebar'), 'run 4: the settings or the Save bar shown with a broken settings.json');
+  // Build 37 review: the settings tabs go while the panel stands in for them (the CSS hides the bars under body.repair; a tab
+  // reached anyway, e.g. through a "Fine-tune" link, keeps the panel and selects nothing).
+  check(/(^|\s)repair(\s|$)/.test(p.el('root').attr('class') || ''), 'run 4: the body has no repair class (the settings tabs stay live)');
+  await p.tap('tab-bots');
+  check(p.isShown('settings-repairpanel') && !p.isShown('settings-normal'), 'run 4: a tab replaced the repair panel');
+  check(p.el('tab-bots').attr('aria-selected') !== 'true', 'run 4: a tab looks selected under the repair panel');
+  check(p.text('ptitle') === 'Settings' && p.text('hscreen') === 'Settings', 'run 4: the repair panel is titled "' + p.text('ptitle') + '" / "' + p.text('hscreen') + '", not Settings');
   await p.tap('settings-showfile');
   check(p.isShown('settings-filetext') && /\*\*\*/.test(p.text('settings-filetext')), 'run 4: the file text is not shown');
   await p.tap('settings-repair');
   await p.tap('dialog-ok', 'move aside');
   check(!p.isShown('settings-repairpanel') && p.isShown('settings-normal'), 'run 4: still broken after the repair');
+  check(!/(^|\s)repair(\s|$)/.test(p.el('root').attr('class') || ''), 'run 4: the repair class stayed after the repair');
   check(/Moved to/.test(p.text('toast-text')), 'run 4: no confirmation of the repair');
   check(p.isShown('banner-restart'), 'run 4: no restart banner after the repair');
   // Copying with no clipboard API and no copy command goes through the game (POST clipboard).
@@ -1330,6 +1353,7 @@ function schema() {
     ] },
     { id: 'liveops', label: 'Live ops', keys: [
       k('liveops.enabled', 'Live events', 'bool', true, 'menu'),
+      k('liveops.arenaEvents', 'Special Events', 'bool', true, 'menu'),
       k('liveops.seasonDays', 'Season length (days)', 'int', 7, 'menu', Object.assign(num(1, 28, 1), season)),
       k('liveops.seasonStart', 'Season anchor (UTC)', 'string', '2024-01-01T00:00:00Z', 'menu', Object.assign({ pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$', maxLength: 20 }, season)),
       k('liveops.dailyResetHour', 'Daily reset hour (UTC)', 'int', 0, 'menu', num(0, 23, 1)),
@@ -1364,7 +1388,7 @@ function fixtureLayout() {
   const eco = ['economy.versusCoinsMultiplier', 'economy.creditsMultiplier', 'economy.xpMultiplier', 'economy.priceMultiplier', 'crm.dailyCapMultiplier'];
   const tabs = [
     T('gameplay', 'Gameplay', 'feature', [S('main', null, ['instantBots', M('dynamicBots'), 'leaderboards.virtualPlayers'])]),
-    T('progress', 'Progress', 'feature', [S('main', null, [M('rewardsPace'), 'economy.collector.enabled', M('liveEvents', 'liveops.enabled'), 'unlockAll'])]),
+    T('progress', 'Progress', 'feature', [S('main', null, [M('rewardsPace'), 'economy.collector.enabled', M('liveEvents', 'liveops.enabled'), M('specialEvents', 'liveops.arenaEvents'), 'unlockAll'])]),
     T('system', 'System', 'feature', [S('main', null, [M('autoBackups'), 'hd.enabled']), S('page', 'This page', ['admin.appearance', 'admin.motion'])]),
     T('bots', 'Bot behaviour', 'finetune', [S('operators', 'Operators', ['embedded.bots.distinctOperators', 'embedded.bots.duplicateOperatorChance']), S('emotes', 'Emotes', ['embedded.bots.emotes'])]),
     T('economy', 'Economy', 'finetune', [S('multipliers', 'Multipliers', eco), S('crate', 'Cosmetic crate', ['economy.collector.itemsPerCrate'])]),
@@ -1384,6 +1408,8 @@ function fixtureLayout() {
       members: eco.map((key) => mem(key, 1.0, null)), values: [], presets: ['standard', 'relaxed', 'fast'] },
     { id: 'liveEvents', label: 'Live events', help: 'Seasons and events.', kind: 'switch', apply: 'menu', fineTune: 'liveops', fineTuneSection: 'seasons', requires: null, offNote: 'Off also stops the Special Events.',
       members: [mem('liveops.enabled', true, false)], values: ['liveops.seasonDays'] },
+    { id: 'specialEvents', label: 'Special Events', help: 'A new Arena mode every few hours.', kind: 'switch', apply: 'menu', fineTune: 'liveops', fineTuneSection: 'seasons', requires: 'liveEvents', offNote: null,
+      members: [mem('liveops.arenaEvents', true, false)], values: [] },
     { id: 'autoBackups', label: 'Automatic backups', help: 'Backups of your save.', kind: 'switch', apply: 'live', fineTune: 'saves', fineTuneSection: 'backups', requires: null, offNote: null,
       members: [mem('storage.backups.keep', 20, 0, { onMin: 1 })], values: ['storage.backups.intervalMinutes'] },
   ];

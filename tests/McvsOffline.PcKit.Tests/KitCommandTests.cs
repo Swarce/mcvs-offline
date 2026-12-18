@@ -112,6 +112,7 @@ namespace McvsOffline.PcKit.Tests
             {
                 WriteInstall(box.Game, "2026-11-02T18:00:00Z");
                 Assert.Equal(PcExitCodes.Ok, Program.Run(box.Env, box.Options("status")));
+                Assert.StartsWith(Program.Title() + Environment.NewLine, box.Out.ToString());
                 Assert.Contains("activation:  " + PcInstaller.NotVerified, box.Out.ToString());
 
                 Directory.CreateDirectory(Path.Combine(box.Temp, "McvsOffline"));
@@ -243,6 +244,8 @@ namespace McvsOffline.PcKit.Tests
                 KitOptions o = KitOptions.Parse(new[] { "status" }, null);
                 Assert.Equal(PcExitCodes.Usage, Program.Run(box.Env, o));
                 Assert.Contains("--game", box.Err.ToString());
+                // Build 37 review: status names the kit's build even without an install or a game folder.
+                Assert.StartsWith(Program.Title() + Environment.NewLine, box.Out.ToString());
             }
         }
 
@@ -510,6 +513,10 @@ namespace McvsOffline.PcKit.Tests
             using (var box = new KitSandbox())
             {
                 Assert.Equal(0, Program.Run(box.Env, KitOptions.Parse(new[] { "help" }, null)));
+                // Build 37 review: the usage's first line names the kit's build, as the menu does.
+                Assert.StartsWith("MCVS Encore " + KitServer.Label() + " - PC kit for the Steam build", box.Out.ToString());
+                Assert.Equal("MCVS Encore " + KitServer.Label() + " - PC kit", Program.Title());
+                Assert.DoesNotContain("dev", KitServer.Label());
                 Assert.Contains("uninstall [--remove-data --yes]", box.Out.ToString());
                 // Build 34: Gameloft.OnlinePlatform.dll ('fastsave') is the sixth patched DLL; the usage counts them all.
                 Assert.Equal(6, GameFolder.PatchedFiles.Count);

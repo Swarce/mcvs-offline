@@ -705,6 +705,19 @@ namespace McvsOffline
         // =========================================================================================== the room's line
 
         /// <summary>
+        /// Build 37 review: whether this patch gave at least one bot of room <paramref name="roomNumber"/> a generated profile so far
+        /// (a fault counts, as on the room's part). Asked by the host's slow-bot line during the room; the room is not forgotten.
+        /// </summary>
+        public static bool RoomGenerated(int roomNumber)
+        {
+            lock (gate)
+            {
+                Room r = room;
+                return r != null && r.Number == roomNumber && (r.Generated > 0 || r.Faults > 0);
+            }
+        }
+
+        /// <summary>
         /// The host (GameDataHooks' room line, patch 'botspawn') asks at the end of CloseRoom <paramref name="roomNumber"/>: "profile:
         /// generated (...)" or "profile: copied (reason)", or null when this patch saw no bot in that room. Forgets the room.
         /// </summary>

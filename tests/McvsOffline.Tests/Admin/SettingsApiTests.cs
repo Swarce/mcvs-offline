@@ -406,6 +406,46 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(409, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 4.0 }, fingerprint: now).StatusCode);
         }
 
+        /// <summary>
+        /// Build 37 review: the fingerprints remembered from the game's own saves stop counting once the page itself saves. Page A
+        /// loads, the game saves, page B saves: A's old fingerprint is a conflict now (it would overwrite B's values otherwise).
+        /// </summary>
+        [Fact]
+        public void APageSaveEndsTheGraceForFingerprintsOlderThanTheGamesSave()
+        {
+            using var rig = new Rig();
+            string pageA = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            var settings = rig.Server.Context.Settings;
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x2" });
+            File.SetLastWriteTimeUtc(rig.SettingsPath, DateTime.UtcNow.AddSeconds(3));
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x4" });
+
+            string pageB = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            Assert.NotEqual(pageA, pageB);
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "off" });  // the game again: B's stamp is remembered too
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }, fingerprint: pageB).StatusCode);
+
+            var late = rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 5.0 }, fingerprint: pageA);
+            Assert.Equal(409, late.StatusCode);
+            Assert.Equal("file_changed", AdminTestClient.At(late, "error"));
+            Assert.Equal(409, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 5.0 }, fingerprint: pageB).StatusCode);
+            Assert.Equal(2.0, JsonPath.Get(rig.Disk(), "economy.xpMultiplier"));
+            Assert.Empty(Directory.GetFiles(rig.DataDir, "settings.json.bak-*"));
+        }
+
+        /// <summary>Build 37 review: after a Repair, a fingerprint from before it (or remembered from a game save) is a conflict.</summary>
+        [Fact]
+        public void ARepairEndsTheGraceForOldFingerprints()
+        {
+            const string broken = "{\n  \"economy\": { oops }\n}\n";
+            using var rig = new Rig(broken);
+            string before = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            Assert.Equal(200, rig.Client.Post("settings/repair", new Dictionary<string, object> { ["confirm"] = "move-aside" }).StatusCode);
+            Assert.Equal(409, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }, fingerprint: before).StatusCode);
+            string after = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }, fingerprint: after).StatusCode);
+        }
+
         [Fact]
         public void ForcedOverwritesKeepTheNewestThreeCopies()
         {

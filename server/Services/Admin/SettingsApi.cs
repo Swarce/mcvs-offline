@@ -320,7 +320,7 @@ namespace McvsOffline.Server.Services.Admin
                     api.Log.Error("admin: saving settings.json failed", ex);
                     return AdminJson.Error(HttpStatus.InternalServerError, "save_failed", "settings.json could not be saved: " + ex.Message);
                 }
-                recordedStamp = DiskStamp();
+                TakeOwnWrite();
 
                 // 6. The answer, and one log line per change.
                 var applied = new List<object>();
@@ -459,7 +459,7 @@ namespace McvsOffline.Server.Services.Admin
                     api.Log.Error("admin: repairing settings.json failed", ex);
                     return AdminJson.Error(HttpStatus.InternalServerError, "save_failed", "settings.json could not be repaired: " + ex.Message);
                 }
-                recordedStamp = DiskStamp();
+                TakeOwnWrite();
                 string name = moved == null ? null : Path.GetFileName(moved);
                 api.Log.Warn("admin: the unreadable settings.json was moved aside" + (name == null ? "" : " to " + name)
                              + "; the defaults were saved (the host adds its keys at the next start)");
@@ -566,6 +566,18 @@ namespace McvsOffline.Server.Services.Admin
             recordedStamp = onDisk;
             inProcessFollowed++;
             api.Log.Info("admin: settings.json was saved by the game (its own settings menu or the host) since the page's last look: not a change outside the page");
+        }
+
+        /// <summary>
+        /// After this module's own write (a Save, forced or not, or a Repair): the new file is the reference, and the fingerprints
+        /// remembered from in-process saves are dropped. Otherwise a page loaded before the game's own save, then left open while
+        /// another page session saved, would still pass with its old fingerprint and overwrite that session's values (build-37
+        /// review). Under <see cref="writeGate"/>.
+        /// </summary>
+        private void TakeOwnWrite()
+        {
+            recordedStamp = DiskStamp();
+            inProcessStamps.Clear();
         }
 
         private void RememberInProcess(string stamp)

@@ -1979,6 +1979,12 @@ namespace McvsOffline
         public static Func<int, string> BotRoomProfile { get; set; }
 
         /// <summary>
+        /// Build 37 review (the host: <c>BotLoadoutHooks.RoomGenerated</c>): asked before a slow bot's line during a room, so that
+        /// line names the generated profile too (the room's own answer comes only at its end); null: not asked.
+        /// </summary>
+        public static Func<int, bool> BotRoomGenerated { get; set; }
+
+        /// <summary>
         /// Called by the patched IL (patch 'botspawn', <c>Game.McvsBotSpawn.Mark</c>) at the points of <c>GameServerComponent.CloseRoom</c>'s
         /// bot spawns (the <c>BotMark*</c> constants): <see cref="BotMarkRoomBegin"/> starts a room on this thread, every later mark
         /// on the same thread charges the time since the previous one to the phase that was running and starts its own phase, and
@@ -2116,6 +2122,17 @@ namespace McvsOffline
             if (ticks * 1000.0 / Stopwatch.Frequency < SlowBotThresholdMs) return;
             if (roomSlowLines >= SlowBotLinesPerRoom || Interlocked.Increment(ref slowBotLines) > SlowBotLineLimit) return;
             roomSlowLines++;
+            if (!roomGenerated)
+            {
+                try
+                {
+                    Func<int, bool> generated = BotRoomGenerated;
+                    roomGenerated = generated != null && generated(roomNumber);
+                }
+                catch (Exception)
+                {
+                }
+            }
             Info("bots: CloseRoom " + roomNumber.ToString(CultureInfo.InvariantCulture) + ", bot " + roomBots.ToString(CultureInfo.InvariantCulture) +
                  " took " + Ms(ticks) + " (" + SlowBotThresholdMs.ToString("0", CultureInfo.InvariantCulture) + " ms or more): " + Phases(botTicks, null, PhasePick, 1.0));
         }

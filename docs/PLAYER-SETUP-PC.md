@@ -293,8 +293,8 @@ written: N`).
   logs and its Windows error events (times in UTC). It never takes your saves, accounts, the contents of Gameloft's id
   files or of `MyLocalStorage` (only their names, sizes and times), or the game's crash dump `core.dmp` (it can be
   2 GB: `summary.txt` gives its size and time). `summary.txt` and every command in the kit's log name the kit's
-  version and its own SHA-256 (since build 37 the version is the build: `kit build 37, sha256 …`; `status` says
-  `installed by: McvsOffline.PcKit build 37 (server build 37)`).
+  version and its own SHA-256 (since build 37 the version is the build: `kit build 37, sha256 …`; `status` starts with
+  `MCVS Encore build 37 - PC kit` and says `installed by: McvsOffline.PcKit build 37 (server build 37)`).
 * Logs: `McvsOffline\logs\` (`bootstrap.log`, `server.log`, `game.log`); when the game folder is not writable,
   `%TEMP%\McvsOffline\logs\`. Debug output also goes to `OutputDebugString` (DebugView, or the kit's `watch`).
   Both folders are cleaned at every start: each start begins new log files (the previous start's are usually the `.1` files)

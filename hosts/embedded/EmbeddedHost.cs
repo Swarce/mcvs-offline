@@ -459,6 +459,7 @@ namespace McvsOffline.Embedded
             BotLoadoutHooks.Configure(line => dataLog.Info(line));
             BotLoadoutHooks.RoomNumber = () => GameDataHooks.BotRoomNumber;
             GameDataHooks.BotRoomProfile = BotLoadoutHooks.RoomProfilePart;
+            GameDataHooks.BotRoomGenerated = BotLoadoutHooks.RoomGenerated;
             // Build 33 (issue #21): the json normalize line names the thread and the status line counts the saves per match.
             // Build 34: the matches are the GS Worlds' (MatchClock: from a GS World's creation until the player left it; a volatile
             // read), not the GS lobbyconfigs requests (two per automatch); a match's closing lines are written when it ends.

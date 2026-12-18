@@ -137,7 +137,7 @@ body.mo-reduced .pill.on{animation:fade-in 150ms ease-out both}
 .pill:after{content:"";position:absolute;left:0;right:0;top:-2px;bottom:-2px}
 .pill .long{display:none}
 @media (max-width: 479px){
-.top.has-pill .plat-sep, .top.has-pill #hplat, .top.has-pill .bsub-sep, .top.has-pill .bsub{display:none}
+.top.has-pill .plat-sep, .top.has-pill #hplat{display:none}
 }
 @media (prefers-color-scheme: dark){.hbtn{color:#f5f7fc}
 .hbtn:active{background-color:rgba(255,255,255,.12)}}
@@ -507,7 +507,7 @@ button.link{color:#c4e0ff}}
 .btext{flex:1 1 auto;min-width:0;font-size:15px;padding:2px 0;cursor:pointer}
 .banner .bbtns{display:flex;flex-wrap:wrap;flex:none;margin-left:6px}
 .banner .btn{margin:0 0 0 6px;min-height:40px;padding:0 14px;font-size:14.5px}
-.banner .btn.x{padding:0;min-width:40px;background:transparent}
+.banner .btn.x{padding:0;min-width:44px;min-height:44px;background:transparent}
 .appear{animation:banner-in 414ms cubic-bezier(.25, .3, .15, 1) both;animation:banner-in 414ms linear(0, .128, .351, .554, .707, .814, .885, .93, .958, .975, .985, .991, 1) both}
 @keyframes banner-in{from { opacity: 0; transform: scale(.97) translateY(-6px); }}
 body.mo-reduced .appear{animation:fade-in 150ms ease-out both}
@@ -761,6 +761,16 @@ body.ap-glass .dlg{background-color:rgba(250,251,255,.92);-webkit-backdrop-filte
 }
 @media (min-width: 900px) and (min-height: 501px) and (prefers-color-scheme: dark){.nav{background-color:rgba(24,28,42,.86);box-shadow:0 0 0 .5px rgba(0,0,0,.55), 0 1px 2px rgba(0,0,0,.30), 0 18px 44px -14px rgba(0,0,0,.70)}}
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))){@media (min-width: 900px) and (min-height: 501px) and (prefers-color-scheme: dark){body.ap-glass .dlg{background-color:rgba(26,30,45,.92)}}}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))){
+@media (min-width: 900px) and (min-height: 501px){
+body.ap-glass .nav{background-color:rgba(248,250,255,.86)}
+body.dlg-open .nav{-webkit-backdrop-filter:none;backdrop-filter:none;background-color:rgb(246,248,253)}
+}
+@media (min-width: 900px) and (min-height: 501px) and (prefers-color-scheme: dark){body.ap-glass .nav{background-color:rgba(24,28,42,.86)}
+body.dlg-open .nav{background-color:rgb(20,23,35)}}
+@media (min-width: 900px) and (min-height: 501px) and (prefers-reduced-transparency: reduce){body.ap-glass .nav{-webkit-backdrop-filter:none;backdrop-filter:none;background-color:rgb(246,248,253)}}
+@media (min-width: 900px) and (min-height: 501px) and (prefers-reduced-transparency: reduce) and (prefers-color-scheme: dark){body.ap-glass .nav{background-color:rgb(20,23,35)}}
+}
 /*== Landscape in-game WebView (~800 x 330): the header holds brand + tabs; a glass rail on the left ==*/
 @media (min-width: 600px) and (max-height: 500px){
 .top{top:6px;left:6px;right:6px;min-height:48px;border-radius:24px;padding:1px 2px 1px 14px}
@@ -853,6 +863,16 @@ body.ap-glass .g{-webkit-backdrop-filter:none;backdrop-filter:none;background-co
 .sw.mixed .track{background:linear-gradient(90deg, Highlight 0, Highlight 50%, ButtonFace 50%)}
 .dot, .cdot, .ico{border:1px solid CanvasText}
 }
+/*== Tight bars: set by the script when the bars would cover more than 35 % of the height (spec §4.6) ==*/
+body.tight .top{top:4px}
+body.tight .savebar{min-height:44px;padding:0 2px 0 14px}
+@media (min-width: 600px) and (max-height: 500px){body.tight .savebar{bottom:4px}}
+body.tight .savebar .pt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0;font-size:14px}
+body.tight .savebar .pt span{display:inline;font-size:13px}
+body.tight .savebar .pt span:before{content:" \00b7  "}
+/*== Repair mode: the panel stands in for the settings, so the settings tabs go (§2.2) ==*/
+body.sc-settings.repair .pstrip, body.sc-settings.repair .hs-scroll, body.repair .nav .subs{display:none}
+body.sc-settings.repair .hscreen{display:inline}
 @media (prefers-contrast: more) and (prefers-color-scheme: dark){.g, .dlg{border:1.5px solid #7d869a}
 body.ap-glass .g{background-color:rgb(20,23,35)}
 .card, .seg, .ptrack, .banner, .stepper, .tin, .selw select, .btn, .btn-plain{border:1.5px solid #7d869a}
@@ -1059,7 +1079,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
 </div>
 
 <header id="top" class="g top">
-  <div class="brand"><span class="glyph i i-logo" aria-hidden="true"></span><span class="brand-text"><span class="brand-name">MCVS Encore<span id="hbuild2" class="bnum"></span></span><span class="brand-sub"><span class="stat"><span id="conn" class="dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span></span><span class="sep bsub-sep" aria-hidden="true">·</span><span id="hbuild" class="bsub">build –</span><span class="sep plat-sep" aria-hidden="true">·</span><span id="hplat"></span></span></span></div>
+  <div class="brand"><span class="glyph i i-logo" aria-hidden="true"></span><span class="brand-text"><span class="brand-name">MCVS Encore<span id="hbuild2" class="bnum"></span></span><span class="brand-sub"><span class="stat"><span id="conn" class="dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span></span><span id="hbuild-sep" class="sep bsub-sep" aria-hidden="true">·</span><span id="hbuild" class="bsub">build –</span><span id="hplat-sep" class="sep plat-sep" aria-hidden="true" style="display:none">·</span><span id="hplat"></span></span></span></div>
   <div id="hstrip" class="hstrip"><div id="htabs" class="hs-scroll" role="tablist" aria-label="Settings tabs"><span id="lens-h" class="lens" aria-hidden="true"></span></div><span id="hscreen" class="hscreen"></span></div>
   <button id="pill" class="pill press" type="button"><span class="i i-restart"></span><span class="long">Restart needed&nbsp;·&nbsp;</span><span class="short">Restart&nbsp;·&nbsp;</span><span id="pill-n">0</span></button>
   <a id="btn-close" class="hbtn press" href="exit:" aria-label="Close this page"><span class="i i-close"></span></a>
@@ -1255,6 +1275,14 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
   function pad(n) { return n < 10 ? '0' + n : String(n); }
 
   function cap1(s) { s = String(s); return s.charAt(0).toUpperCase() + s.substring(1); }
+
+  // An enum value as people read it: its own words where the capitalised value would be wrong (build 37 review: Motion's
+  // first choice read "Auto"; the owner's decision and the docs say "Automatic").
+  var OPTION_LABELS = { 'admin.motion': { auto: 'Automatic' } };
+  function optLabel(k, v) {
+    var m = k && OPTION_LABELS[k.key];
+    return m && m.hasOwnProperty(v) ? m[v] : cap1(v);
+  }
 
   function parseIso(s) {
     if (!s) return null;
@@ -1756,7 +1784,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
   }
 
   // Bars that grew with large text push the content instead of covering it (spec §4.6, U30).
-  function fitShell() {
+  function fitShell(again) {
     var top = $('top');
     var pane = $('pane');
     if (!top.offsetHeight || !pane.clientHeight) return;
@@ -1769,6 +1797,25 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     var bar = $('savebar');
     if (S.flags['has-pending'] && bar.offsetHeight) need = Math.max(need, vh - bar.offsetTop + 12);
     pane.style.paddingBottom = Math.max(need, 24) + 'px';
+    // Short screens and large text (spec §4.6): bars that cover more than 35 % of the height get tight (one-line Save bar,
+    // thinner margins). They loosen again only when the loose bars would fit (the saving measured when they tightened).
+    var pending = !!(S.flags['has-pending'] && bar.offsetHeight);
+    var covered = top.offsetTop + top.offsetHeight + (pending ? vh - bar.offsetTop : 0);
+    var t = S.tight;
+    if (!S.flags.tight) {
+      if (covered > vh * 0.35 && !again) {
+        S.tight = { loose: covered, saved: null, pending: pending, vh: vh };
+        setFlag('tight', true);
+        fitShell(true);
+      }
+    } else if (!t || t.pending !== pending || t.vh !== vh) {
+      S.tight = null;
+      setFlag('tight', false);
+      if (!again) fitShell(); // measure the loose bars now; tightens again at once if they still cover too much
+    } else {
+      if (t.saved === null) t.saved = Math.max(0, t.loose - covered);
+      if (covered + t.saved <= vh * 0.35) { S.tight = null; setFlag('tight', false); }
+    }
   }
 
   // Scroll edge bands: shown only while content sits under a bar; written only when the state flips (spec §3.11).
@@ -1821,13 +1868,14 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
   }
 
   function renderTitle() {
-    var t = S.screen === 'settings' ? findTab(S.tab) : null;
+    var repair = S.screen === 'settings' && !!S.flags.repair; // the repair panel stands in for every tab: the screen's own title
+    var t = S.screen === 'settings' && !repair ? findTab(S.tab) : null;
     $('ptitle').textContent = t ? t.label : TITLES[S.screen];
     $('psub').textContent = t ? (t.help || KIND_SUB[t.kind] || '') : SUBS[S.screen];
-    var back = S.screen === 'settings' && S.from ? findTab(S.from) : null;
+    var back = S.screen === 'settings' && !repair && S.from ? findTab(S.from) : null;
     show($('settings-back'), !!back);
     $('settings-back-text').textContent = back ? (SHORT[back.id] || back.label) : '';
-    $('hscreen').textContent = S.screen === 'settings' ? '' : TITLES[S.screen];
+    $('hscreen').textContent = S.screen === 'settings' && !S.flags.repair ? '' : TITLES[S.screen];
   }
 
   // Header, pill, Save bar, tab dots, lenses: updated in place (spec C17).
@@ -2157,6 +2205,9 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     $('hbuild2').textContent = b;
     var h = d ? d.host : null;
     $('hplat').textContent = !h ? 'Standalone server' : h.platform === 'windows' ? 'PC (Steam)' : h.platform === 'android' ? 'Android' : (h.platform || '');
+    // No separator before an empty part (build 37 review: view mode read "View only ·").
+    show($('hbuild-sep'), !!b);
+    show($('hplat-sep'), !!$('hplat').textContent);
     renderStatus();
     renderHome();
     renderBanners();
@@ -2499,7 +2550,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     if (k.type === 'bool') return v ? 'On' : 'Off';
     if (k.type === 'number' && typeof v === 'number') return v.toFixed(Math.max(1, decimals(k.step)));
     if (k.type === 'string' && v === '') return '(empty)';
-    if (k.type === 'enum') return cap1(v);
+    if (k.type === 'enum') return optLabel(k, v);
     return String(v);
   }
 
@@ -2686,6 +2737,20 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     return false;
   }
 
+  // A master's apply badge: with staged edits, the slowest of the members it stages; else the slowest of all (the server's).
+  var APPLY_RANK = { live: 0, menu: 1, restart: 2 };
+  function masterApply(master) {
+    var ms = master.members || [];
+    var best = null;
+    for (var i = 0; i < ms.length; i++) {
+      if (!S.edits.hasOwnProperty(ms[i].key)) continue;
+      var k = findKey(ms[i].key);
+      var a = (k && k.apply) || master.apply;
+      if (best === null || (APPLY_RANK[a] || 0) > (APPLY_RANK[best] || 0)) best = a;
+    }
+    return best || master.apply;
+  }
+
   // A value row (or a member of a master that needs another) has no effect while its master is off (§3.4).
   function dimReason(key) {
     var h = homeOf(key);
@@ -2791,6 +2856,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     var from = S.screen === 'settings' ? findTab(S.tab) : null;
     var to = findTab(id);
     if (!to) return;
+    if (S.settings && S.settings.fallback && to.kind !== 'screen') { go('settings'); return; }
     if (to.kind === 'screen') {
       go(to.screen || 'saves');
       if (sectionId) scrollToSection('sec-' + to.id + '-' + sectionId);
@@ -2831,11 +2897,13 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
       return;
     }
     var fallback = !!s.fallback;
+    setFlag('repair', fallback); // the tab bars go while the repair panel stands in for the settings (§2.2)
     show($('settings-repairpanel'), fallback);
     show($('settings-normal'), !fallback);
     if (fallback) {
       $('settings-error').textContent = s.error || 'unknown problem';
       $('settings-path').textContent = s.file || '';
+      renderTitle();
       renderChrome();
       return;
     }
@@ -2975,12 +3043,13 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
       note.textContent = notes.join(' ');
       show(note, notes.length > 0);
       clear(meta);
-      add(meta, el('span', null, APPLY[master.apply] || ''));
+      add(meta, el('span', null, APPLY[masterApply(master)] || ''));
       if (!preset && st.n > 1) add(meta, el('span', null, st.n + ' parts'));
       if (memberPending(master)) add(meta, el('span', 'uns', 'Unsaved'));
       if (seg) seg.sync();
       if (sw) {
-        syncSwitch(sw, st.state === 'off' ? false : st.state === 'custom' ? 'mixed' : true);
+        // A master that needs another one that is off reads off (its stored values are left alone).
+        syncSwitch(sw, req || st.state === 'off' ? false : st.state === 'custom' ? 'mixed' : true);
         sw.disabled = !!req;
       }
     }
@@ -3017,7 +3086,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
         if (ps[i].id !== v) continue;
         var vals = ps[i].values || {};
         for (var key in vals) if (vals.hasOwnProperty(key)) setKey(key, vals[key]);
-        toast('Rewards pace ' + (ps[i].label || v) + ' filled in: press Save to keep it.');
+        toast(master.label + ' ' + (ps[i].label || v) + ' filled in: press Save to keep it.');
       }
     });
   }
@@ -3038,7 +3107,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
       stateLine.textContent = req ? 'Off because ' + req.label + ' is off' : stateText(master, st);
       stateLine.className = 'state' + (st.state === 'off' || req ? ' off' : '');
       clear(meta);
-      add(meta, el('span', null, APPLY[master.apply] || ''));
+      add(meta, el('span', null, APPLY[masterApply(master)] || ''));
       if (memberPending(master)) add(meta, el('span', 'uns', 'Unsaved'));
     }
     S.rows.settings.push(update);
@@ -3189,7 +3258,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     }
     if (k.type === 'enum' && (k.options || []).length <= 4) {
       var opts = [];
-      for (var o = 0; o < k.options.length; o++) opts.push({ id: id + '-' + k.options[o], value: k.options[o], label: cap1(k.options[o]) });
+      for (var o = 0; o < k.options.length; o++) opts.push({ id: id + '-' + k.options[o], value: k.options[o], label: optLabel(k, k.options[o]) });
       var seg = segControl(id, opts, function () { return current(k); }, function (v) { setEdit(k, v); });
       add(parent, seg.node);
       return { problem: noProblem, wide: true, sync: seg.sync };
@@ -3201,7 +3270,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
       sel.setAttribute('id', id);
       var list = k.options || [];
       for (var i = 0; i < list.length; i++) {
-        var op = add(sel, el('option', null, cap1(list[i])));
+        var op = add(sel, el('option', null, optLabel(k, list[i])));
         op.value = String(list[i]);
       }
       on(sel, 'change', function () { setEdit(k, sel.value); });
@@ -3274,6 +3343,16 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
   }
 
   function scrollToField(field) { $('pane').scrollTop = Math.max(0, field.offsetTop - 80); }
+
+  // Scrolls the pane so that node's top sits just under the header (build 37 review: the import file's Check result came
+  // above the button, off-screen on a 254 px high WebView, with the browser's scroll anchoring keeping the button in place).
+  function revealInPane(node) {
+    var pane = $('pane');
+    if (!node.getBoundingClientRect || !pane.getBoundingClientRect) return;
+    var under = parseFloat(pane.style.paddingTop) || 0;
+    var d = node.getBoundingClientRect().top - pane.getBoundingClientRect().top - under;
+    if (d !== 0) pane.scrollTop = Math.max(0, pane.scrollTop + d);
+  }
 
   // Wide ranges are slow with +/- alone: the value button opens bigger steps, Min, Default and Max.
   function valueDialog(k) {
@@ -3946,11 +4025,13 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
       api('POST', 'saves/import/validate', { file: file.name }, function (st, d) {
         if (st !== 200) {
           $('import-parts').textContent = errText(st, d);
+          revealInPane($('import-parts'));
           return;
         }
         S.imp = { result: d, note: 'File ' + file.name + ' checked.' };
         renderImport();
         updateGuard();
+        revealInPane($('import-parts'));
       });
     }));
     return row;
@@ -4197,6 +4278,11 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     $('logs-downloads').disabled = !(z && cap('saveToDownloads'));
     show($('logs-share'), cap('shareFile') || !isStandalone());
     show($('logs-downloads'), cap('saveToDownloads'));
+    // The one tinted action is the next step: Build first, then Share (or Save to Downloads) once the zip exists (build 37 review).
+    var next = !z ? null : cap('shareFile') ? $('logs-share') : cap('saveToDownloads') ? $('logs-downloads') : null;
+    setClass($('logs-build'), 'pri', !next);
+    setClass($('logs-share'), 'pri', next === $('logs-share'));
+    setClass($('logs-downloads'), 'pri', next === $('logs-downloads'));
     var diag = settingValue('diagnostics.mode') === true;
     $('logs-share-intro').textContent = 'Collect the logs into one zip file to send with a bug report.' +
       (diag ? ' Diagnostics for bug reports is on: these logs record everything.' : ' For a problem that is hard to catch, turn on Diagnostics for bug reports (Settings › System) first.');

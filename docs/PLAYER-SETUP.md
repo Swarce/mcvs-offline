@@ -543,11 +543,11 @@ and test options. System › This page has **Appearance** (Glass, Frosted for ol
 (Automatic follows the phone's Remove animations; Full; Reduced). Each setting says when it applies: **Applies now**,
 **After the next match** (after you close the page) or **After a restart**. Changes wait in the **Save** bar at the bottom
 until you save; Save writes `settings.json` in one go; risky settings (cheat menu, unlock everything, season length) ask
-first and make a backup of your save. Saved settings that need a restart show a **Restart needed** pill in the header.
+first and make a backup of your save. Saved settings that need a restart show a **Restart · N** pill in the header (**Restart needed · N** on a wide desktop window).
 
 **Save the game now, and restart.** The game saves on its own only every few minutes and after certain events, never
 when it is closed. **Saves › Save the game now** closes the page, lets the game save and opens the page again (with
-"The game did not save" if it did not). **More › Restart the game** (or the **Restart needed** pill in the page's header) (and the Restart buttons of a staged import or
+"The game did not save" if it did not). **More › Restart the game** (or the **Restart · N** pill in the page's header) (and the Restart buttons of a staged import or
 a restart setting) first lets the game save, then restarts it; when the game does not save it does not restart, unless
 you tick "Restart even if the game does not save". If the game does not come back by itself after about 20 seconds,
 start it again from the home screen. **On Android 13 and later the game may not come back by itself** (Android no
@@ -638,14 +638,14 @@ files 0.45 GB more than the originals, the backups 0.15 GB). Check the free spac
 
 To remove them: More › **Remove HD textures** (or turn Settings › Graphics & performance › HD textures off) and restart: the
 originals come back from the backup and the installer's list is set back, byte for byte. This also takes at most about
-8 seconds per start, so with a large pack it takes the first two or three starts (Status says "N originals at the next
+8 seconds per start, so with a large pack it takes the first two or three starts (Home › Details says "N originals at the next
 start" until it is done); the game works normally meanwhile. The pack file stays in
 `McvsOffline/hd/`, so turning HD textures on again reinstalls it; delete it with
 `adb shell rm /sdcard/Android/data/com.gameloft.android.ANMP.GloftMVHM/files/McvsOffline/hd/mcvs-hd-*.zip` when you no
 longer want it. Keep the pack, `McvsOffline/hd/` and `McvsOffline/hd-install/` in your backups (a backup of the whole
 `files/` folder has them); do not delete `McvsOffline/hd-install/backup/` by hand while HD textures are installed (it
 holds the only copy of the originals on the phone). Build 11 kept that list and the backups in `McvsOffline/hd/`; a
-newer build takes the list over and still uses those backups, and once nothing is installed Status says
+newer build takes the list over and still uses those backups, and once nothing is installed Home › Details says
 `McvsOffline/hd/backup ... may be deleted`: then you may delete `McvsOffline/hd/backup/` and `McvsOffline/hd/installed.json`. Only one pack is used: with several `mcvs-hd-*.zip`, the last by name. A pack made for the other texture
 variant, or from other data, is refused and nothing changes. Never share the pack: it holds converted copies of the
 game's files.
