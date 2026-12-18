@@ -636,6 +636,15 @@ status line counts them. `GamePatchProbe.LaterWitnesses` reads the classes of `b
 and verify do not check them). Android: each CPU cluster's `scaling_max_freq` (the cap now) and the CPU the game thread last ran
 on (`/proc/self/task/<tid>/stat` field 39) are read with the frequencies, on the watchdog thread. The status line's large
 normalizes are counted by the section whose `IsModified` handed them to the game's compare.
+Build 38 part 2 (no IL change): the Downloads copies (`PublicMirror.CopyNow`) are also made at once by the exit's "flush the
+logs" step, after each saved settings POST (`IAdminLogCopy`, optional on the `IAdminHost`), after each page report and at the
+start of each pause (one worker thread); each status line (periodic and at a pause) carries the device monitor's readings
+since the previous one (`DeviceMonitor.TakeWindow`: mean MHz, lowest cap, the game thread's share on the fastest cluster;
+Android only); `MatchClock` names a match's level (`World.CurrentLevelPath`) on its closing line; `SlowHookCalls` gives one
+`bots: slow hook calls match N` line with the time and kind of every timed bot hook call of 8 ms or more (the hook files reach
+it through a `SlowCall` delegate); the watchdog reads the background flags during a page lease, so a background that began
+under the lease still gets its lines; the settings page sends one `POST page/report` when it hides (`PageReportApi`, one INFO
+line per report, at most 50 per start).
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

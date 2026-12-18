@@ -408,8 +408,16 @@ class Page {
       },
     });
     const sandbox = {
-      document: strict('document', Object.assign(doc, { get hidden() { return false; } })),
+      // A getter of its own (Object.assign would copy its value once).
+      document: strict('document', Object.defineProperty(doc, 'hidden', { get: () => !!page.hiddenNow, enumerable: true })),
       window: strict('window', {
+        // Build 38 (the page session report): a phone-portrait WebView's size, and animation frames every 16 ms.
+        innerWidth: page.options.width || 409,
+        innerHeight: page.options.height || 689,
+        requestAnimationFrame: (fn) => {
+          page.rafCalls = (page.rafCalls || 0) + 1;
+          return timer('requestAnimationFrame')(() => fn(Date.now()), 16);
+        },
         addEventListener: (type, fn) => {
           if (type === 'resize') return; // the window never changes size here
           if (type !== 'popstate') page.surface('window.addEventListener', type);
@@ -549,6 +557,13 @@ class Page {
       }
     }
     fail(this.label + ': requests still pending after ' + (maxMs || 15000) + ' ms');
+  }
+
+  // Build 38: the page goes to the background (the game's browser closes or the app is left): visibilitychange with hidden.
+  async hide() {
+    this.hiddenNow = true;
+    for (const fn of this.listeners.visibilitychange) this.guard('visibilitychange', fn)();
+    await this.settle();
   }
 
   close() {
@@ -988,6 +1003,31 @@ async function fullRun(url, jar, mode, fx) {
   check(!p.isShown('dialog') && p.backCloses(), 'run 1: with nothing open or unsaved, hardware Back would not close the browser at the end ('
         + p.index + ' entries above the page)');
   check(p.pageErrorsShown() === null, 'run 1: the page reported errors: ' + p.pageErrorsShown());
+
+  // Build 38: the page session report, one POST page/report when the page hides (at most 3 per page load).
+  check(p.rafCalls > 0, 'run 1: no animation frame was sampled after the first render');
+  // In the fixture run the restart of the extras already sent its report ("restart"): the browser closes next, so the hide
+  // sends nothing more; in the live run (no restart) the hide sends the first.
+  const restarted = mode === 'fixtures';
+  await p.hide();
+  const reports = p.requests.filter((r) => r.method === 'POST' && r.url === '/_mcvs/api/v1/page/report');
+  check(reports.length === 1 && reports[0].status === 200, 'run 1: the page sent ' + reports.length + ' reports (' + reports.map((r) => r.status).join(', ') + ')');
+  if (mode === 'fixtures') {
+    const r = fx.state.reports[0] || {};
+    check(fx.state.reports.length === 1 && r.why === (restarted ? 'restart' : 'hidden') && r.seq === 1 && r.layout === 'phone portrait' && r.width === 409 && r.height === 689,
+          'run 1: the report\'s layout part: ' + JSON.stringify(r));
+    check(r.settingsMs >= 0 && r.statusMs >= 0 && r.settingsMs >= r.statusMs && r.openMs >= r.settingsMs, 'run 1: the report\'s boot times: ' + JSON.stringify(r));
+    check(['glass', 'frosted', 'solid'].indexOf(r.look) >= 0 && ['auto', 'full', 'reduced'].indexOf(r.motion) >= 0 && r.blur === null,
+          'run 1: the report\'s look part (no CSS.supports here: null): ' + JSON.stringify(r));
+    check(r.errors === 0 && r.firstError === null && r.frames > 0 && r.frameMeanMs > 0 && r.frameMaxMs >= r.frameMeanMs,
+          'run 1: the report\'s errors and frames: ' + JSON.stringify(r));
+    const keys = Object.keys(r).sort().join(',');
+    check(keys === 'blur,errors,firstError,frameMaxMs,frameMeanMs,frames,framesOver20,framesOver50,height,layout,look,motion,openMs,seq,settingsMs,statusMs,why,width',
+          'run 1: the report carries other fields (nothing personal is allowed): ' + keys);
+  }
+  for (let i = 0; i < 4; i++) await p.hide();
+  const sent = p.requests.filter((r) => r.url === '/_mcvs/api/v1/page/report').length;
+  check(sent === (restarted ? 1 : 3), 'run 1: ' + sent + ' reports from one page load (at most 3; none after a restart\'s)');
   p.close();
 
   // Activity re-creation: the same URL (used ticket) with the cookie: the session is kept, and so is the look.
@@ -1463,7 +1503,7 @@ function startFixtures(html) {
   for (const g of groups) for (const k of g.keys) keys[k.key] = k;
   const state = {
     values: {}, boot: {}, fallback: false, down: false, platform: 'android', tickets: new Set(), sessions: new Set(), violations: [],
-    clipboard: [], restarts: [], staged: null, last: { id: '20261020T080000000Z-import', kind: 'import', result: 'applied', at: ISO(Date.now() - 86400000 * 6), message: 'Imported Player4711.', undoable: true },
+    clipboard: [], restarts: [], staged: null, reports: [], last: { id: '20261020T080000000Z-import', kind: 'import', result: 'applied', at: ISO(Date.now() - 86400000 * 6), message: 'Imported Player4711.', undoable: true },
     backups: {
       [ACCOUNT]: [
         { id: '20261026T101500123Z-r512-manual', date: ISO(Date.now() - 600000), revision: 512, reason: 'manual', pool: 'manual', size: 611000, level: 37, deletable: true },
@@ -1692,6 +1732,7 @@ function startFixtures(html) {
       files: [{ dir: 0, name: 'server.log', kind: 'server', size: 5242880, modified: ISO(Date.now()) }, { dir: 0, name: 'bootstrap.log', kind: 'bootstrap', size: 80000, modified: ISO(Date.now()) }, { dir: 0, name: 'game.log', kind: 'game', size: 40000, modified: ISO(Date.now()) }, { dir: 0, name: 'crash-20261025-1010.txt', kind: 'crash', size: 9000, modified: ISO(Date.now() - 864e5) }],
       mirror: 'active, 3 files, last copy 12 s ago',
     })],
+    ['POST', /^page\/report$/, true, (req, res, body) => { state.reports.push(body); return json(res, 200, { ok: true, logged: true }); }],
     ['POST', /^logs\/zip$/, true, (req, res) => { state.zip = 'mcvs-logs-20261026-101500.zip'; return json(res, 200, { file: state.zip, size: 2412345, entries: 14, skipped: 3, fits: { discord: true, gmail: true } }); }],
     ['POST', /^logs\/share$/, true, (req, res, body) => (body.file === state.zip ? json(res, 200, { share: { ok: true, method: 'sheet', publicPath: 'Download/MCVS-Offline/' + state.zip, message: 'Shared.' } }) : error(res, 404, 'not_found', 'Build the zip first.'))],
     ['POST', /^logs\/share-text$/, true, (req, res) => json(res, 200, { share: state.shareTextResult || { ok: true, method: 'text', publicPath: null, message: 'Choose an app.' } })],

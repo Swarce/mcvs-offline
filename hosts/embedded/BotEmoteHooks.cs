@@ -160,6 +160,28 @@ namespace McvsOffline
         /// <summary>Tests: the clock of the event handlers (Stopwatch ticks); the pump gets its time from the tick.</summary>
         internal static Func<long> Now = Stopwatch.GetTimestamp;
 
+        // Build 38 (the build-37 report, item 8): a pump or handler call of 8 ms or more goes to the host's slow-call line (this
+        // file compiles alone in the tests' fixtures, so the host sets a delegate).
+        internal const string SlowPump = "emote pump (its lock wait not counted)", SlowHandler = "emote handler";
+
+        /// <summary>Build 38: the host's note of a slow call (kind, Stopwatch start, Stopwatch ticks), or null.</summary>
+        public static Action<string, long, long> SlowCall;
+
+        /// <summary>Build 38: 8 ms in Stopwatch ticks.</summary>
+        internal static long SlowCallTicks = (long)(Stopwatch.Frequency * 0.008);
+
+        private static void NoteSlow(string kind, long started, long spent)
+        {
+            try
+            {
+                Action<string, long, long> note = SlowCall;
+                if (note != null) note(kind, started, spent);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         /// <summary>Tests: the seed of a match's draws (null: from the clock).</summary>
         internal static Func<int> Seed;
 
@@ -686,6 +708,7 @@ namespace McvsOffline
                         handlerCalls++;
                         handlerTicks += spent;
                         if (spent > handlerMax) handlerMax = spent;
+                        if (spent >= SlowCallTicks) NoteSlow(SlowHandler, started, spent);   // build 38
                     }
                 }
             }
@@ -780,6 +803,7 @@ namespace McvsOffline
                     pumpWaitTicks += waited;
                     if (waited > pumpWaitMax) pumpWaitMax = waited;
                 }
+                if (spent >= SlowCallTicks) NoteSlow(SlowPump, started, spent);   // build 38
                 if (line != null) Info(line);
                 if (hookLine != null) Info(hookLine);
             }

@@ -508,6 +508,24 @@ namespace McvsOffline.Tests.Admin
             Assert.Single((List<object>)AdminTestClient.At(unknown, "warnings"));
         }
 
+        /// <summary>
+        /// Build 38 (the build-37 report, item 2): each saved settings POST asks the host to copy the logs where the player reads
+        /// them (IAdminLogCopy), after its log lines; a refused POST does not.
+        /// </summary>
+        [Fact]
+        public void ASavedChangeAsksTheHostToCopyTheLogs()
+        {
+            using var rig = new Rig();
+            var host = new FakeAdminHost();
+            rig.Server.Context.Features.Set<IAdminHost>(host);
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }).StatusCode);
+            Assert.Equal(1, host.LogsChangedCount);
+            Assert.Equal(400, rig.Save(new Dictionary<string, object> { ["no.such.key"] = 1L }).StatusCode);
+            Assert.Equal(1, host.LogsChangedCount);
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 1.0 }).StatusCode);
+            Assert.Equal(2, host.LogsChangedCount);
+        }
+
         [Fact]
         public void RestartKeysArePendingUntilTheNextStart()
         {

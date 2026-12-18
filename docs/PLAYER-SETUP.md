@@ -388,7 +388,9 @@ in yet), the game says the code does not exist and nothing changes; the server l
 **MCVS-Offline**. Every game start writes its own copies there, named after the start time:
 `<date>-<time>-bootstrap.log.txt`, `-server.log.txt`, `-game.log.txt`, plus `crash-*.txt` when the game crashed. The
 copies are refreshed every 30 seconds while the game runs, and this start and the previous one are kept (setting
-`logging.keepStarts`, see §8); older copies are deleted at the next start. Since build 35, **put the game in the background
+`logging.keepStarts`, see §8); older copies are deleted at the next start. Since build 38 they are also refreshed at once
+when the page restarts the game, after each Save on the MCVS Encore page and when the game goes to the background or the
+page opens (build 37's copies missed the last seconds of every start). Since build 35, **put the game in the background
 (Home) before you copy the logs**: that writes one last `[status] at a pause (the game went to the background)` line, which
 counts the last minutes of the session, and writes the files to storage at once. Send the files of the newest start with your
 bug report; if the game broke and you restarted it, the previous start's files (and usually the `.1` copies) hold the
@@ -401,6 +403,10 @@ start begins new `bootstrap.log`, `server.log`, `game.log` and `unknown-endpoint
 usually the `.1` files; a log that grew past 5 MB during a start has more numbered files for it), and the log files, crash, exception, thread-dump and exit files of older starts are deleted (one
 `[logs]` line in `bootstrap.log` says what went). So send the logs of a problem before you start the game twice more,
 or raise `logging.keepStarts` first. Saves, settings and the logs zips you saved or shared are never deleted.
+
+**Prefer the files in Downloads (or the page's Logs › Share) for bug reports.** The system log (logcat) carries the
+game's own lines without the redaction our log files apply: among them the offline server's local access token
+(127.0.0.1 only, so the risk is low) and your player ids. Send a logcat only when asked for one.
 
 **The full system log with LogFox** (no PC; LogFox needs the `READ_LOGS` permission, granted once with adb or Shizuku,
 see its own instructions):

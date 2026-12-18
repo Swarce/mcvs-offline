@@ -338,8 +338,12 @@ own switch, **Faster match start** (Gameplay, on by default): turning Dynamic bo
 multi-second freeze when a match starts. A settings file saved with Dynamic bots off keeps its values: both switches show off
 and one tap turns Faster match start on again. Its first part also fixes the bot log lines of the owner's build-37 log (the
 "bot lives" count, the operators line taken at the match end, the probe's operator, the cost of the bot work with
-personalities off), turns the once-per-start bot data line off by default, and times two more steps of the bot spawn. Not
-tried on a phone or on Windows yet.
+personalities off), turns the once-per-start bot data line off by default, and times two more steps of the bot spawn. Its
+second part makes the next bug report more useful: the log copies in Downloads are also made at once when the page restarts
+the game, after each Save on the page and when the game goes to the background (each start's last seconds were missing);
+the status lines carry the CPU speed of their window, a match's closing line names its map, one line per match gives the
+time of any slow bot calculation, and the page sends one short report of how it ran (load time, layout, look, frame gaps;
+nothing personal) when it closes. Not tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).
@@ -359,7 +363,8 @@ Bug reports from real devices are the most useful contribution. Please include:
   build 33 and later) first, restart the game and play until it happens: for 3 starts the logs carry the request bodies
   and thread dumps of the first hitches;
 - the logs. On the phone: MCVS Encore page › Logs › **Build**, then **Share** (the "Recent" scope stays under 8 MB).
-  Without the page: Files › Downloads › MCVS-Offline, the files of the newest start. With a PC:
+  Without the page: Files › Downloads › MCVS-Offline, the files of the newest start. Prefer these files to a logcat: the
+  system log carries the game's lines unredacted (the local access token among them). With a PC, only when asked:
   `adb logcat -s McvsOffline mono-stdout`.
 
 Never attach your APK, game data, an HD pack or a signing key. More on logs: [PLAYER-SETUP.md](docs/PLAYER-SETUP.md)

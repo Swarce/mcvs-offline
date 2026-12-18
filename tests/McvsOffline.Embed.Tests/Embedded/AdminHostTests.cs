@@ -389,6 +389,89 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
     }
 
+    /// <summary>
+    /// Build 38 (the build-37 report, item 2: the Downloads copies ran on a 30 s timer only, so each start's last page save,
+    /// restart and exit were missing there): the exit's "flush the logs" step, a settings save (<see cref="IAdminLogCopy"/>) and
+    /// the start of a pause copy the logs to Download/ at once.
+    /// </summary>
+    public class MirrorOnDemandTests
+    {
+        [Fact]
+        public void TheExitFlushASettingsSaveAndAPauseCopyTheLogsAtOnce()
+        {
+            string root = TestEnvironment.NewTempDir("mirror-now");
+            string downloads = TestEnvironment.NewTempDir("mirror-now-downloads");
+            int port = TestEnvironment.FreePort();
+            AdminHooks.Host = null;
+            EmbeddedHost host = EmbeddedHost.Start(new DirectoryPlatform(root, false), new EmbeddedHostOptions
+            {
+                Port = port,
+                Watchdog = false,
+                StatusIntervalMs = 0,
+                RegisterServices = ServiceRegistry.RegisterAll,
+            });
+            try
+            {
+                Assert.True(host.WaitForServer(30000));
+                Assert.False(host.CopyLogsNow(100));   // no mirror (Windows, a desktop run): nothing, no exception
+                host.CopyLogsSoon();
+                var mirror = new PublicMirror(host.LogFiles, host.Paths.LogsDir, s => { })
+                {
+                    SdkInt = () => 34,
+                    DownloadsDir = () => downloads,
+                };
+                Assert.True(mirror.Open());   // not Start(): no periodic cycle, so only the copies on demand write
+                host.MirrorCopyNow = mirror.CopyNow;
+                string copy = Path.Combine(downloads, PublicMirror.FolderName, mirror.SessionPrefix + "bootstrap.log.txt");
+
+                // The exit's "flush the logs" step (ExitSequence's flush is the AdminHost's FlushLogs).
+                host.Log.Info("probe: the last line before the exit");
+                Assert.True(host.AdminHost.FlushLogs(2000));
+                Assert.Contains("probe: the last line before the exit", File.ReadAllText(copy));
+                Assert.Equal(1, mirror.CopiesOnDemand);
+
+                // A settings save: the server calls IAdminLogCopy.LogsChanged; the copy is made off the calling thread.
+                IAdminLogCopy logCopy = host.Server.Context.Features.Get<IAdminHost>() as IAdminLogCopy;
+                Assert.NotNull(logCopy);
+                host.Log.Info("probe: a settings save");
+                logCopy.LogsChanged();
+                Assert.True(SpinWait.SpinUntil(() => File.Exists(copy) && Read(copy).Contains("probe: a settings save"), 10000));
+
+                // The start of a pause: the status line, then the copy.
+                host.StatusAtPause("the game went to the background");
+                Assert.True(SpinWait.SpinUntil(() => Read(copy).Contains("[status] at a pause (the game went to the background)"), 10000));
+                Assert.Matches(@", \d+ copies at an exit, a settings save or a pause$", mirror.Describe());
+
+                // Many requests at once: one worker at a time, and the last line is in the copy.
+                for (int i = 0; i < 20; i++) host.CopyLogsSoon();
+                host.Log.Info("probe: after the burst");
+                host.CopyLogsSoon();
+                Assert.True(SpinWait.SpinUntil(() => Read(copy).Contains("probe: after the burst"), 10000));
+            }
+            finally
+            {
+                host.Server?.Dispose();
+                AdminHooks.Host = null;
+            }
+        }
+
+        private static string Read(string path)
+        {
+            try
+            {
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(stream))
+                {
+                    return reader.ReadToEnd();
+                }
+            }
+            catch (IOException)
+            {
+                return "";
+            }
+        }
+    }
+
     // ---------------------------------------------------------------------- fixtures shared by the WP5 tests
 
     internal static class AdminFixtures

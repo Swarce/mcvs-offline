@@ -245,11 +245,20 @@ namespace McvsOffline.Embedded
         /// <summary>Context for crash reports and the status line: boot trace, watchdog, log files.</summary>
         public string DescribeState()
         {
+            return DescribeState(false);
+        }
+
+        /// <summary>
+        /// Build 38: <paramref name="statusLine"/> for the status lines (periodic and at a pause): the watchdog's part then carries the
+        /// device's readings since the previous status line (and starts a new window); crash reports and the page do not take it.
+        /// </summary>
+        public string DescribeState(bool statusLine)
+        {
             var sb = new System.Text.StringBuilder();
             try
             {
                 if (Boot != null) sb.Append("boot: ").Append(Boot.Describe()).Append('\n');
-                if (Watchdog != null) sb.Append("watchdog: ").Append(Watchdog.Describe()).Append('\n');
+                if (Watchdog != null) sb.Append("watchdog: ").Append(Watchdog.Describe(statusLine)).Append('\n');
                 else sb.Append("watchdog: ").Append(watchdogOff ?? "not started yet").Append('\n');
                 sb.Append(DescribeDevice()).Append('\n');
                 sb.Append("diagnostics: ").Append(DescribeDiagnosticsMode()).Append('\n');
@@ -303,6 +312,67 @@ namespace McvsOffline.Embedded
 
         /// <summary>One line on the phone-readable copy of the logs (set by the platform's diagnostics), or null.</summary>
         public Func<string> MirrorStatus { get; set; }
+
+        /// <summary>
+        /// Build 38: one copy of the logs to Download/MCVS-Offline now (PublicMirror.CopyNow, the argument bounds the wait for its
+        /// lock); set by the Android diagnostics, null elsewhere (Windows: the logs are plain files).
+        /// </summary>
+        public Func<int, bool> MirrorCopyNow { get; set; }
+
+        /// <summary>Build 38: how long a copy on demand waits for the periodic copy's lock.</summary>
+        public const int MirrorCopyWaitMs = 1000;
+
+        private int mirrorCopyBusy;
+        private int mirrorCopyAgain;
+
+        /// <summary>
+        /// Build 38 (the build-37 report: the Downloads copies missed the end of every start): flushes the logs, then copies them to
+        /// Download/ now, on the calling thread. The exit's "flush the logs" step. True when a copy was made. Never throws.
+        /// </summary>
+        public bool CopyLogsNow(int budgetMs)
+        {
+            try
+            {
+                Func<int, bool> copy = MirrorCopyNow;
+                if (copy == null) return false;
+                FlushLogs(budgetMs);
+                return copy(budgetMs);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Build 38: the same off the calling thread (after a settings save of the page, at the start of a pause): one worker at a
+        /// time; a request while it runs makes it copy once more. Never throws, never blocks.
+        /// </summary>
+        public void CopyLogsSoon()
+        {
+            try
+            {
+                if (MirrorCopyNow == null) return;
+                Interlocked.Exchange(ref mirrorCopyAgain, 1);
+                if (Interlocked.CompareExchange(ref mirrorCopyBusy, 1, 0) != 0) return;
+                var worker = new Thread(() =>
+                {
+                    for (;;)
+                    {
+                        while (Interlocked.Exchange(ref mirrorCopyAgain, 0) == 1) CopyLogsNow(MirrorCopyWaitMs);
+                        Interlocked.Exchange(ref mirrorCopyBusy, 0);
+                        if (Interlocked.CompareExchange(ref mirrorCopyAgain, 0, 0) == 0 || Interlocked.CompareExchange(ref mirrorCopyBusy, 1, 0) != 0) return;
+                    }
+                });
+                worker.IsBackground = true;
+                worker.Name = "mcvs-mirror-now";
+                worker.Start();
+            }
+            catch (Exception)
+            {
+                Interlocked.Exchange(ref mirrorCopyBusy, 0);
+            }
+        }
 
         /// <summary>Why the server could not start, or null.</summary>
         public Exception ServerError { get { return serverError; } }
@@ -471,7 +541,12 @@ namespace McvsOffline.Embedded
                 BotMercHooks.MatchPeriodChanged(before, now);
                 BotPersonaHooks.MatchPeriodChanged(before, now);
                 BotEmoteHooks.MatchPeriodChanged(before, now);
+                SlowHookCalls.MatchPeriodChanged(before, now);   // build 38: after the bot lines of the match
             };
+            SlowHookCalls.Configure(line => dataLog.Info(line));
+            BotPersonaHooks.SlowCall = SlowHookCalls.Note;
+            BotMercHooks.SlowCall = SlowHookCalls.Note;
+            BotEmoteHooks.SlowCall = SlowHookCalls.Note;
             GameDataHooks.MatchPeriod = () => MatchClock.Period;
             GameDataHooks.PeriodSpan = MatchClock.Span;
             GameDataHooks.GameThreadId = () => GameThreadWatchdog.GameManagedThreadId;
@@ -591,7 +666,16 @@ namespace McvsOffline.Embedded
                         Func<string> mirror = this.MirrorStatus;
                         return mirror == null ? null : mirror();
                     },
-                    FlushLogs = this.FlushLogs,
+                    // Build 38: the exit's "flush the logs" step also copies them to Download/ (the build-37 report: each start's
+                    // last seconds, its page save and restart among them, were missing there).
+                    FlushLogs = ms =>
+                    {
+                        bool ok = this.FlushLogs(ms);
+                        Func<int, bool> copy = this.MirrorCopyNow;
+                        if (copy != null) copy(ms);
+                        return ok;
+                    },
+                    CopyLogsSoon = this.CopyLogsSoon,
                 };
                 created.Context.Features.Set<IAdminHost>(admin);
                 adminHost = admin;
@@ -1252,9 +1336,10 @@ namespace McvsOffline.Embedded
             {
                 if (Interlocked.Increment(ref pauseStatusLines) > PauseStatusLimit) return;
                 ProbeLaterPatches();
-                Logger.For("status").Info(PauseStatusLine(why, DescribeState()));
+                Logger.For("status").Info(PauseStatusLine(why, DescribeState(true)));
                 Interlocked.Increment(ref pauseStatusWritten);
                 FlushLogs(1000);
+                CopyLogsSoon();   // build 38: the copy in Download/ too (off this watchdog's thread)
             }
             catch (Exception)
             {
@@ -1318,7 +1403,7 @@ namespace McvsOffline.Embedded
                     bool early = Environment.TickCount - started < 10 * 60 * 1000;
                     Thread.Sleep(early ? intervalMs : 10 * 60 * 1000);
                     ProbeLaterPatches();
-                    status.Info(DescribeState().Replace("\n", "; "));
+                    status.Info(DescribeState(true).Replace("\n", "; "));
                 }
                 catch (Exception)
                 {

@@ -335,6 +335,10 @@ namespace McvsOffline.Server.Services.Admin
                     if (def.Apply == SettingsSchema.Restart) restartRequired = true;
                     api.Log.Info("admin: settings " + kv.Key + " " + Show(oldValues[kv.Key]) + " -> " + Show(kv.Value) + " (" + def.Apply + ")");
                 }
+                // Build 38: the save's lines reach the player's copy of the logs now, not at the next 30 s cycle (the build-37 log's
+                // last save was missing from Download/: the game went to the background 3 s after it).
+                var copy = api.Host as IAdminLogCopy;
+                if (copy != null) copy.LogsChanged();
                 var result = new Dictionary<string, object>(StringComparer.Ordinal);
                 result["ok"] = true;
                 result["applied"] = applied;

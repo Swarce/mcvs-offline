@@ -114,13 +114,41 @@ namespace McvsOffline
 
         internal static long ApplyCalls { get { return applyCalls; } }
 
-        private static void Spent(ref long calls, ref long ticks, ref long max, long started)
+        private static void Spent(ref long calls, ref long ticks, ref long max, long started, string kind)
         {
             long spent = Stopwatch.GetTimestamp() - started;
             calls++;
             ticks += spent;
             if (spent > max) max = spent;
+            if (spent >= SlowCallTicks) NoteSlow(kind, started, spent);   // build 38: when and which
         }
+
+        // Build 38 (the build-37 report, item 8): a timed call of 8 ms or more goes to the host's slow-call line (when, which kind).
+        // The kinds are constant strings; the check is one comparison per call (this file compiles alone in the tests' fixtures,
+        // so the host sets a delegate).
+        internal const string SlowTick = "persona tick", SlowSample = "persona Sample", SlowApply = "persona Apply",
+                              SlowApplyDraw = "persona Apply (it drew the match's personas)", SlowSite = "persona row/table/respawn site";
+
+        /// <summary>Build 38: the host's note of a slow call (kind, Stopwatch start, Stopwatch ticks), or null.</summary>
+        public static Action<string, long, long> SlowCall;
+
+        /// <summary>Build 38: 8 ms in Stopwatch ticks (tests may lower it).</summary>
+        internal static long SlowCallTicks = (long)(Stopwatch.Frequency * 0.008);
+
+        private static void NoteSlow(string kind, long started, long spent)
+        {
+            try
+            {
+                Action<string, long, long> note = SlowCall;
+                if (note != null) note(kind, started, spent);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>Build 38: the current Apply drew the match's personas (the slow-call line says so). Game thread only.</summary>
+        private static bool applyDrew;
         private static bool bindFailedLogged;
         private static volatile Bindings bound;
         private static volatile bool bindTried;
@@ -664,7 +692,7 @@ namespace McvsOffline
             if (!enabled || blackBoard == null) return;
             long started = Stopwatch.GetTimestamp();
             BeforeCore(blackBoard, site);
-            Spent(ref siteCalls, ref siteTicks, ref siteMax, started);
+            Spent(ref siteCalls, ref siteTicks, ref siteMax, started, SlowSite);
         }
 
         private static void BeforeCore(object blackBoard, int site)
@@ -702,7 +730,7 @@ namespace McvsOffline
             if (!enabled || blackBoard == null) return;
             long started = Stopwatch.GetTimestamp();
             AfterCore(blackBoard, site, value);
-            Spent(ref siteCalls, ref siteTicks, ref siteMax, started);
+            Spent(ref siteCalls, ref siteTicks, ref siteMax, started, SlowSite);
         }
 
         private static void AfterCore(object blackBoard, int site, int value)
@@ -772,7 +800,7 @@ namespace McvsOffline
                     r.NextSample = now + sampleTicks;
                     Sample(r.BlackBoard);
                 }
-                Spent(ref tickCalls, ref tickTicks, ref tickMax, now);
+                Spent(ref tickCalls, ref tickTicks, ref tickMax, now, SlowTick);
                 return;
             }
             FirstTick(root);
@@ -907,7 +935,7 @@ namespace McvsOffline
         {
             long started = Stopwatch.GetTimestamp();
             SampleCore(blackBoard);
-            Spent(ref sampleCalls, ref sampleSpent, ref sampleMax, started);
+            Spent(ref sampleCalls, ref sampleSpent, ref sampleMax, started, SlowSample);
         }
 
         private static void SampleCore(object blackBoard)
@@ -953,13 +981,14 @@ namespace McvsOffline
         private static void Apply(Bindings b, object world, object blackBoard, object awareness, BotState state, MatchState match)
         {
             long started = Stopwatch.GetTimestamp();
+            applyDrew = false;
             try
             {
                 ApplyCore(b, world, blackBoard, awareness, state, match);
             }
             finally
             {
-                Spent(ref applyCalls, ref applyTicks, ref applyMax, started);
+                Spent(ref applyCalls, ref applyTicks, ref applyMax, started, applyDrew ? SlowApplyDraw : SlowApply);
             }
         }
 
@@ -1273,6 +1302,7 @@ namespace McvsOffline
             }
             if (states.Count == 0) return;
             Persona[] personas = Draw(squads.ToArray(), human, bodyguard, Jitter, match.Rng);
+            applyDrew = true;
             lock (gate)
             {
                 match.Drawn = true;

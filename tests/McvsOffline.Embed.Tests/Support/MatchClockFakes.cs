@@ -54,6 +54,9 @@ namespace McvsOffline.Embed.Tests.Support
             public bool Headless { get; set; }
 
             public ServerComponent Server { get; set; }
+
+            /// <summary>Build 38: the game's World.CurrentLevelPath (null until a level is loaded).</summary>
+            public string CurrentLevelPath { get; set; }
         }
 
         public sealed class GameApplication

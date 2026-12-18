@@ -92,13 +92,34 @@ namespace McvsOffline
 
         internal static long ClashCalls { get { return clashCalls; } }
 
-        private static void Spent(ref long calls, ref long ticks, ref long max, long started)
+        private static void Spent(ref long calls, ref long ticks, ref long max, long started, string kind)
         {
             long spent = Stopwatch.GetTimestamp() - started;
             calls++;
             ticks += spent;
             if (spent > max) max = spent;
+            if (spent >= SlowCallTicks)
+            {
+                // Build 38: when and which (the host's slow-call line; this file compiles alone in the tests' fixtures).
+                try
+                {
+                    Action<string, long, long> note = SlowCall;
+                    if (note != null) note(kind, started, spent);
+                }
+                catch (Exception)
+                {
+                }
+            }
         }
+
+        internal const string SlowOrder = "operators order (includes the once-per-start data line when it ran)", SlowRepick = "operators re-pick check",
+                              SlowSwap = "operators cooldown swap";
+
+        /// <summary>Build 38: the host's note of a timed call of 8 ms or more (kind, Stopwatch start, Stopwatch ticks), or null.</summary>
+        public static Action<string, long, long> SlowCall;
+
+        /// <summary>Build 38: 8 ms in Stopwatch ticks.</summary>
+        internal static long SlowCallTicks = (long)(Stopwatch.Frequency * 0.008);
         // ---- process counters (under gate)
         private static int matchesLogged, matchesWithDuplicate, duplicatesGranted, operatorLines, totalRepicksClash, totalRepicksCooldown,
                            totalSwaps, totalSwapsRouted, totalDistinctMatches;
@@ -379,7 +400,7 @@ namespace McvsOffline
         {
             long started = Stopwatch.GetTimestamp();
             object result = OrderCore(mercs, player);
-            Spent(ref orderCalls, ref orderTicks, ref orderMax, started);
+            Spent(ref orderCalls, ref orderTicks, ref orderMax, started, SlowOrder);
             return result;
         }
 
@@ -433,7 +454,7 @@ namespace McvsOffline
             if (unbalanced || !distinct) return unbalanced;
             long started = Stopwatch.GetTimestamp();
             bool result = ClashCore(root);
-            Spent(ref clashCalls, ref clashTicks, ref clashMax, started);
+            Spent(ref clashCalls, ref clashTicks, ref clashMax, started, SlowRepick);
             return result;
         }
 
@@ -507,7 +528,7 @@ namespace McvsOffline
             if (!distinct) return merc;
             long started = Stopwatch.GetTimestamp();
             int result = NextCore(merc, player);
-            Spent(ref nextCalls, ref nextTicks, ref nextMax, started);
+            Spent(ref nextCalls, ref nextTicks, ref nextMax, started, SlowSwap);
             return result;
         }
 

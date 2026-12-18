@@ -501,6 +501,40 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(0, monitor.RefusedCalls);
         }
 
+        /// <summary>
+        /// Build 38 (the build-37 report, item 8): each status line's frames part gets the readings since the previous status line:
+        /// the mean MHz per cluster, the lowest cap per cluster and how often the game thread was on the fastest cluster; taking it
+        /// starts a new window, from any thread.
+        /// </summary>
+        [Fact]
+        public void TheStatusWindowHasTheMeanMhzTheLowestCapAndTheTopClusterShare()
+        {
+            var thermal = new FakeThermal { Statuses = { 2 } };
+            FakeSysfs fs = PhoneWithCaps();
+            int tid = 4321;
+            fs.Files["/proc/self/task/4321/stat"] = Stat(4321, "Thread-31", 7);
+            var monitor = new DeviceMonitor(thermal, new CpuFreqReader(fs, Root)) { Note = s => { }, GameThreadTid = () => tid };
+            Assert.Null(monitor.TakeWindow());   // not opened yet: the CPU is not read
+            monitor.BindReaderThread();
+            Assert.True(monitor.Sample(1000, false));
+            fs.Files[Root + "/cpufreq/policy4/scaling_max_freq"] = "1324800\n";
+            fs.Files[Root + "/cpufreq/policy4/scaling_cur_freq"] = "1324800\n";
+            fs.Files[Root + "/cpufreq/policy7/scaling_max_freq"] = "1401600\n";
+            fs.Files["/proc/self/task/4321/stat"] = Stat(4321, "Thread-31", 5);
+            Assert.True(monitor.Sample(7000, false));
+            string window = null;
+            var other = new Thread(() => window = monitor.TakeWindow());   // the status thread, not the reader
+            other.Start();
+            other.Join();
+            Assert.Equal("cpu since the last status line (2 reads): MHz mean 1785/1862/2995, lowest cap 1785/1324/1401, " +
+                         "the game thread on cluster 7 in 1 of 2 reads (50%)", window);
+            Assert.Equal("cpu since the last status line (0 reads): no reading", monitor.TakeWindow());
+            Assert.True(monitor.Sample(13000, false));
+            Assert.Equal("cpu since the last status line (1 read): MHz mean 1785/1324/2995, lowest cap 1785/1324/1401, " +
+                         "the game thread on cluster 7 in 0 of 1 reads (0%)", monitor.TakeWindow());
+            Assert.Equal(0, monitor.RefusedCalls);
+        }
+
         /// <summary>Build 35: some clusters' caps readable: the first line says how many and why not the others; no cap at all, no part.</summary>
         [Fact]
         public void APhoneWithoutReadableCapsShowsNoCap()

@@ -56,9 +56,6 @@ namespace McvsOffline.Embedded.Admin.SettingsMenu
     /// value the game started with (PerformancePrefs; a change put back clears it); the next
     /// return to the grid posts <see cref="ShowRestartPromptIfPending"/>'s prompt (the game's own texts; Yes → <c>Exit("performance",
     /// true)</c>). Not a copy of Steam's prompt, which is informational only (B1).</item>
-    /// <item><b>R3-A spike.</b> The first <see cref="CanChangeGraphicSetting"/> in the mode logs, once per registry, whether C# can read
-    /// the private <c>_arOptions</c> and whether the alpha write inside the native went through (E3, E6): the device log decides
-    /// whether plan R3-A (<see cref="OnGetUserPreference"/>) is worth building.</item>
     /// </list>
     /// </summary>
     internal static class PerformancePage
@@ -83,10 +80,9 @@ namespace McvsOffline.Embedded.Admin.SettingsMenu
 
         private static readonly object BoxedFalse = false;
 
-        /// <summary>What a registry's page remembers beside <see cref="SettingsMenuState"/> (the spike line, the tests' back end).</summary>
+        /// <summary>What a registry's page remembers beside <see cref="SettingsMenuState"/> (the tests' back end, the pending scale).</summary>
         private sealed class Memo
         {
-            public int SpikeLogged;
             public volatile IPerformanceBackEnd BackEnd;
 
             /// <summary>SCREEN SCALE applied by a drag and not stored yet (0..100), else -1. Game thread.</summary>
@@ -243,7 +239,8 @@ namespace McvsOffline.Embedded.Admin.SettingsMenu
 
         /// <summary>
         /// Inside CanChangeGraphicSetting, before any row exists (MGS:245): post the transform, then hide <c>mc_content</c> until it
-        /// has run (only once it is posted: the transform is what shows it again), and the R3-A spike line.
+        /// has run (only once it is posted: the transform is what shows it again). Build 38: the R3-A spike line is gone (the
+        /// build-37 device log answered it: "_arOptions not readable; alpha write inside the native ok"; plan R3-A was not built).
         /// </summary>
         private static void Prepare(ISettingsMenuHost host, SettingsMenuState state)
         {
@@ -252,58 +249,21 @@ namespace McvsOffline.Embedded.Admin.SettingsMenu
                 Write(host, "settings menu: performance page not built (no game thread)");
                 return;
             }
-            Memo memo = MemoOf(state);
-            bool spike = Interlocked.Exchange(ref memo.SpikeLogged, 1) == 0;
-            string alpha = "not tried";
-            string options = "not tried";
             object ui = host.ClientUi();
-            if (ui != null)
+            if (ui == null) return;
+            using (var flash = new FlashScope(ui))
             {
-                using (var flash = new FlashScope(ui))
+                try
                 {
-                    object menu = null;
-                    try
-                    {
-                        if (TopMenu(flash, out menu) == SettingsMenuNames.GameplayMenu)
-                        {
-                            object content = flash.Get(menu, SettingsMenuNames.Content);
-                            if (content != null)
-                            {
-                                flash.Set(content, "alpha", 0f);
-                                alpha = "ok";
-                            }
-                            else
-                            {
-                                alpha = "no " + SettingsMenuNames.Content;
-                            }
-                        }
-                        else
-                        {
-                            alpha = "not the page on top";
-                            menu = null;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        alpha = "failed (" + Describe(ex) + ")";
-                    }
-                    try
-                    {
-                        if (spike && menu != null)
-                        {
-                            object list = flash.Get(menu, "_arOptions");
-                            var items = list as ICollection;
-                            options = list == null ? "not readable" :
-                                      items != null ? "readable (" + items.Count.ToString(CultureInfo.InvariantCulture) + " entries)" : "readable (" + list.GetType().Name + ")";
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        options = "failed (" + Describe(ex) + ")";
-                    }
+                    object menu;
+                    if (TopMenu(flash, out menu) != SettingsMenuNames.GameplayMenu) return;
+                    object content = flash.Get(menu, SettingsMenuNames.Content);
+                    if (content != null) flash.Set(content, "alpha", 0f);
+                }
+                catch (Exception)
+                {
                 }
             }
-            if (spike) Write(host, "settings menu: R3-A spike: _arOptions " + options + "; alpha write inside the native " + alpha);
         }
 
         // ------------------------------------------------------------------ the transform

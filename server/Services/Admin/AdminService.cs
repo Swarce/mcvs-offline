@@ -71,6 +71,7 @@ namespace McvsOffline.Server.Services.Admin
             new StatusApi(api, settings).Register();
             settings.Register();
             new ActionsApi(api, exit).Register();
+            new PageReportApi(api).Register();   // build 38: the page's session report
 
             log.Info("admin: settings page at " + "http://127.0.0.1:" + context.Port + "/_mcvs/ui/"
                      + (api.Enabled ? "" : " (turned off: admin.enabled is false)"));

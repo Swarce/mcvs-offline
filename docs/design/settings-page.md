@@ -299,7 +299,9 @@ the repository; the ones the page follows are summed up here.
   `getBoundingClientRect()` (the lens, the shell fit, the dialog's origin; the harness answers 0),
   `setTimeout/clearTimeout/setInterval/clearInterval`, `XMLHttpRequest`, `location.hash/pathname`,
   `history.replaceState`/`history.pushState`/`history.back` (feature-tested), `navigator.userAgent`, `navigator.clipboard`
-  (feature-tested), `document.execCommand('copy')` (feature-tested). No `classList`, `querySelector`, `matchMedia` or
+  (feature-tested), `document.execCommand('copy')` (feature-tested), and since build 38 for the session report (§4.8)
+  `window.requestAnimationFrame`, `window.innerWidth` and `window.innerHeight` (each tested with `in window`) and
+  `CSS.supports` (tested with `typeof CSS`). No `classList`, `querySelector`, `matchMedia` or
   `innerHTML` templates: the media queries do the layouts, and rows, bars and lenses are updated in place.
 * Dynamic text is always set with `textContent`; numbers and dates are formatted in JS (dates from ISO 8601 UTC to the
   phone's local time with `new Date(iso)` and manual padding; no `Intl`). Sizes are shown in KB/MB with one decimal.
@@ -616,6 +618,7 @@ Package = who implements the route.
 | POST | `logs/share` | `admin.logs.share` | S | 1 KiB | `IAdminHost.ShareFile` | WP3 |
 | GET | `logs/bundle?scope=recent\|all` | `admin.logs.download` | S | – | `LogsZip` (attachment, PC/standalone) | WP3 |
 | POST | `logs/share-text` | `admin.logs.shareText` | S | 8 KiB | `IAdminHost.ShareText` | WP3 |
+| POST | `page/report` (build 38, §4.8) | `admin.page.report` | S | 4 KiB | one INFO line; `IAdminLogCopy.LogsChanged` | WP2 |
 | any | `_mcvs/api/{*rest}` (catch-all, `Router.CatchAllOrder`) | `admin.api.unknown` | – | – | 404 `not_found` (no unknown-endpoint logging) | WP2 |
 
 Literal routes are registered before templated ones with the same shape (`saves/import/*` and `saves/staged*` before
@@ -973,6 +976,46 @@ plain-text report (status summary, last 300 WARN+ entries of server.log, bootstr
 previous start's last file of each as "previous start" (§7.7), the newest crash
 file's first 200 lines; total ≤ 100,000 characters) through `IAdminHost.ShareText`; 501 when unavailable, in which case
 the page shows the same text in a read-only box for copying (returned in `text`).
+
+### 4.8 The page session report (build 38)
+
+Why: the build-37 device log could not say how long the page took to its first settings render, which layout ran,
+whether the `@supports` blur was on, whether the page had script errors (they show only as a toast), or how its frames
+went (the page's GETs and POSTs are logged at Debug). The owner's own report was "looks fine and performs well".
+
+`POST page/report` (route `admin.page.report`, session, 4 KiB, the usual `X-MCVS: 1` and JSON rules; it counts in the
+shared write limit of 60 a minute). The page sends it when it hides (`visibilitychange` with `document.hidden`; the
+game's browser closing and the app leaving the screen both hide it), at most 3 times per page load, and once before
+`actions/restart` (then no more: the browser closes next). Body, numbers and known words only:
+
+```json
+{"why": "hidden"|"restart", "seq": 1, "statusMs": 290, "settingsMs": 812, "openMs": 23400,
+ "layout": "landscape"|"phone portrait"|"desktop", "width": 409, "height": 689,
+ "look": "glass"|"frosted"|"solid", "motion": "auto"|"full"|"reduced", "blur": true|false|null,
+ "errors": 0, "firstError": null, "frames": 512, "frameMeanMs": 16.9, "framesOver20": 16, "framesOver50": 2, "frameMaxMs": 120}
+```
+
+* `statusMs`, `settingsMs`: from the start of the page script to the first status answer and to the end of the first
+  render with the settings (`-1`: not yet). `openMs`: to the report.
+* `layout`: the CSS layout by the same breakpoints as the media queries (§2.1), from `window.innerWidth`/`innerHeight`.
+* `look`, `motion`: the values in effect (pending edits included, as the page shows them). `blur`: `CSS.supports` of
+  `backdrop-filter` or `-webkit-backdrop-filter` (`null` where `CSS.supports` is missing).
+* `errors`: the page errors of this load; `firstError`: the first one's message, at most 160 characters.
+* Frames: the gaps between `requestAnimationFrame` callbacks, sampled only for 5 s after the first settings render,
+  2 s after each screen or settings-tab change and 1 s after each scroll (at most 3000 gaps per load; no loop runs
+  otherwise, and none while the page is hidden): count, mean, over 20 ms, over 50 ms, longest.
+
+The server writes one INFO line (category `admin`) and answers `{"ok": true, "logged": true|false}`; unknown words become
+`?`, numbers out of range are dropped, the error text keeps printable characters only. At most 50 lines per start, then
+one `admin: page reports: more than 50 this start: no more are logged`. After a logged report the host copies the logs to
+Download/ (§7, `IAdminLogCopy`). Nothing personal is sent: no names, ids, setting values or typed text.
+
+```
+admin: page report 1 of this start (the page hid; its report 1): boot 812 ms to the first settings render (status 290 ms;
+from the page script's start), open 23.4 s; layout phone portrait, viewport 409x689; look glass (blur @supports: yes),
+motion auto; page errors 0; frames: 512 gaps sampled (requestAnimationFrame, for a few seconds after the first render and
+each screen, tab or scroll), mean 16.9 ms, over 20 ms 3.1% (16), over 50 ms 0.4% (2), longest 120 ms
+```
 
 ## 5. Security
 

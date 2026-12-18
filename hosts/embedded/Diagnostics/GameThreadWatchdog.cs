@@ -127,6 +127,10 @@ namespace McvsOffline.Embedded.Diagnostics
         private bool inBackground;             // watchdog thread only: the last poll saw the game in the background
         private bool wentToBackground;         // watchdog thread only: the poll saw the game go to the background (not the page's pause)
         private int backgroundSince;           // watchdog thread only: when it did (Environment.TickCount)
+        private bool leaseBackground;          // watchdog thread only (build 38): a poll during the page's lease saw the game in the background
+        private int leaseBackgroundSince;      // watchdog thread only: when that poll first saw it (Environment.TickCount)
+        private int leaseBackgroundMs;         // watchdog thread only: background time during the lease that already ended (back before it ended)
+        private int leaseBackgrounds;          // watchdog thread only: times the game went to the background during the lease
 
         /// <summary>
         /// The loop's period while <see cref="HitchMs"/> is on (at most the beat interval): a block of <see cref="HitchMs"/> plus
@@ -302,22 +306,38 @@ namespace McvsOffline.Embedded.Diagnostics
             stopped = true;
         }
 
-        /// <summary>A short status for crash reports.</summary>
+        /// <summary>A short status for crash reports. Build 38: an open hitch is counted and says "1 in progress" (its length is not in "longest" yet).</summary>
         public string Describe()
         {
+            return Describe(false);
+        }
+
+        /// <summary>
+        /// Build 38: with <paramref name="statusLine"/> (the status lines, periodic and at a pause), the device's readings since the
+        /// previous status line follow the frames part (<see cref="DeviceMonitor.TakeWindow"/>; it starts a new window).
+        /// </summary>
+        public string Describe(bool statusLine)
+        {
+            string window = null;
+            if (statusLine)
+            {
+                DeviceMonitor device = Device;
+                if (device != null) window = device.TakeWindow();
+            }
             string reason;
             string paused = IsPaused(out reason) ? ", paused: " + reason : "";
             int early = hitches - armedHitches;
             string hitchText = HitchMs > 0
                 ? ", " + hitches.ToString(CultureInfo.InvariantCulture) + " hitches of " + HitchMs.ToString(CultureInfo.InvariantCulture) +
-                  " ms or more (" + (early > 0 ? early.ToString(CultureInfo.InvariantCulture) + " before the probe was armed; " : "") +
+                  " ms or more (" + (hitchOpen ? "1 in progress, its length not counted yet; " : "") +
+                  (early > 0 ? early.ToString(CultureInfo.InvariantCulture) + " before the probe was armed; " : "") +
                   "longest " + longestHitchMs.ToString(CultureInfo.InvariantCulture) + " ms)"
                 : "";
             string frames = frameSamples > 0 ? "; frames " + (frameMatch <= 0 ? "so far" : MatchClock.IsMatch(frameMatch) ? "in " + MatchClock.Name(frameMatch)
                                                                 : MatchClock.Name(frameMatch)) + ": " + DescribeFrames() : "";
             return "game thread tid " + gameTid.ToString(CultureInfo.InvariantCulture) + " " + ThreadLabel(gameThreadName) +
                    ", last work item " + (Environment.TickCount - lastBeat).ToString(CultureInfo.InvariantCulture) + " ms ago, " +
-                   beats.ToString(CultureInfo.InvariantCulture) + " beats" + hitchText + paused + frames;
+                   beats.ToString(CultureInfo.InvariantCulture) + " beats" + hitchText + paused + frames + (window == null ? "" : "; " + window);
         }
 
         /// <summary>Treat the game thread as paused (not stalled) until now + ms; the latest call wins; 0 ends it. Thread-safe.</summary>
@@ -445,9 +465,15 @@ namespace McvsOffline.Embedded.Diagnostics
                         if (!pauseReported)
                         {
                             pauseReported = true;
+                            leaseBackground = false;
+                            leaseBackgroundMs = 0;
+                            leaseBackgrounds = 0;
                             Note("[watchdog] paused: " + pauseText);
                             OnPaused("paused: " + pauseText);
                         }
+                        // Build 38 (the build-37 report's blind spot): the game can go to the background while the page is open; seen
+                        // here, so the end of the lease can still say so and the return gets its "back from the background" line.
+                        TrackLeaseBackground(app, Environment.TickCount);
                         lastBeat = Environment.TickCount;
                         hitchFrom = lastBeat;   // the frame clock stands while paused: not a hitch, then or after
                         stallReports = 0;
@@ -460,6 +486,7 @@ namespace McvsOffline.Embedded.Diagnostics
                         pauseReported = false;
                         lastBeat = Environment.TickCount;   // the lease ended: the next stall is measured from here
                         Note("[watchdog] resumed");
+                        EndLeaseBackground(app, Environment.TickCount);
                     }
 
                     double total = totalTimeField == null ? -2 : (double)totalTimeField.GetValue(app);
@@ -471,9 +498,9 @@ namespace McvsOffline.Embedded.Diagnostics
                         lastTotalChange = now;
                         hitchFrom = now;
                     }
-                    bool suspended = suspendField != null && (bool)suspendField.GetValue(app);
+                    bool suspended;
                     // Android: in the background the native loop stops calling UpdateWorlds and only Interrupted says so.
-                    bool background = suspended || (interruptedProperty != null && (bool)interruptedProperty.GetValue(app, null));
+                    bool background = ReadBackground(app, out suspended);
                     if (background != inBackground)
                     {
                         // Build 35: one call per pause (the host's status line), at the poll that first sees it.
@@ -626,6 +653,71 @@ namespace McvsOffline.Embedded.Diagnostics
             Action<string> notice = Notice;
             if (notice != null) notice(line);
             else report(line);
+        }
+
+        /// <summary>The game's own background flags: <c>suspendUpdateInBackground</c> (PC) or <c>Interrupted</c> (Android).</summary>
+        private bool ReadBackground(object app, out bool suspended)
+        {
+            suspended = suspendField != null && (bool)suspendField.GetValue(app);
+            return suspended || (interruptedProperty != null && (bool)interruptedProperty.GetValue(app, null));
+        }
+
+        /// <summary>
+        /// Build 38: during the page's lease, the background flags are still read (the lease used to hide them: <c>inBackground</c> is
+        /// set for the lease, so a background that began under it and lasted past it was never a transition, and neither
+        /// "back from the background" nor the background's status line was ever written). Watchdog thread only.
+        /// </summary>
+        private void TrackLeaseBackground(object app, int now)
+        {
+            bool suspended;
+            bool background;
+            try
+            {
+                background = ReadBackground(app, out suspended);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+            if (background && !leaseBackground)
+            {
+                leaseBackground = true;
+                leaseBackgroundSince = now;
+                leaseBackgrounds++;
+            }
+            else if (!background && leaseBackground)
+            {
+                leaseBackground = false;
+                leaseBackgroundMs += unchecked(now - leaseBackgroundSince);
+            }
+        }
+
+        /// <summary>
+        /// Build 38: the lease ended. Still in the background: it counts as a background from the time the lease first saw it (one
+        /// line now, "back from the background after N s" at the return). Back before the lease ended: one line with the time.
+        /// Watchdog thread only.
+        /// </summary>
+        private void EndLeaseBackground(object app, int now)
+        {
+            TrackLeaseBackground(app, now);
+            if (leaseBackground)
+            {
+                inBackground = true;
+                wentToBackground = true;
+                backgroundSince = leaseBackgroundSince;
+                Note("[watchdog] the game went to the background during the page's pause " +
+                     (unchecked(now - leaseBackgroundSince) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) +
+                     " s ago and is still there now that the pause ended");
+            }
+            else if (leaseBackgrounds > 0)
+            {
+                Note("[watchdog] the game was in the background for " + (leaseBackgroundMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) +
+                     " s during the page's pause (" + leaseBackgrounds.ToString(CultureInfo.InvariantCulture) +
+                     (leaseBackgrounds == 1 ? " time" : " times") + "; back before the pause ended)");
+            }
+            leaseBackground = false;
+            leaseBackgroundMs = 0;
+            leaseBackgrounds = 0;
         }
 
         /// <summary>Build 35: a pause began (<see cref="Paused"/>). Never throws.</summary>

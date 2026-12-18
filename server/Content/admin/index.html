@@ -1117,6 +1117,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
   // ------------------------------------------------------------------ constants and state
 
   var API = '/_mcvs/api/v1/';
+  var T0 = new Date().getTime();   // build 38: the page session report's boot times count from here
   var MAX_COPY = 128000; // characters per clipboard operation and per paste (design §7.4)
   var SCREENS = ['home', 'settings', 'saves', 'logs', 'more'];
   // The screen names of the fragment (s=) and of older builds: Status is Home now; Actions and About live on More.
@@ -1223,6 +1224,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
 
   function pageError(e) {
     S.errors++;
+    if (!R.firstError) R.firstError = String(e && e.message ? e.message : e).slice(0, 160);
     var box = $('page-errors');
     box.textContent = 'Page errors: ' + S.errors + '. Last: ' + (e && e.message ? e.message : String(e));
     show(box);
@@ -1443,6 +1445,81 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     t.className = 'toast show';
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { toastTimer = null; t.className = 'toast'; }, ms || Math.max(3500, Math.min(9000, text.length * 60)));
+  }
+
+  // ------------------------------------------------------------------ the page session report (build 38, design §4.8)
+
+  // One POST page/report when the page hides (at most REPORTS_PER_LOAD per page load), logged by the game as one line: the
+  // boot times, the layout and viewport, the look and motion, the @supports result of the blur, the page errors, and a coarse
+  // summary of animation-frame gaps sampled for a few seconds after the first render and after each screen, tab or scroll.
+  // Nothing personal: no names, ids, values or text the player typed.
+  var REPORTS_PER_LOAD = 3;
+  var FRAMES_MAX = 3000;
+  var R = { statusMs: -1, settingsMs: -1, sent: 0, firstError: null, n: 0, sum: 0, over20: 0, over50: 0, max: 0, until: 0, on: false, last: 0 };
+
+  function msNow() { return new Date().getTime(); }
+
+  function rafStep(t) {
+    R.on = false;
+    if (document.hidden) { R.last = 0; return; }
+    var n = typeof t === 'number' ? t : msNow();
+    if (R.last && n > R.last) {
+      var d = n - R.last;
+      R.n++;
+      R.sum += d;
+      if (d > 20) R.over20++;
+      if (d > 50) R.over50++;
+      if (d > R.max) R.max = d;
+    }
+    R.last = n;
+    if (msNow() < R.until && R.n < FRAMES_MAX) {
+      R.on = true;
+      window.requestAnimationFrame(rafStep);
+    } else {
+      R.last = 0;
+    }
+  }
+
+  // Samples the frame gaps for ms more (a short loop of requestAnimationFrame, only while there is something to measure).
+  function sampleFrames(ms) {
+    if (!('requestAnimationFrame' in window) || R.n >= FRAMES_MAX) return;
+    var until = msNow() + ms;
+    if (until > R.until) R.until = until;
+    if (R.on) return;
+    R.on = true;
+    R.last = 0;
+    window.requestAnimationFrame(rafStep);
+  }
+
+  // The layout the CSS chose (the same breakpoints as the media queries, §2.1).
+  function layoutMode(w, h) {
+    if (w >= 900 && h >= 501) return 'desktop';
+    if (w >= 600 && h <= 500) return 'landscape';
+    return 'phone portrait';
+  }
+
+  function blurSupported() {
+    if (typeof CSS === 'undefined' || !CSS || typeof CSS.supports !== 'function') return null;
+    return !!(CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'));
+  }
+
+  function sendReport(why) {
+    if (!S.session || R.sent >= REPORTS_PER_LOAD) return;
+    R.sent++;
+    var w = 'innerWidth' in window ? Math.round(window.innerWidth) : 0;
+    var h = 'innerHeight' in window ? Math.round(window.innerHeight) : 0;
+    var look = settingValueEff('admin.appearance');
+    var motion = settingValueEff('admin.motion');
+    api('POST', 'page/report', {
+      why: why, seq: R.sent, statusMs: R.statusMs, settingsMs: R.settingsMs, openMs: msNow() - T0,
+      layout: layoutMode(w, h), width: w, height: h,
+      look: look === 'frosted' || look === 'solid' ? look : 'glass',
+      motion: motion === 'full' || motion === 'reduced' ? motion : 'auto',
+      blur: blurSupported(), errors: S.errors, firstError: R.firstError,
+      frames: R.n, frameMeanMs: R.n ? Math.round(R.sum / R.n * 10) / 10 : 0, framesOver20: R.over20, framesOver50: R.over50,
+      frameMaxMs: Math.round(R.max)
+    }, null, { quiet401: true, timeout: 5000 });
+    if (why === 'restart') R.sent = REPORTS_PER_LOAD;   // the browser closes next: its hide sends nothing more
   }
 
   // ------------------------------------------------------------------ API (XHR, relative URLs, design §2.3/§4.1)
@@ -1821,6 +1898,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
   // Scroll edge bands: shown only while content sits under a bar; written only when the state flips (spec §3.11).
   function onScroll() {
     var pane = $('pane');
+    sampleFrames(1000);
     setFlag('scrolled-top', pane.scrollTop > 2);
     setFlag('under-bottom', !!pane.clientHeight && pane.scrollTop + pane.clientHeight < pane.scrollHeight - 2);
   }
@@ -1841,6 +1919,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     if (S.locked && screen !== 'more') return;
     var changed = S.screen !== screen;
     S.screen = screen;
+    if (changed) sampleFrames(2000);
     for (var i = 0; i < SCREENS.length; i++) {
       var s = SCREENS[i];
       var cur = s === screen;
@@ -2044,6 +2123,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
 
   function sessionReady(status, h) {
     S.session = true;
+    if (R.statusMs < 0) R.statusMs = msNow() - T0;
     banner('banner-nosession', false);
     banner('banner-viewmode', false);
     lock(false);
@@ -2136,6 +2216,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     openDialog({
       title: 'Restart the game', nodes: nodes, ok: 'Restart', cancel: 'Not now',
       onOk: function () {
+        sendReport('restart');   // build 38: before the browser closes
         api('POST', 'actions/restart', { confirm: true, reason: reason, restartWithoutSave: !!c.box.checked }, function (st, d) {
           if (st === 202 || st === 200) {
             S.restarting = true;
@@ -2450,6 +2531,10 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     if (S.screen === 'saves') renderSavesSettings();
     if (S.screen === 'home') renderHome();
     renderBanners();
+    if (R.settingsMs < 0) {
+      R.settingsMs = msNow() - T0;
+      sampleFrames(5000);
+    }
   }
 
   function groups() { return (S.settings && S.settings.groups) || []; }
@@ -2865,6 +2950,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     }
     S.from = from && from.kind === 'feature' && to.kind !== 'feature' && sectionId ? from.id : null;
     if (id === 'developer' && S.tab !== 'developer') S.devOpen = false;
+    if (S.tab !== id) sampleFrames(2000);
     S.tab = id;
     if (S.screen !== 'settings') {
       var keep = S.from;
@@ -4537,7 +4623,10 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     // Android's WebView applies :active (the press squish) on touch only when a touchstart listener exists (spec §3.8).
     document.addEventListener('touchstart', function () {});
     document.addEventListener('visibilitychange', safe(function () {
-      if (document.hidden) return;
+      if (document.hidden) {
+        sendReport('hidden');   // build 38: the page session report
+        return;
+      }
       ping();
       // Build 37: the game may have saved settings while the page was away (its own PERFORMANCE page): without edits pending,
       // the values and the file's fingerprint are read again (the server also takes the game's own saves as no conflict).

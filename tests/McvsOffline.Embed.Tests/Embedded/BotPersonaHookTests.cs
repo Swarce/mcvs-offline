@@ -332,8 +332,27 @@ namespace McvsOffline.Embed.Tests.Embedded
             for (int i = 0; i < bots.Count; i++) bots[i].Squad = i < 3 ? "Arc" : "Korp";
             foreach (FakeBot b in bots.Skip(3)) Row(b, 9);
             Assert.All(bots, b => Assert.Null(BotPersonaHooks.StateOf(b.BB).Persona));   // no character yet: nothing drawn
-            // The first spawn draws the whole match.
-            game.Spawn(bots[0]);
+            // The first spawn draws the whole match. Build 38: with every call counted as slow, the slow-call line names the draw.
+            McvsOffline.SlowHookCalls.ResetForTests();
+            McvsOffline.SlowHookCalls.ThresholdTicks = 0;
+            long slowTicks = BotPersonaHooks.SlowCallTicks;
+            BotPersonaHooks.SlowCallTicks = 0;
+            BotPersonaHooks.SlowCall = McvsOffline.SlowHookCalls.Note;
+            try
+            {
+                McvsOffline.SlowHookCalls.BeginForTests(System.Diagnostics.Stopwatch.GetTimestamp());
+                game.Spawn(bots[0]);
+                game.Spawn(bots[1]);
+                string slow = McvsOffline.SlowHookCalls.Line(1);
+                Assert.Contains(" s persona Apply (it drew the match's personas) ", slow);
+                Assert.Contains(" s persona Apply ", slow.Substring(slow.IndexOf("drew the match", System.StringComparison.Ordinal)));   // the second spawn: no draw
+            }
+            finally
+            {
+                BotPersonaHooks.SlowCallTicks = slowTicks;
+                BotPersonaHooks.SlowCall = null;
+                McvsOffline.SlowHookCalls.ResetForTests();
+            }
             Assert.All(bots, b => Assert.NotNull(BotPersonaHooks.StateOf(b.BB).Persona));
             string personas = Assert.Single(lines);
             output.WriteLine(personas);
@@ -341,7 +360,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains("difficulty row Arc 2 (terminator no), Korp 9 (terminator yes)", personas);
             Assert.Contains("aim team mean (errors/rotation) Arc 1.00/1.00, Korp 1.00/1.00", personas);
             Assert.Contains("embedded.bots.bodyguard false", personas);
-            foreach (FakeBot b in bots.Skip(1)) game.Spawn(b);
+            foreach (FakeBot b in bots.Skip(2)) game.Spawn(b);
 
             // Snapshot the live knobs; respawns (reused characters) and table reloads change nothing.
             foreach (FakeBot b in bots) b.Floats["Health"] = 100f;   // a column the fake table load writes

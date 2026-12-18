@@ -306,7 +306,10 @@ written: N`).
   request; a `debug` stored by an earlier build becomes `info` once). For a bug report turn on **Diagnostics mode (for bug
   reports)** on the settings page (Diagnostics): the next 3 starts record at `debug` (every request and response), then it
   turns itself off. The PC takes no thread dumps, so the mode's hitch dumps do nothing there; the `HITCH` lines and the
-  per-match `frames:` lines of the watchdog work the same (not yet checked on Windows).
+  per-match `frames:` lines of the watchdog work the same (not yet checked on Windows). Since build 38 a match's closing
+  line names its level, one `bots: slow hook calls match N` line per match gives the time of any slow bot calculation, and
+  the settings page writes one `admin: page report` line into `server.log` when it closes (how long it took to load, its
+  layout and look, frame gaps; nothing personal). The CPU readings of the status lines are Android only.
 * If the game misbehaves, close capture and overlay tools and try again.
 * **The port is busy** (from build 26). When another program holds 127.0.0.1:51780 at start, or Windows reserves it
   (Hyper-V/WSL excluded port ranges: `netsh int ipv4 show excludedportrange protocol=tcp`), the game does not wait for it:

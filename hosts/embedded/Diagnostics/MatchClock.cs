@@ -228,6 +228,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 object server = Get(world, "Server");
                 string type = (Get(server, "ServerType") as string ?? "").Trim().ToLowerInvariant();
                 int before, now, number, headless;
+                GsWorld previousLevel = null;
                 var entry = new GsWorld { World = world, Server = server };
                 lock (gate)
                 {
@@ -237,7 +238,14 @@ namespace McvsOffline.Embedded.Diagnostics
                     before = period;
                     number = MatchOf(before) + 1;
                     entry.Match = number;
-                    if (IsMatch(before)) endReasons[MatchOf(before) % EndReasonSlots] = "the next match's GS World was created (no end seen)";
+                    if (IsMatch(before))
+                    {
+                        endReasons[MatchOf(before) % EndReasonSlots] = "the next match's GS World was created (no end seen)";
+                        foreach (GsWorld w in gsWorlds)
+                        {
+                            if (w.Match == MatchOf(before) && !w.Ended) previousLevel = w;
+                        }
+                    }
                     endReasons[number % EndReasonSlots] = null;
                     foreach (GsWorld w in gsWorlds) w.Ended = true;   // an older GS World still alive belongs to a match that is over
                     gsWorlds.Add(entry);
@@ -247,7 +255,8 @@ namespace McvsOffline.Embedded.Diagnostics
                 }
                 Subscribe(entry);
                 if (IsMatch(before))
-                    Line("match " + MatchOf(before).ToString(CultureInfo.InvariantCulture) + " ended: the next match's GS World was created (no end seen before)");
+                    Line("match " + MatchOf(before).ToString(CultureInfo.InvariantCulture) + " ended" + LevelPart(previousLevel) +
+                         ": the next match's GS World was created (no end seen before)");
                 // Build 35: numbered like the "physics: server (headless) World #3" line just before it (every World of the start,
                 // the client's included); build 34 gave only the headless count ("headless World 2" for that same World).
                 Line("match " + number.ToString(CultureInfo.InvariantCulture) + " began: a GS World was created (World #" +
@@ -319,7 +328,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 endReasons[entry.Match % EndReasonSlots] = reason;
                 seconds = Environment.TickCount - matchStartedAt;
             }
-            Line("match " + entry.Match.ToString(CultureInfo.InvariantCulture) + " ended: " + lineReason + ", " +
+            Line("match " + entry.Match.ToString(CultureInfo.InvariantCulture) + " ended" + LevelPart(entry) + ": " + lineReason + ", " +
                  (seconds / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s after its GS World was created; its closing lines follow, and " +
                  "the counters count 'after match " + entry.Match.ToString(CultureInfo.InvariantCulture) + "' until the next match");
             Changed(before, now);
@@ -377,6 +386,44 @@ namespace McvsOffline.Embedded.Diagnostics
             }
         }
 
+        /// <summary>
+        /// Build 38 (the build-37 report, item 8: Map04's match had no level name in the log): " (level Levels/Rooftop/Rooftop.level)"
+        /// from the GS World's <c>World.CurrentLevelPath</c>, read once when the match ends (at its creation no level is loaded yet);
+        /// " (level not known)" when it cannot be read. Never throws.
+        /// </summary>
+        private static string LevelPart(GsWorld entry)
+        {
+            string level = entry == null ? null : LevelOf(entry.World);
+            return string.IsNullOrEmpty(level) ? " (level not known)" : " (level " + level + ")";
+        }
+
+        /// <summary>The World's <c>CurrentLevelPath</c>, or null. Never throws.</summary>
+        internal static string LevelOf(object world)
+        {
+            try
+            {
+                return Get(world, "CurrentLevelPath") as string;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Build 38: the current match's level for the status line (one read of its GS World), or null.</summary>
+        private static string CurrentLevel(int match)
+        {
+            GsWorld current = null;
+            lock (gate)
+            {
+                foreach (GsWorld w in gsWorlds)
+                {
+                    if (w.Match == match && !w.Ended) current = w;
+                }
+            }
+            return current == null ? null : LevelOf(current.World);
+        }
+
         private static object Get(object target, string name)
         {
             if (target == null) return null;
@@ -387,7 +434,8 @@ namespace McvsOffline.Embedded.Diagnostics
         }
 
         /// <summary>
-        /// The status line's part: "matches: 2, now match 2 (its GS World created 35.2 s ago)", "matches: 2, now after match 2 (until the
+        /// The status line's part: "matches: 2, now match 2 (its GS World created 35.2 s ago, level Levels/DogDays/DogDays.level)" (build 38:
+        /// the level once its World has one), "matches: 2, now after match 2 (until the
         /// next match's GS World)", "matches: none yet", "matches: not counted (...)".
         /// </summary>
         public static string Describe()
@@ -399,13 +447,15 @@ namespace McvsOffline.Embedded.Diagnostics
             if (!IsMatch(p)) return "matches: " + MatchOf(p).ToString(CultureInfo.InvariantCulture) + ", now " + Span(p);
             int since;
             lock (gate) since = Environment.TickCount - matchStartedAt;
+            string level = CurrentLevel(MatchOf(p));
             return "matches: " + MatchOf(p).ToString(CultureInfo.InvariantCulture) + ", now match " + MatchOf(p).ToString(CultureInfo.InvariantCulture) +
-                   " (its GS World created " + (since / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s ago)";
+                   " (its GS World created " + (since / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s ago" +
+                   (string.IsNullOrEmpty(level) ? "" : ", level " + level) + ")";
         }
 
         /// <summary>
         /// The members the clock uses, checked on the real assemblies (tests): GameApplication's two events, ItemEventArgs.Item,
-        /// World.Headless and World.Server, ServerComponent.ServerType, IsConnected and ConnectionClosed, and that a handler of
+        /// World.Headless, World.Server and (build 38) World.CurrentLevelPath, ServerComponent.ServerType, IsConnected and ConnectionClosed, and that a handler of
         /// each event's own type can be made. Each problem is one text; none: an empty list.
         /// </summary>
         internal static List<string> Verify(Func<string, Type> resolve)
@@ -435,6 +485,9 @@ namespace McvsOffline.Embedded.Diagnostics
             if (instance == null || instance.PropertyType != app) problems.Add("GameApplication.Instance missing");
             PropertyInfo headless = world.GetProperty("Headless", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             if (headless == null || headless.PropertyType != typeof(bool)) problems.Add("World.Headless missing or not a bool");
+            // Build 38: the level of a match's closing line.
+            PropertyInfo levelPath = world.GetProperty("CurrentLevelPath", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (levelPath == null || levelPath.PropertyType != typeof(string)) problems.Add("World.CurrentLevelPath missing or not a string");
             PropertyInfo serverProperty = world.GetProperty("Server", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             if (serverProperty == null || serverProperty.PropertyType != server) problems.Add("World.Server missing or not a ServerComponent");
             PropertyInfo type = server.GetProperty("ServerType", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);

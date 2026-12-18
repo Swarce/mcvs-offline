@@ -58,8 +58,10 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(1, watchdog.Hitches);
                 Assert.Contains("1 hitches of 400 ms or more (longest " + waited + " ms)", watchdog.Describe());
 
-                // A second hitch: noticed and measured; no second dump (HitchDumps 1).
-                game.Block(1000);
+                // A second hitch: noticed and measured; no second dump (HitchDumps 1). Build 38: while it is open the status says so.
+                game.Block(1500);
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Hitches == 2, 5000));
+                Assert.Contains("2 hitches of 400 ms or more (1 in progress, its length not counted yet; longest " + waited + " ms)", watchdog.Describe());
                 Assert.True(SpinWait.SpinUntil(() => notices.Count(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)) == 2, 10000));
                 Assert.EndsWith("; not dumped (only the first 1 of a start)", notices.Last(n => n.StartsWith("[watchdog] hitch over:", StringComparison.Ordinal)));
                 Assert.Equal(2, watchdog.Hitches);
@@ -266,6 +268,12 @@ namespace McvsOffline.Embed.Tests.Embedded
                 gs.Server.Close();
                 Assert.True(SpinWait.SpinUntil(() => frameLines().Length == 2, 5000));
                 Assert.Contains("; device: thermal moderate at the start, none at the end, highest moderate, headroom 0.62 at the end; cpu MHz mean ", frameLines()[1]);
+
+                // Build 38: a status line's watchdog part has the readings since the previous status line; the other callers do not take it.
+                Assert.DoesNotContain("cpu since the last status line", watchdog.Describe());
+                Assert.Matches(@"; cpu since the last status line \(\d+ reads?\): MHz mean 1785/2400/\d+, lowest cap 1785/2496/3000, the game thread on cluster 7 in \d+ of \d+ reads",
+                               watchdog.Describe(true));
+                Assert.Contains("cpu since the last status line (", watchdog.Describe(true));
 
                 // Every read of the device ran on the watchdog's thread.
                 Assert.NotEmpty(thermal.Threads);
@@ -754,6 +762,93 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
 
         /// <summary>
+        /// Build 38 (the build-37 report's blind spot): the game goes to the background while the page's lease is on and is still
+        /// there when the lease ends. The end of the lease says so, and the return gets its "back from the background" line, with
+        /// no STALL.
+        /// </summary>
+        [Fact]
+        public void ABackgroundThatBeganDuringTheLeaseIsStillNotedAtTheReturn()
+        {
+            var reports = new ConcurrentQueue<string>();
+            var notices = new ConcurrentQueue<string>();
+            var game = new LeaseBackgroundGame();
+            LeaseBackgroundGame.Instance = game;
+            var watchdog = new GameThreadWatchdog(null, s => reports.Enqueue(s), null, 50, new[] { 400 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+            };
+            Assert.True(watchdog.Bind(typeof(LeaseBackgroundGame)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                watchdog.PauseFor(8000, "MCVS Encore page open");
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] paused:", StringComparison.Ordinal)), 5000));
+                game.Interrupted = true;
+                Thread.Sleep(400);
+                watchdog.PauseFor(0, null);   // the page closed while the game was in the background
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] the game went to the background during the page's pause ", StringComparison.Ordinal)), 5000),
+                            string.Join("\n", notices));
+                Assert.Contains(notices, n => n.EndsWith(" s ago and is still there now that the pause ended", StringComparison.Ordinal));
+                Thread.Sleep(1000);   // still in the background: no STALL
+                Assert.DoesNotContain(reports, r => r.Contains("STALL"));
+                game.Interrupted = false;
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] back from the background after ", StringComparison.Ordinal)), 5000),
+                            string.Join("\n", notices));
+                Assert.Single(notices, n => n.StartsWith("[watchdog] back from the background after ", StringComparison.Ordinal));
+                Assert.DoesNotContain(reports, r => r.Contains("STALL"));
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                LeaseBackgroundGame.Instance = null;
+            }
+        }
+
+        /// <summary>Build 38: a background that began and ended within the lease is one line at the lease's end; no return line.</summary>
+        [Fact]
+        public void ABackgroundWithinTheLeaseIsOneLineAtItsEnd()
+        {
+            var reports = new ConcurrentQueue<string>();
+            var notices = new ConcurrentQueue<string>();
+            var game = new LeaseBackgroundGame2();
+            LeaseBackgroundGame2.Instance = game;
+            var watchdog = new GameThreadWatchdog(null, s => reports.Enqueue(s), null, 50, new[] { 400 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+            };
+            Assert.True(watchdog.Bind(typeof(LeaseBackgroundGame2)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                watchdog.PauseFor(8000, "MCVS Encore page open");
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] paused:", StringComparison.Ordinal)), 5000));
+                game.Interrupted = true;
+                Thread.Sleep(400);
+                game.Interrupted = false;
+                Thread.Sleep(300);
+                watchdog.PauseFor(0, null);
+                Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] the game was in the background for ", StringComparison.Ordinal)), 5000),
+                            string.Join("\n", notices));
+                Assert.Contains(notices, n => n.EndsWith(" s during the page's pause (1 time; back before the pause ended)", StringComparison.Ordinal));
+                Thread.Sleep(500);
+                Assert.DoesNotContain(notices, n => n.StartsWith("[watchdog] back from the background after ", StringComparison.Ordinal));
+                Assert.DoesNotContain(notices, n => n.Contains("is still there"));
+                Assert.DoesNotContain(reports, r => r.Contains("STALL"));
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                LeaseBackgroundGame2.Instance = null;
+            }
+        }
+
+        /// <summary>
         /// Build 32 (the owner's build-31 log had one managed dump for 14 hitches, and no times for the boot's hitches): before
         /// arming each hitch gets one line when it ends (up to <see cref="GameThreadWatchdog.EarlyHitchLines"/>); after arming the
         /// first <see cref="GameThreadWatchdog.HitchManagedDumps"/> hitches, at least <see cref="GameThreadWatchdog.HitchManagedDumpSpacingMs"/>
@@ -1102,6 +1197,16 @@ namespace McvsOffline.Embed.Tests.Embedded
         private sealed class HitchGame14 : GameLoop
         {
             public static HitchGame14 Instance { get; set; }
+        }
+
+        private sealed class LeaseBackgroundGame : GameLoop
+        {
+            public static LeaseBackgroundGame Instance { get; set; }
+        }
+
+        private sealed class LeaseBackgroundGame2 : GameLoop
+        {
+            public static LeaseBackgroundGame2 Instance { get; set; }
         }
 
         private sealed class HitchGame15 : GameLoop

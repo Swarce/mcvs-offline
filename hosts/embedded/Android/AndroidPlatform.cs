@@ -253,6 +253,7 @@ namespace McvsOffline.Embedded.Android
                     };
                     if (retention != null) mirror.KeepSessions = retention.KeepStarts + 1;
                     host.MirrorStatus = mirror.Describe;
+                    host.MirrorCopyNow = mirror.CopyNow;   // build 38: the exit, a settings save and a pause copy at once
                     mirror.Start();
                     CrashReporter.Mirror = mirror.CopyCrashFile;
                 }
