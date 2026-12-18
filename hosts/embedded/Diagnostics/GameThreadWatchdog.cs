@@ -125,6 +125,8 @@ namespace McvsOffline.Embedded.Diagnostics
         private int frameLines;
         private int pauses;
         private bool inBackground;             // watchdog thread only: the last poll saw the game in the background
+        private bool wentToBackground;         // watchdog thread only: the poll saw the game go to the background (not the page's pause)
+        private int backgroundSince;           // watchdog thread only: when it did (Environment.TickCount)
 
         /// <summary>
         /// The loop's period while <see cref="HitchMs"/> is on (at most the beat interval): a block of <see cref="HitchMs"/> plus
@@ -470,7 +472,19 @@ namespace McvsOffline.Embedded.Diagnostics
                     {
                         // Build 35: one call per pause (the host's status line), at the poll that first sees it.
                         inBackground = background;
-                        if (background) OnPaused("the game went to the background");
+                        if (background)
+                        {
+                            wentToBackground = true;
+                            backgroundSince = now;
+                            OnPaused("the game went to the background");
+                        }
+                        else if (wentToBackground)
+                        {
+                            // Build 37: the return, with how long the game was away (no stall is measured in the background).
+                            wentToBackground = false;
+                            Note("[watchdog] back from the background after " +
+                                 (unchecked(now - backgroundSince) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s");
+                        }
                     }
                     if (hitchProbe)
                     {
@@ -485,9 +499,12 @@ namespace McvsOffline.Embedded.Diagnostics
                         stallReports = 0;
                         continue;
                     }
-                    if (suspended)
+                    if (background)
                     {
-                        lastBeat = Environment.TickCount;   // in the background the game does not update: not a stall
+                        // In the background the game does not update: not a stall. Build 37: Android sets only Interrupted
+                        // (suspendUpdateInBackground stays false), so the test is "background", not "suspended" (the owner's build-36
+                        // log had a false 5 s STALL while the game was in the background).
+                        lastBeat = Environment.TickCount;
                         continue;
                     }
                     if (stallReports >= ReportAtMs.Length || lag < ReportAtMs[stallReports]) continue;

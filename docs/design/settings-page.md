@@ -724,7 +724,13 @@ Processing (one lock for all settings writes):
    this module's last save; otherwise 409 `file_changed` unless `force: true`. The page's conflict dialog offers, as the
    default, "Keep the edited file and restart" (discards the page's changes and runs the restart of §4.5, which loads the
    file) and, second, "Overwrite it". With `force`, the server first copies the file on disk to
-   `settings.json.bak-<yyyyMMddTHHmmssZ>` (newest 3 kept) and returns its name in `overwrittenCopy`.
+   `settings.json.bak-<yyyyMMddTHHmmssZ>` (newest 3 kept) and returns its name in `overwrittenCopy`. Build 37: a file whose
+   stamp is the one this process's own last save left (`Settings.LastSaveStamp`: the game's PERFORMANCE page and the host
+   save through the same `Settings` object) is taken as the recorded one, with one INFO line ("settings.json was saved by
+   the game … not a change outside the page"); the stamps it replaces stay valid as page fingerprints (the page sends only
+   its changed keys, and the game's write is already in the same object). The owner's build-36 log had a false 409, a WARN
+   and a needless `.bak` right after the game's own msaa save. 409 stays for a file changed outside the process. The page
+   also reads the settings again when it becomes visible with no edit pending.
 4. **Backups before risky changes**: if any changed key's `backupBefore` condition holds (`enable`: false → true;
    `any`: any change), the server calls `AdminApi.CreateBackup(currentAccount, "presettings")` once before saving
    (§6.3). No current player or no stored profile → no backup, a warning in the response.

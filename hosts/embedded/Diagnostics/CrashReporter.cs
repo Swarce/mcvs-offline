@@ -229,7 +229,75 @@ namespace McvsOffline.Embedded.Diagnostics
                 }
                 return;
             }
+            string purchase = FailedPurchaseKind(exception as Exception);
+            if (purchase != null)
+            {
+                int n = Interlocked.Increment(ref failedPurchases);
+                if (n <= ListenerAbortLines)
+                {
+                    string line = "unobserved task fault: " + purchase + ", not reported (" + n.ToString(CultureInfo.InvariantCulture) + " this start)";
+                    SelfLog.Write(SelfLog.Info, line);
+                    try
+                    {
+                        Action<string> info = InfoLine;
+                        if (info != null) info(line);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                return;
+            }
             Report("TaskScheduler.UnobservedTaskException", exception, false);
+        }
+
+        /// <summary>The engine's purchase exceptions (<c>Gameloft.Engine.IapStoreComponent</c>), matched by the type's full name.</summary>
+        internal const string PurchaseFailedType = "Gameloft.Engine.IapStoreComponent+PurchaseFailedException",
+                              PurchaseCanceledType = "Gameloft.Engine.IapStoreComponent+PurchaseCanceledException";
+
+        private static int failedPurchases;
+
+        /// <summary>Unobserved faults recognised as a failed or cancelled store purchase (<see cref="FailedPurchaseKind"/>) this process.</summary>
+        public static int FailedPurchases { get { return Interlocked.CompareExchange(ref failedPurchases, 0, 0); } }
+
+        /// <summary>", failed store purchases: 1 (not reported; the game shows the failure)" for the status line; "" when there was none.</summary>
+        public static string DescribeFailedPurchases()
+        {
+            int n = FailedPurchases;
+            return n == 0 ? "" : ", failed store purchases: " + n.ToString(CultureInfo.InvariantCulture) + " (unobserved task faults of the game's store, not reported; the game shows the failure itself)";
+        }
+
+        /// <summary>
+        /// Build 37 (the owner's build-36 exception file): a real-money purchase on the offline game fails in the game's own store
+        /// code (<c>IapStoreComponent.BuyItem</c> throws <c>PurchaseFailedException</c>, "Purchase failed"); the game reports it to
+        /// its UI, and the faulted task's exception reaches <c>UnobservedTaskException</c> at the next GC. Our server is not in that
+        /// path and nothing is lost, so it gets one INFO line and a status count, no report file. True only for an
+        /// AggregateException whose every inner exception (flattened) is exactly one of the engine's two purchase exceptions (by
+        /// full type name, so no game type is loaded here).
+        /// </summary>
+        internal static string FailedPurchaseKind(Exception exception)
+        {
+            try
+            {
+                var aggregate = exception as AggregateException;
+                if (aggregate == null) return null;
+                var inner = aggregate.Flatten().InnerExceptions;
+                if (inner.Count == 0) return null;
+                bool failed = false, canceled = false;
+                foreach (Exception ex in inner)
+                {
+                    string name = ex == null ? null : ex.GetType().FullName;
+                    if (name == PurchaseFailedType) failed = true;
+                    else if (name == PurchaseCanceledType) canceled = true;
+                    else return null;
+                }
+                return "the game's store purchase " + (failed && canceled ? "failed and was cancelled" : failed ? "failed" : "was cancelled") +
+                       " (IapStoreComponent." + (failed ? "PurchaseFailedException" : "PurchaseCanceledException") + "; the game showed it, our server is not in that path)";
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         private const string AbortedReadKind = "a listener's read of a closed HTTP stream (IOException 'Operation aborted' in " +
@@ -377,6 +445,7 @@ namespace McvsOffline.Embedded.Diagnostics
             Interlocked.Exchange(ref probablyFatalReports, 0);
             lastReported = null;
             listenerAborts = 0;
+            failedPurchases = 0;
             reportsWritten = 0;
             reportsFailed = 0;
             lastReportedKind = NonFatalKind;

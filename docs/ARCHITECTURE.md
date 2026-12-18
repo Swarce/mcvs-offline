@@ -579,7 +579,9 @@ server also serves the page's layout (`SettingsLayout`: feature and fine-tune ta
 keys, no key renamed or added for it) and two keys of the page's own (`admin.appearance`, `admin.motion`); the page
 (`server/Content/admin/index.html`, one hand-written ES5 file, rewritten in build 37 part 2) renders from that layout in
 the owner's "Liquid glass" look: glass header, navigation, Save bar and dialogs over solid content, three layouts (the
-game's landscape browser, a phone in portrait, a desktop), light and dark from the device, no browser storage.
+game's landscape browser, a phone in portrait, a desktop), light and dark from the device, no browser storage. Its
+file check (build 37 part 3) treats a save made by the same process through the same `Settings` object (the game's
+PERFORMANCE page, the host; `Settings.LastSaveStamp`) as no conflict; 409 `file_changed` is for edits outside the process.
 Version (build 37): the build number is the version. `McvsVersion.Build` ("37") is also `McvsVersion.Current` (GET /,
 the `Server: McvsOffline/37` header, save bundles, the PC install manifest) and people see `McvsVersion.Display`, "MCVS
 Encore build 37" (the page, the start lines `MCVS Encore build 37 embedded host starting` and `MCVS Encore server build
@@ -588,7 +590,8 @@ carries the build as `McvsBuild`, the tools' informational version.
 Diagnostics (build 33, issue #21): `logging.fileLevel` defaults to `info` (a stored `debug` without the marker
 `logging.fileLevelVersion` becomes `info` once, `Settings.MigrateDefaults`); the embedded host's watchdog keeps its STALL
 reports, STALL thread dumps (`diagnostics.threadDump`), HITCH lines and a per-match frame-time histogram sampled from
-`GameApplication.time` off the game thread, while thread dumps at hitches are opt-in (`diagnostics.hitchDumps`, default 0).
+`GameApplication.time` off the game thread (build 37: no STALL while `GameApplication.Interrupted` says the game is in
+the background, which is all Android sets; a `back from the background after N s` notice), while thread dumps at hitches are opt-in (`diagnostics.hitchDumps`, default 0).
 `diagnostics.mode` ("Diagnostics mode (for bug reports)") is counted per start by the host
 (`Settings.BeginDiagnosticsModeStart`, `diagnostics.modeStartsLeft`) and gives 3 starts with server.log at debug
 (`ServerOptions.FileLevelAtLeast`, the stored level unchanged) and at least 3 hitch dumps.

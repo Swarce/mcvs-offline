@@ -129,6 +129,7 @@ namespace McvsOffline
             public int Generated, Copied, Faults, CheapUnlocks, GameUnlocks, InitializedBeforeUnlock, UnlockCalls, WeaponNotOwned;
             public string CopyReason;
             public long SummaryTicks, BuildTicks, WriteTicks;
+            public int SummaryCalls;   // build 37: Summarize calls in the room (the line said "once" for their sum)
             public int SkinsChanged, CamosChanged, WeaponsChanged, Entries, LastEntries, LastGears;
         }
 
@@ -279,6 +280,7 @@ namespace McvsOffline
                 summary = null;
             }
             r.SummaryTicks += Stopwatch.GetTimestamp() - started;
+            r.SummaryCalls++;
             if (refused != null) return r.Refusal = refused;
             r.Summaries.Add(new KeyValuePair<object, Summary>(humanProfile, summary));
             r.LastEntries = summary.Entries.Count;
@@ -741,7 +743,7 @@ namespace McvsOffline
             sb.Append(" (DefaultProfile.tx ").Append(r.Nodes.ToString(CultureInfo.InvariantCulture)).Append(" nodes; ")
               .Append(r.LastEntries.ToString(CultureInfo.InvariantCulture)).Append(" merc entries, locked until the unlock; ")
               .Append(r.LastGears.ToString(CultureInfo.InvariantCulture)).Append(" gears; 0 owned signatures; the player's summary ").Append(Ms(r.SummaryTicks))
-              .Append(" once, per bot ").Append(Ms(r.BuildTicks / Math.Max(1, r.Generated + r.Faults))).Append(" to build and ").Append(Ms(r.WriteTicks / Math.Max(1, r.Generated)))
+              .Append(r.SummaryCalls > 1 ? " in " + r.SummaryCalls.ToString(CultureInfo.InvariantCulture) + " summaries" : " once").Append(", per bot ").Append(Ms(r.BuildTicks / Math.Max(1, r.Generated + r.Faults))).Append(" to build and ").Append(Ms(r.WriteTicks / Math.Max(1, r.Generated)))
               .Append(" to write on average; variety: skins changed on ").Append(r.SkinsChanged.ToString(CultureInfo.InvariantCulture)).Append(" of ")
               .Append(r.Entries.ToString(CultureInfo.InvariantCulture)).Append(" entries, camos on ").Append(r.CamosChanged.ToString(CultureInfo.InvariantCulture));
             if (weaponVarietyOn) sb.Append(", weapons on ").Append(r.WeaponsChanged.ToString(CultureInfo.InvariantCulture));

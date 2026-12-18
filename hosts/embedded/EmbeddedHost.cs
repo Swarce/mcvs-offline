@@ -263,7 +263,7 @@ namespace McvsOffline.Embedded
                 sb.Append("native online SDK init calls: ").Append(GameHooks.NativeOnlineCalls)
                   .Append(", headless-World exceptions: ").Append(GameHooks.HeadlessReports)
                   .Append(", store items skipped: ").Append(GameHooks.StoreReports)
-                  .Append(CrashReporter.DescribeListenerAborts()).Append(CrashReporter.DescribeReports()).Append('\n');
+                  .Append(CrashReporter.DescribeListenerAborts()).Append(CrashReporter.DescribeFailedPurchases()).Append(CrashReporter.DescribeReports()).Append('\n');
                 sb.Append(MatchClock.Describe()).Append('\n');
                 sb.Append(GameHooks.DescribePhysics());
                 sb.Append('\n').Append(GameHooks.DescribeBots());
@@ -450,6 +450,11 @@ namespace McvsOffline.Embedded
             BotEmoteHooks.Configure(line => dataLog.Info(line));
             BotEmoteHooks.MatchPeriod = () => MatchClock.Period;
             BotEmoteHooks.TemperamentOf = BotPersonaHooks.TemperamentOf;
+            // Build 37: the player's World for the "seen" count comes from the host (GameApplication.Instance.World), not only from a
+            // BT_Root ticking there (the owner's build-36 log: "seen on the player's World 0" while the owner saw the ally Thanks).
+            // GameReflection binds lazily and never loads Game itself (PC: pc-port §8.9).
+            GameReflection emoteGame = null;
+            BotEmoteHooks.PlayerWorld = () => (emoteGame ?? (emoteGame = GameReflection.Load())).ClientWorld();
             // Build 36 part 4 (patch 'botloadout'): generated bot profiles per CloseRoom room; their part goes on build 35's room line.
             BotLoadoutHooks.Configure(line => dataLog.Info(line));
             BotLoadoutHooks.RoomNumber = () => GameDataHooks.BotRoomNumber;

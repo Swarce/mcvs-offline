@@ -389,7 +389,9 @@ copies are refreshed every 30 seconds while the game runs, and this start and th
 (Home) before you copy the logs**: that writes one last `[status] at a pause (the game went to the background)` line, which
 counts the last minutes of the session, and writes the files to storage at once. Send the files of the newest start with your
 bug report; if the game broke and you restarted it, the previous start's files (and usually the `.1` copies) hold the
-broken start. (If the folder is missing, the start-up log says why: look for `[mirror]`.)
+broken start. (If the folder is missing, the start-up log says why: look for `[mirror]`. Since build 37 a folder that
+disappears while the game runs is created again, up to three times per start, with a `[mirror] the folder was gone:
+recreated` line; build 36 stopped copying for the rest of the start.)
 
 **The logs are cleaned at every start.** `McvsOffline/logs/` keeps the same starts as the copies in Downloads: each
 start begins new `bootstrap.log`, `server.log`, `game.log` and `unknown-endpoints.jsonl` files (the previous start's are

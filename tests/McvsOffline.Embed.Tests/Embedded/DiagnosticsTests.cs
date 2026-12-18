@@ -210,6 +210,56 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
 
         /// <summary>
+        /// Build 37 (the owner's build-36 exception file): a failed real-money purchase reaches UnobservedTaskException as an
+        /// AggregateException of the engine's PurchaseFailedException; the game already shows the failure, so it is one INFO line and a
+        /// status count, no report file and no copy in Downloads. A mix with any other exception is still reported.
+        /// </summary>
+        [Fact]
+        public void AFailedStorePurchaseIsALineNotAReport()
+        {
+            string dir = TestEnvironment.NewTempDir("crash-purchase");
+            CrashReporter.Install();
+            CrashReporter.ResetForTests();
+            var mirrored = new List<string>();
+            var info = new List<string>();
+            CrashReporter.SetCrashDirectory(dir);
+            CrashReporter.Mirror = p => mirrored.Add(p);
+            CrashReporter.InfoLine = l => { lock (info) info.Add(l); };
+            try
+            {
+                var failed = new AggregateException(new Gameloft.Engine.IapStoreComponent.PurchaseFailedException("Purchase failed"));
+                var canceled = new AggregateException(new AggregateException(new Gameloft.Engine.IapStoreComponent.PurchaseCanceledException("Purchase canceled by the user")));
+                Assert.Equal(CrashReporter.PurchaseFailedType, typeof(Gameloft.Engine.IapStoreComponent.PurchaseFailedException).FullName);
+                Assert.NotNull(CrashReporter.FailedPurchaseKind(failed));
+                Assert.Contains("was cancelled", CrashReporter.FailedPurchaseKind(canceled));
+                Assert.Null(CrashReporter.FailedPurchaseKind(new AggregateException(new Gameloft.Engine.IapStoreComponent.PurchaseFailedException("x"), new InvalidOperationException("y"))));
+                Assert.Null(CrashReporter.FailedPurchaseKind(new Gameloft.Engine.IapStoreComponent.PurchaseFailedException("not the task's aggregate")));
+                Assert.Null(CrashReporter.FailedPurchaseKind(new AggregateException(new OtherStore.PurchaseFailedException())));   // another type of the same short name
+
+                CrashReporter.Unobserved(failed);
+                CrashReporter.Unobserved(canceled);
+                Assert.Equal(2, CrashReporter.FailedPurchases);
+                Assert.Empty(Directory.GetFiles(dir, "exception-*.txt"));
+                Assert.Empty(mirrored);
+                Assert.Equal(2, info.Count(l => l.StartsWith("unobserved task fault: the game's store purchase ", StringComparison.Ordinal)));
+                Assert.Contains("failed store purchases: 2", CrashReporter.DescribeFailedPurchases());
+                Assert.Contains("exception reports written: 0", CrashReporter.DescribeReports());
+
+                CrashReporter.Unobserved(new AggregateException(new Gameloft.Engine.IapStoreComponent.PurchaseFailedException("x"), new InvalidOperationException("y")));
+                Assert.Single(Directory.GetFiles(dir, "exception-*.txt"));
+                Assert.Equal(2, CrashReporter.FailedPurchases);
+            }
+            finally
+            {
+                CrashReporter.InfoLine = null;
+                CrashReporter.Mirror = null;
+                CrashReporter.SetCrashDirectory(null);
+                CrashReporter.ResetForTests();
+            }
+            Assert.Equal("", CrashReporter.DescribeFailedPurchases());
+        }
+
+        /// <summary>
         /// An exception as Mono's runtime prints it after an await (the owner's build-33 exception file had exactly these two
         /// frames; synthetic here: .NET 8's StreamReader completes the same race without a fault, so the frames are given).
         /// </summary>
@@ -628,6 +678,51 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains("[mirror] Android API 29 (< 30): no copy of the logs in Download/", lines);
         }
 
+        /// <summary>
+        /// Build 37 (the owner's build-36 log: "[mirror] copy failed, stopping: DirectoryNotFoundException" about a minute after the
+        /// start, then no copy for the session): a folder that is gone is created again and every file copied again, at most
+        /// <see cref="McvsOffline.Embedded.Android.PublicMirror.MaxRecreates"/> times per session; after that the mirror stops.
+        /// </summary>
+        [Fact]
+        public void TheLogMirrorRecreatesAFolderThatIsGoneAFewTimesThenStops()
+        {
+            string downloads = TestEnvironment.NewTempDir("mirror-gone");
+            string logs = TestEnvironment.NewTempDir("mirror-gone-logs");
+            string target = Path.Combine(downloads, "MCVS-Offline");
+            string bootstrap = Path.Combine(logs, "bootstrap.log");
+            File.WriteAllText(bootstrap, "boot\n");
+            File.WriteAllText(Path.Combine(logs, "exception-20991231-000000-000-1.txt"), "an exception of this session");
+            var lines = new List<string>();
+            var mirror = new McvsOffline.Embedded.Android.PublicMirror(new[] { bootstrap }, logs, s => lines.Add(s))
+            {
+                SdkInt = () => 34,
+                DownloadsDir = () => downloads,
+            };
+            Assert.True(mirror.Open());
+            mirror.CopyCycle();
+            string p = mirror.SessionPrefix;
+            Assert.True(File.Exists(Path.Combine(target, p + "bootstrap.log.txt")));
+            for (int i = 1; i <= McvsOffline.Embedded.Android.PublicMirror.MaxRecreates; i++)
+            {
+                Directory.Delete(target, true);
+                File.AppendAllText(bootstrap, "line " + i + "\n");
+                mirror.CopyCycle();
+                Assert.Equal(i, mirror.Recreates);
+                Assert.StartsWith("active, ", mirror.Describe());
+                Assert.Contains("[mirror] the folder was gone: recreated (" + i + " of at most 3 per session); every file is copied again", lines);
+                Assert.Contains("line " + i, File.ReadAllText(Path.Combine(target, p + "bootstrap.log.txt")));
+                Assert.True(File.Exists(Path.Combine(target, "exception-20991231-000000-000-1.txt")));   // copied again, not only the changed log
+                Assert.True(File.Exists(Path.Combine(target, p + "session.txt")));
+            }
+            Directory.Delete(target, true);
+            File.AppendAllText(bootstrap, "once more\n");
+            mirror.CopyCycle();
+            Assert.Equal("off: copy failed (DirectoryNotFoundException, the folder was gone again)", mirror.Describe());
+            Assert.Contains(lines, l => l.StartsWith("[mirror] copy failed, stopping: DirectoryNotFoundException") && l.EndsWith("(the folder was gone again after 3 recreations)"));
+            mirror.CopyCycle();   // off: nothing more
+            Assert.False(Directory.Exists(target));
+        }
+
         /// <summary>The Downloads copies follow logging.keepStarts: the sessions of the kept starts, nothing else of the folder.</summary>
         [Fact]
         public void TheLogMirrorKeepsTheSessionsOfTheKeptStarts()
@@ -940,5 +1035,29 @@ namespace McvsOffline.Embed.Tests.Embedded
                 while (items.TryDequeue(out var item)) item.Key(item.Value);
             }
         }
+    }
+}
+
+namespace Gameloft.Engine
+{
+    /// <summary>Build 37 test stand-in: the engine's store exceptions have these full names (Gameloft.Engine.dll, both builds).</summary>
+    public class IapStoreComponent
+    {
+        public class PurchaseFailedException : System.Exception
+        {
+            public PurchaseFailedException(string message) : base(message) { }
+        }
+
+        public class PurchaseCanceledException : System.Exception
+        {
+            public PurchaseCanceledException(string message) : base(message) { }
+        }
+    }
+}
+
+namespace OtherStore
+{
+    public class PurchaseFailedException : System.Exception
+    {
     }
 }

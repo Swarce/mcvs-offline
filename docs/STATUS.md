@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 37 part 2 (December 2026, on `wip/b37`, stacked on build 36's PR #26): the settings page is rewritten in the owner's "Liquid glass, redesigned" look from the server's new layout (glass header, navigation, Save bar and dialogs over solid content; Home with the status at a glance; the four feature tabs with master switches such as Dynamic bots that turn several keys on or off in one Save, Custom when a part leaves its preset, and the fine-tune tabs with "No effect while … is off"; Saves, Logs and More keep everything the old page did; Glass, Frosted or Solid and the Motion choice are saved as settings; layouts for the game's landscape browser, a phone in portrait and a desktop; light and dark from the device; the page limit is now 256 KB); checked with the smoke harness against a live server and in a headless browser at five sizes, not on a device; see "Build 37", part 2. Part 1: the owner decided that the current builds are release builds, so the build number is now the version: everything a person sees says "MCVS Encore build 37" (the page's Status and About, the log start lines, the PC kit, save exports), machine fields carry "37", nothing says "dev", the assembly versions are unchanged, and old "0.1.0-dev" saves, install manifests and log lines are still read; the server also serves the layout of the owner's chosen settings-page redesign ("Liquid glass, redesigned": four feature tabs with master switches such as "Dynamic bots", fine-tune tabs, Advanced grouped, a Developer tab; no key renamed or removed) and two new page keys, `admin.appearance` and `admin.motion`; the page itself is rewritten in part 2; not tried on a device; see "Build 37". Build 36's checks (December 2026, on `wip/b36`): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status with 28 patches, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 36 as a whole". Build 36's review fixes: two reviews of the four parts; fixed: the match's duplicate bot now leaves the player's operator at its next death (it could keep or even take it), a dead bot without a character re-picks once per death instead of once per match, no phantom operators line after a match ended, part 4's DefaultProfile check fails closed when it throws, the personas no longer move the difficulty row's cover, target choice and strafe delay nor (biased low) the strafe speed, a game write between two persona sites is kept, the "killed the player" emote waits once the player fights again after respawning, a selection of `botloadout` without `botspawn` (or `botemotes` without `botpersona`) is refused up front; docs no longer claim the same average strength beyond the aim; not tried on a device; see "Review fixes (after part 4)" under "Build 36". Build 36 part 4: a fourth new default patch, `botloadout` (Game.dll, Android and PC; needs `botspawn`), makes each bot's profile from the game's own `DefaultProfile.tx` plus only what a bot uses of the player's (merc entries with level and Xp, mods, weapons, accessories, gear slots and the gears they use, MMR, trophies, Xp, division, league; summarized once per room from the live profile with the game's own converter; no owned signatures; skins and camos drawn from the player's owned ones; the displayed operators unlocked without the game's build of every merc), checked per room at run time with build 35's copy as the fallback (reason on the `bots: CloseRoom` line); settings `embedded.bots.generatedProfile` (true), `loadoutVariety` (true), `weaponVariety` (false), `cheapUnlock` (true); estimated, not measured: the bot-spawn stall about 2.3-3.2 s, still a multi-second freeze; not tried on a device; see "Build 36" and "Build 36 as a whole". Build 36 part 3: a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; since the review fixes the row's cover, target choice and strafe delay are kept and no style changes the strafe speed; the behaviour knobs' effect on strength is not measured; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team, in every mode; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), makes every bot prefer an operator no other player of the match plays (the player's included), within the game's own filters and class cap (a short pool or the class cap can still give a shared one), with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 37 part 3 (December 2026, on `wip/b37`, stacked on build 36's PR #26): the fixes from the owner's build-36 log: the emote "seen on the player's World" count now subscribes the player's World from the host (the owner saw the ally Thanks and heard enemy voice lines; the log said 0), with a subscription line, the raw client events and why any was not counted, per-trigger draws, wins, sends and suppressions and the player's deaths; per-match cost counters (calls and time, no allocation) for `botpersona`'s tick, Sample, Apply and sites, the emote pump and handlers and `botmercs`' hooks, to find why combat frames were slower than build 34; the duplicate grant logged; no false STALL in the background (Android sets only `Interrupted`); the Downloads copies recreate a vanished folder; the data line finds bare component names; no false "edited outside the page" after the game's own settings save; a failed store purchase is one line, not an exception report; `respawns` is `OnRespawn hook calls` next to `bot lives`, the template phase is named after the generated profile; no IL change, no new default (`dataDiagnostics` stays true until a log shows the corrected line); not tried on a device; see "Build 37", part 3 and "Build 37 as a whole". Part 2: the settings page is rewritten in the owner's "Liquid glass, redesigned" look from the server's new layout (glass header, navigation, Save bar and dialogs over solid content; Home with the status at a glance; the four feature tabs with master switches such as Dynamic bots that turn several keys on or off in one Save, Custom when a part leaves its preset, and the fine-tune tabs with "No effect while … is off"; Saves, Logs and More keep everything the old page did; Glass, Frosted or Solid and the Motion choice are saved as settings; layouts for the game's landscape browser, a phone in portrait and a desktop; light and dark from the device; the page limit is now 256 KB); checked with the smoke harness against a live server and in a headless browser at five sizes, not on a device; see "Build 37", part 2. Part 1: the owner decided that the current builds are release builds, so the build number is now the version: everything a person sees says "MCVS Encore build 37" (the page's Status and About, the log start lines, the PC kit, save exports), machine fields carry "37", nothing says "dev", the assembly versions are unchanged, and old "0.1.0-dev" saves, install manifests and log lines are still read; the server also serves the layout of the owner's chosen settings-page redesign ("Liquid glass, redesigned": four feature tabs with master switches such as "Dynamic bots", fine-tune tabs, Advanced grouped, a Developer tab; no key renamed or removed) and two new page keys, `admin.appearance` and `admin.motion`; the page itself is rewritten in part 2; not tried on a device; see "Build 37". Build 36's checks (December 2026, on `wip/b36`): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status with 28 patches, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 36 as a whole". Build 36's review fixes: two reviews of the four parts; fixed: the match's duplicate bot now leaves the player's operator at its next death (it could keep or even take it), a dead bot without a character re-picks once per death instead of once per match, no phantom operators line after a match ended, part 4's DefaultProfile check fails closed when it throws, the personas no longer move the difficulty row's cover, target choice and strafe delay nor (biased low) the strafe speed, a game write between two persona sites is kept, the "killed the player" emote waits once the player fights again after respawning, a selection of `botloadout` without `botspawn` (or `botemotes` without `botpersona`) is refused up front; docs no longer claim the same average strength beyond the aim; not tried on a device; see "Review fixes (after part 4)" under "Build 36". Build 36 part 4: a fourth new default patch, `botloadout` (Game.dll, Android and PC; needs `botspawn`), makes each bot's profile from the game's own `DefaultProfile.tx` plus only what a bot uses of the player's (merc entries with level and Xp, mods, weapons, accessories, gear slots and the gears they use, MMR, trophies, Xp, division, league; summarized once per room from the live profile with the game's own converter; no owned signatures; skins and camos drawn from the player's owned ones; the displayed operators unlocked without the game's build of every merc), checked per room at run time with build 35's copy as the fallback (reason on the `bots: CloseRoom` line); settings `embedded.bots.generatedProfile` (true), `loadoutVariety` (true), `weaponVariety` (false), `cheapUnlock` (true); estimated, not measured: the bot-spawn stall about 2.3-3.2 s, still a multi-second freeze; not tried on a device; see "Build 36" and "Build 36 as a whole". Build 36 part 3: a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; since the review fixes the row's cover, target choice and strafe delay are kept and no style changes the strafe speed; the behaviour knobs' effect on strength is not measured; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team, in every mode; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), makes every bot prefer an operator no other player of the match plays (the player's included), within the game's own filters and class cap (a short pool or the class cap can still give a shared one), with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
 the build-34 log found wanting: a `[status]` line (and the logs flushed) at each pause (the app going to the background, the MCVS
 Encore page), the first HITCH snapshot's busiest threads (a CPU baseline), the `[exit]` times in UTC with a `Z`, a bootstrap.log
 line and a status count for every exception report written, one `patch witnesses:` line naming `botmove`, `crmtables`, `jsonnorm`,
@@ -78,11 +78,11 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 37 (December 2026): the build number is the version (part 1); the settings page's new layout on the server (part 1); the redesigned settings page, "Liquid glass" (part 2)
+## Build 37 (December 2026): the build number is the version (part 1); the settings page's new layout on the server (part 1); the redesigned settings page, "Liquid glass" (part 2); the build-36 log's fixes and the cost of the bot work per match (part 3)
 
 On `wip/b37` (`McvsVersion.Build` is `37`; it starts from `wip/b36` = build 36 at `4194b6d`, open as PR #26, stacked on #25,
 #24 and #23). Build 37 is planned in three parts: (1) the release version and the settings schema for the new layout, (2)
-the redesigned page, (3) the fixes from the build-36 device log. This section covers parts 1 and 2. Nothing here is tried
+the redesigned page, (3) the fixes from the build-36 device log. This section covers all three. Nothing here is tried
 on a phone or on Windows yet.
 
 ### Part 1: the build number is the version, and the layout of the new settings page
@@ -298,6 +298,177 @@ the spec's §5.4 measurement, are open; Frosted is the fallback the player can c
 review (200 % text) were not repeated on this page beyond the icons-only rail and the measured bar padding; the optional
 Chromium rim-lens refraction and a theme override (the page follows the device's light or dark) are not built; a few
 touch targets in the 254 px rail are 34 px high (the price of fitting five); the build-36 device log's fixes are part 3.
+
+### Part 3: the build-36 device log's fixes, and the cost of the bot work per match
+
+**Why.** Owner decision 3, from the owner's build-36 log on the Galaxy S22 (one bot match on DogDays; the report is kept
+outside the repository) and from the owner in person: they saw the ally bots' Thanks and heard enemy voice lines, so the
+log's "seen on the player's World 0" is a counter bug of ours. Combat frames were slower than in build 34 (about 25 ms
+against 17 ms mean over the steady minutes; the prime core's cap was also cut during the first minute, so the cause is not
+known) and nothing measured the new bot work. Each item below was checked against the code before it was changed.
+
+**What changed.**
+- *The emote "seen" counter* (`hosts/embedded/BotEmoteHooks.cs`, `EmbeddedHost.cs`). Build 36 subscribed the player's World
+  for the emotes seen there only at a BT_Root's first tick on that World, and no line said whether it ever happened. The
+  pump now also subscribes the World the host knows (`BotEmoteHooks.PlayerWorld` = `GameApplication.Instance.World`
+  through `GameReflection`, read on the game thread) at the match's first once-per-second look, and again each second until
+  it is found; never the GS World; once per World (whichever path comes first), removed at the match end as before.
+  New lines and counts:
+  - `bots: emotes: the player's World is subscribed for the emotes seen there (from the host's client World; match 1, +0.0
+    s; subscription 1 of this start)` (or `from a BT_Root's first tick there`, or `before the match's first look`).
+  - On the match line: `seen hook: subscribed at +N s (…)` / `subscribed before the match (…)` / `never (the player's World
+    looked for N times, not found N)`; `client emote events N (not counted: the player's own N, no character N, no player
+    N, unknown emote N)`; `client BT_Root first ticks N`.
+  - `queued at the end N`; `per trigger (draws/won/sent/suppressed): KilledPlayer 5/2/1/1, …` (won = sent + suppressed +
+    queued at the end; triggers without a draw left out); `player deaths N (by bots M), deaths without a killer K`.
+  - `cost: pump N calls X ms (max Y ms, Z ms per second of the match), handlers …`.
+  - The status part adds the subscriptions, the client events outside a match and the client BT_Root first ticks.
+- *The cost of the bot work*, per match, on the existing match lines (Stopwatch ticks around each call; plain counters on
+  the game thread, no allocation; the max is per match):
+  - `bots: persona results match N`: `cost: tick … on the GS World (includes Sample and the emote pump; client World calls
+    N, not timed), Sample …, Apply …, row/table/respawn sites …`. A client World root's call is counted, not timed (one
+    cached lookup).
+  - `bots: emotes match N`: the pump and the handlers (above).
+  - `bots: operators match N`: `cost: order …, re-pick check …, cooldown swap …` (the order's time includes the
+    once-per-start data line when it ran in that match).
+- *The duplicate grant is logged* (`BotMercHooks.cs`): `bots: operators: the same-team duplicate of match 1 is granted: a
+  bot of Arc may play merc 11, which a teammate bot plays (draw 0.0123 under the chance 0.02; at most one per match) (patch
+  'botmercs')`. Team and merc only.
+- *The data line's components* (`BotMercHooks.HasComponent`): DefaultProfile.tx declares its components with bare type
+  names ("PlayerProfileComponent"); the check asked for a namespace dot and said "profile no, League no, Divisions no, Gears
+  no" while all four were there. It now uses botloadout's rule (the bare name, or ".Name", an assembly part ignored).
+- *No false STALL in the background* (`GameThreadWatchdog.cs`). The stall check skipped only `suspendUpdateInBackground`;
+  Android sets only `Interrupted`, so the build-36 log had "STALL: no game-thread work item ran for 5028 ms" while the game
+  was in the background. It now skips whenever the game is in the background, and the return gets one notice, `[watchdog]
+  back from the background after N s`.
+- *The Downloads copies recover a vanished folder* (`PublicMirror.cs`). Build 36 stopped for the session at
+  "[mirror] copy failed, stopping: DirectoryNotFoundException" (why the folder vanished is not known). A folder that is gone
+  is created again, every file copied again, at most 3 times per start (`[mirror] the folder was gone: recreated (1 of at
+  most 3 per session); every file is copied again`); any other failure, or a 4th disappearance, still stops it.
+- *No false "edited outside the page"* (`server/Core/Settings.cs`, `server/Services/Admin/SettingsApi.cs`, the page). The
+  game's PERFORMANCE page saved `graphics.msaa` through the same `Settings` object, and the page's next Save got 409, a
+  WARN and a needless `.bak`. `Settings` now records the stamp its own last save left (`LastSaveStamp`); the settings API
+  takes such a file as the recorded one (one INFO line, `admin: settings.json was saved by the game … not a change outside
+  the page`) and keeps the stamps it replaces valid as page fingerprints (the page sends only its changed keys, and the
+  game's write is already in the same object, so nothing is lost). A file changed outside the process still gets 409. The
+  page (part 2) also reads the settings again when it becomes visible with no edit pending.
+- *A failed store purchase is a line, not a report* (`CrashReporter.cs`). A real-money purchase fails in the game's own store
+  code (`PurchaseFailedException`, which the game shows) and reached `UnobservedTaskException` at the next GC as an
+  exception file. An AggregateException whose every inner exception is the engine's `PurchaseFailedException` or
+  `PurchaseCanceledException` (by full type name) is now one INFO line (`unobserved task fault: the game's store purchase
+  failed (…), not reported (1 this start)`, at most 10) and a status count (`failed store purchases: N`); any mix with
+  another exception is still reported.
+- *Wording that misled.* The persona results line's `respawns` counted OnRespawn hook calls (69 for 28 bot deaths): it is
+  now `OnRespawn hook calls`, next to `bot lives` (a character and its respawn count, counted once, whichever site saw it
+  first). The CloseRoom line's phase "GetProfileTemplate's own work" is, with generated profiles, our own build: it is now
+  `the generated profile (patch 'botloadout': the player's summary and each bot's build)`, and the template part says
+  `replaced by the generated profile (N calls, patch 'botloadout'; no read of the player's profile text)` instead of three
+  alternatives. The room part's "the player's summary X once" says `in N summaries` when the time covers more than one.
+- *Docs:* build 36's part 3 no longer says the client is subscribed only at the first BT_Root tick, no longer calls every
+  emote unreliable (`BroadcastEmote` is a reliable RPC; only the team-only emotes use an explicit unreliable channel), and its
+  checklist no longer acts on "seen 0" (the "ally emotes only" fallback must not be chosen from that count).
+
+**Evidence.** The report's ranked bugs and its instrumentation list; the code paths it names, read again on `wip/b37`:
+`GameThreadWatchdog.cs` (`background` computed, `suspended` tested), `PublicMirror.Run` (any exception disables),
+`BotMercHooks.DefaultProfile` (the namespace dot), `SettingsApi` (the stamp set only at boot and after its own saves;
+`PerformanceSettingsStore` saves through `context.Settings`), `CrashReporter.Unobserved`, `BotPersonaHooks.BotPersonaAfter`
+(the respawn counter before the IsAI and character checks). For the emotes, the game's `CharacterEmoteComponent
+.BroadcastEmote` raises `World.RaiseEvent(CharacterEmoteEvent)` on the client after the voice line (the same routed event the
+GS counter receives), and `GameApplication.Instance.World` is the client World for the whole start (the build-36 log's
+"client World #1"). Why the build-36 subscription did not count (no client BT_Root tick, or the events filtered) is still
+not known; the new lines will say which.
+
+**`embedded.bots.dataDiagnostics` stays true.** The report suggests false (the data is known; 55 ms once per start inside
+the 848 ms hitch after the spawn). Not now: the line's component check is fixed in this part and has not been seen right on
+a device, the open questions on AgentSelectCooldown for every bot and the allowed mercs' classes still read from it, and it
+costs nothing in combat (M2's emote-component check is once per character object). To be turned off once a build-37 log
+shows the corrected line.
+
+**Defaults:** no new setting, no changed default.
+
+**Log lines (new or changed):** `bots: emotes: the player's World is subscribed …`; the emotes match line's `seen hook`,
+`client emote events`, `client BT_Root first ticks`, `queued at the end`, `per trigger (draws/won/sent/suppressed)`,
+`player deaths`, `cost:`; the persona results line's `OnRespawn hook calls`, `bot lives` and `cost:`; the operators line's
+`cost:`; `bots: operators: the same-team duplicate of match N is granted …`; the CloseRoom line's template part and phase
+name with generated profiles, and `in N summaries`; `[watchdog] back from the background after N s`; `[mirror] the folder
+was gone: recreated …`; `admin: settings.json was saved by the game …`; `unobserved task fault: the game's store purchase
+…`; the status line's `failed store purchases: N` and the emotes part's subscription counts.
+
+**Tests:** `BotEmoteHookTests`: the player's World subscribed from the host when no client BT_Root ever ticks (two misses,
+then found at +2 s; one line; once; the GS World never taken; raw events with their reasons; removed at the end and made
+again for the next match), "never" without a World, per-trigger counts that add up over 900 s of a lively match (won = sent
++ suppressed + queued), the player's deaths and the cost part; the match-line regex; the tick test's call counters (still
+no allocation). `BotPersonaHookTests`: `OnRespawn hook calls 1; bot lives 8` and the cost part. `BotMercHookTests`: bare and
+full component names (and longer names that only end with the letters), the grant line before the match line, the cost
+part. `BotLoadoutHookTests`: the template part with generated profiles, `in 2 summaries` and `once`. `WatchdogHitchTests`:
+1.5 s with only `Interrupted` set and no work item is no STALL, one "back from the background" notice, a real block
+afterwards still a STALL. `DiagnosticsTests`: the mirror recreated three times (the log copy and an exception copy back each
+time), then off at the 4th with the reason; a failed and a cancelled purchase are lines and a count, a mix is a report.
+`SettingsApiTests`: the game's own saves (before and after the page loaded) are no conflict, no `.bak`, no WARN, the game's
+value kept; an outside edit still 409. All four suites in the foreground with `MCVS_REQUIRE_EMBEDDED=1
+MCVS_REQUIRE_REAL_CLIENT=1 MCVS_REQUIRE_NODE=1`, `/tmp/mcvs-embed-tests` removed between runs:
+
+| Suite | Total | Passed | Failed |
+|---|---|---|---|
+| Tests | 1709 | 1693 | 16 |
+| Embed (Patcher.Pc / other Patcher / the rest) | 1683 (201 / 362 / 1120) | 1680 (199 / 362 / 1119) | 3 |
+| PcKit | 66 | 66 | 0 |
+| PcSpike | 62 | 61 | 1 |
+
+The 20 failures are the known environmental ones (as on `4194b6d` and parts 1 and 2: 13 tests that need the Android data
+pack, 2 real-client end-to-end tests, `RealPcDataPackDecodes`; `TheDepotTopLevelIsTheRealInstalls`, `RealPcGameLoadTests`,
+`TheDepotNamesAreTheRealOnes`; the PC install's data view). No IL change in part 3 (no patch changed: fingerprints, the
+hooksMissing latch, ILVerify and the real-assembly tests are not affected); the three builds pass with no error.
+
+**Device checklist (part 3), in this order:**
+1. *The emote probe first.* Settings › Developer (open it) › "Bot emote test" on, Save, restart the game, one bot match. Watch the first enemy bot at its
+   first spawn (the wave) and at its first kill of you (the laugh). Send the `bots: emotes: the player's World is
+   subscribed …` line, the `bots: emote probe match N` lines and the `bots: emotes match N` line: `seen hook` should say
+   `subscribed`, and `client emote events` should be about `broadcast on the GS` for enemy emotes (ally team-only emotes
+   reach only you). Tell us what you saw and heard.
+2. *2-3 bot matches in one start on the same map,* the probe off: the `cost:` parts of the persona results, emotes and
+   operators lines, the per-minute `[status]` frame windows and the CPU caps, `per trigger …` and `player deaths …`.
+3. *An A/B for the frame times:* one match with Dynamic bots off (Settings › Gameplay), one with it on, same map, close in
+   time (the phone's temperature and caps matter: note them from the status lines). Compare the frame windows.
+4. *The new page in the game's landscape window:* open it from the game after changing something on the game's own
+   PERFORMANCE page; Save on the page must not ask about an edited file. Then Glass against Frosted (System › This page):
+   does scrolling and switching tabs feel the same?
+5. If you go to the background and come back: `[watchdog] back from the background after N s`, no STALL.
+
+**Open (part 3):** nothing of it is tried on a device or on Windows. Why the build-36 subscription counted nothing is not
+known (the new lines will tell). The cause of the slower combat frames is not known; the cost counters measure only our
+own hooks, not what the bots' different behaviour costs the game (the A/B does). Not done from the report's list: marks
+inside the bot spawn's "rest of CreateBotWithProfile" and the profile FinishCreate, the CRM changer reloads, a cheaper
+summary, the save body's encode, the GPU frequency, splitting the persona's "tables" by caller, and a server purchase
+endpoint (not wanted: the game handles the failure).
+
+### Build 37 as a whole
+
+**What it is.** Part 1: the build number is the version ("MCVS Encore build 37" wherever a person reads it, "37" in machine
+fields, no "dev"; old labels still read) and the server's layout for the redesigned settings page. Part 2: the page itself,
+"Liquid glass, redesigned". Part 3: the build-36 log's fixes and the per-match cost of the bot work.
+
+**Defaults.** No changed default. New keys: `admin.appearance` (glass) and `admin.motion` (auto), both part 1. Every
+build-36 bot setting keeps its default (`distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance` 0.02,
+`dataDiagnostics` true, `personalities`, `personalityJitter` 0.15, `bodyguard` false, `emotes` normal, `emoteProbe` false,
+`generatedProfile`, `loadoutVariety`, `weaponVariety` false, `cheapUnlock`); in the new page Dynamic bots drives them.
+
+**No IL change in build 37.** The patch set, the fingerprints, ILVerify and the real-assembly tests are those of build 36.
+The assembly versions are unchanged (Directory.Build.props 0.1.0; the PC server DLL 0.0.0.0, which the patched PC game
+DLLs reference).
+
+**Checks.** The three builds (the solution, the embedded DLL against `MCVS_REFS`, the PC server DLL against
+`MCVS_PC_REFS`) pass with no error; the four suites as in the part 3 table (only the 20 environmental failures). Not built
+or run for build 37: the APK, the PC kit and the PC end to end.
+
+**Device checklist (build 37 as a whole).** Part 3's list above, in that order (the emote probe first; 2-3 matches on one
+map; the A/B with Dynamic bots off; the page in the game's landscape window after a PERFORMANCE change; Glass against
+Frosted), then part 2's list (the page's layouts, master switches, Back, Saves and Logs), and part 1's (the version text on
+the page, in the logs and on the PC kit).
+
+**Open.** Nothing of build 37 is tried on a phone or on Windows. Open from part 2: the blur's cost in the game's WebView,
+the 200 % text check, the 34 px rail items at 254 px. Open from part 3: the cause of the slower combat frames, why the
+build-36 seen counter stayed 0, the report's items listed under part 3's "Open".
 
 ## Build 36 (December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`); bot personalities (part 2, patch `botpersona`); bot emotes and taunts (part 3, patch `botemotes`); generated bot profiles (part 4, patch `botloadout`)
 
@@ -676,7 +847,9 @@ stays the game's); Uphold captures; parts 3 and 4.
   we cannot see). So an enemy bot's emote reaches the player only as Hello, Laugh or VoiceLine, and an ally's "ultimate
   charging" (AbilityStatus) only from ally bots. The wave is triggered by the same client emote event: if enemy emotes do not
   arrive at the player, the wave does not either, and the fallback is ally emotes only (`embedded.bots.emotes` would then stay
-  as it is for allies; nothing to change in the code, the probe and the match line tell which case it is).
+  as it is for allies; nothing to change in the code, the probe and the match line tell which case it is). Build 37: the
+  build-36 log's "seen on the player's World 0" was a counter bug of ours (the owner saw the ally Thanks and heard enemy voice
+  lines), so this fallback must not be chosen from that count; see "Build 37", part 3.
 - The game plays its own kill voice line (and multi-kill, revenge, spree lines) at once when a kill happens; the
   `Taunt` character state is not usable (not replicated).
 - `CharacterDeathEventArgs.Killer` is the victim's own player when there is no inflictor (a suicide); `ZoneCapturedEventArgs
@@ -781,8 +954,11 @@ simulation, not of a match.
   the match by its GS World (a WeakReference), closed at the match clock's period change or when a new GS World appears; then
   `UnhookWorld`, `UnhookZone`/`UnhookToken` and `UnhookSeen` run, the queue is cleared, and the World of an ended match is not
   reopened. The player's World's emote event is subscribed at the first BT_Root tick on that World (`BotPersonaHooks
-  .WorldSeen`), once per World. Nothing about the bots is saved or sent to the server: emotes are the game's own unreliable
-  messages to the clients.
+  .WorldSeen`), once per World (build 37: also, and first, from the host's client World at the match's first look; see
+  "Build 37", part 3). Nothing about the bots is saved or sent to the server. Emotes are the game's own messages to the
+  clients: `BroadcastEmote` is a reliable RPC for Hello, Laugh and VoiceLine; only the team-only emotes (GroupUp,
+  AbilityStatus, Affirmative, Thanks) are sent on an explicit unreliable channel (build 37 correction: this said all emotes
+  were unreliable).
 
 - **Settings** (both platforms, applied at the next start; written into settings.json; `settings embedded.bots.emotes normal,
   embedded.bots.emoteProbe false (bots wave, laugh and call out now and then, sent from patch 'botpersona''s tick; needs patch
@@ -862,7 +1038,9 @@ feel before a device log.
 does the first enemy bot wave at its first spawn (do you see the wave, hear its line, see an icon or a feed entry?), and when
 it first kills you, do you hear and see it laugh? Send the `bots: emote probe match N` lines and the `bots: emotes match N`
 lines (sent, broadcast on the GS, seen on the player's World, `emote component on N of 7 bots`). If enemy emotes are seen on
-the player's World but neither heard nor shown, or not seen there at all, say so: the fallback is ally emotes only. Then the
+the player's World but neither heard nor shown, say so. (Build 37: the build-36 "seen 0" was our counter's bug, not a
+verdict on enemy emotes; the owner heard enemy voice lines. Decide nothing from "seen" until build 37's `seen hook` part
+says the player's World was subscribed.) Then the
 probe off and the default level, 3-5 matches: did anything feel spammy or did a callout drown a fight? Do allies call out their
 ultimate? The emotes lines of those matches.
 

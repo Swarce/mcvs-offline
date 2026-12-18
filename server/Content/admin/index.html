@@ -4449,7 +4449,13 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     $('pane').addEventListener('scroll', safe(onScroll));
     // Android's WebView applies :active (the press squish) on touch only when a touchstart listener exists (spec §3.8).
     document.addEventListener('touchstart', function () {});
-    document.addEventListener('visibilitychange', safe(function () { if (!document.hidden) ping(); }));
+    document.addEventListener('visibilitychange', safe(function () {
+      if (document.hidden) return;
+      ping();
+      // Build 37: the game may have saved settings while the page was away (its own PERFORMANCE page): without edits pending,
+      // the values and the file's fingerprint are read again (the server also takes the game's own saves as no conflict).
+      if (S.settings && !editCount()) loadSettings();
+    }));
     setInterval(safe(function () { if (!document.hidden) ping(); }), 10000);
   }
 

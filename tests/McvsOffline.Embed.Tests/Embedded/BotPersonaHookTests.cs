@@ -598,6 +598,11 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains(style0 + " (" + same.Count + (same.Count == 1 ? " bot)" : " bots)") + " kills " + same.Sum(b => b.KillsCount) + ", deaths " +
                             same.Sum(b => b.DeathsCount) + ", captures " + same.Sum(b => BotPersonaHooks.StateOf(b.BB).Captures), results);
             Assert.Contains("mood lives: cautious 0", results);
+            // Build 37: the hook calls are named so, next to the lives (a character and its respawn count, once each: the OnRespawn
+            // call sees the life that ended, so the respawned life is counted at the tick's next look), and the cost of the work.
+            Assert.Contains("; persona applied after rows 8, tables 8, OnRespawn hook calls 1; bot lives 8; cost: tick 0 calls 0.00 ms", results);
+            Assert.Matches(@", Sample \d+ calls [0-9.]+ ms \(max [0-9.]+ ms, [0-9.]+ ms per second of the match\), Apply \d+ calls [0-9.]+ ms \(max [0-9.]+ ms, [0-9.]+ ms per second of the match\), " +
+                           @"row/table/respawn sites 32 calls [0-9.]+ ms", results);
             Assert.DoesNotContain("Player", results);
             Assert.Contains("bot personas: 1 matches drawn (8 bots)", BotPersonaHooks.Describe());
             // The ended match's World is not reopened (its teardown): no second draw, no second line.

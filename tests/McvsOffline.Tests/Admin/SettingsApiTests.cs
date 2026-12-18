@@ -364,6 +364,48 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(409, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 4.0 }, fingerprint: fingerprint).StatusCode);
         }
 
+        /// <summary>
+        /// Build 37 (the owner's build-36 log: the game's PERFORMANCE page saved graphics.msaa, then the page's Save got 409, a WARN
+        /// "edited outside the page" and a needless .bak): a save through the same Settings object (the game's settings menu, the
+        /// host) is no conflict, for a page loaded before or after it; an edit outside the process still is.
+        /// </summary>
+        [Fact]
+        public void TheGamesOwnSettingsWritesAreNoConflict()
+        {
+            using var rig = new Rig();
+            string before = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            var settings = rig.Server.Context.Settings;
+
+            // The game's own menu saves (a later mtime, as on the phone).
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x2" });
+            File.SetLastWriteTimeUtc(rig.SettingsPath, DateTime.UtcNow.AddSeconds(3));
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x4" });
+
+            // A page loaded before the game's save: its old fingerprint is still good; nothing kept, no WARN.
+            var saved = rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 2.0 }, fingerprint: before);
+            Assert.Equal(200, saved.StatusCode);
+            Assert.Null(AdminTestClient.At(saved, "overwrittenCopy"));
+            Assert.Empty(Directory.GetFiles(rig.DataDir, "settings.json.bak-*"));
+            Assert.Equal("x4", JsonPath.Get(rig.Disk(), "graphics.msaa"));            // the game's write is kept
+            Assert.Equal(2.0, JsonPath.Get(rig.Disk(), "economy.xpMultiplier"));
+            Assert.True(rig.Logs.Contains("settings.json was saved by the game"));
+            Assert.DoesNotContain(rig.Logs.Snapshot(), e => e.Level == LogLevel.Warn && e.Message.Contains("settings"));
+
+            // A page loaded after the game's save gets the new stamp.
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "off" });
+            File.SetLastWriteTimeUtc(rig.SettingsPath, DateTime.UtcNow.AddSeconds(6));
+            settings.SetAndSave(new Dictionary<string, object> { ["graphics.msaa"] = "x2" });
+            string after = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            Assert.Equal(Settings.StampOf(rig.SettingsPath), after);
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 3.0 }, fingerprint: after).StatusCode);
+
+            // An edit outside the process is still a conflict.
+            string now = (string)AdminTestClient.At(rig.Client.Get("settings"), "fingerprint");
+            File.AppendAllText(rig.SettingsPath, " ");
+            File.SetLastWriteTimeUtc(rig.SettingsPath, DateTime.UtcNow.AddSeconds(9));
+            Assert.Equal(409, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 4.0 }, fingerprint: now).StatusCode);
+        }
+
         [Fact]
         public void ForcedOverwritesKeepTheNewestThreeCopies()
         {

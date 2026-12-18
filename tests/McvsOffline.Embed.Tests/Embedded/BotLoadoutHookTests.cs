@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -584,13 +585,26 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(0, GameDataHooks.BotRoomNumber);
             string line = roomLines.Single(l => l.StartsWith("bots: CloseRoom 1 "));
             output.WriteLine(line);
-            Assert.Contains("profile template: 2 GetProfileTemplate calls, no read seen (generated profiles, patch 'botloadout', or the hook's latch)", line);
+            // Build 37: the template part says what replaced the read (the owner's build-36 log listed three alternatives).
+            Assert.Contains("profile template: replaced by the generated profile (2 calls, patch 'botloadout'; no read of the player's profile text)", line);
+            Assert.DoesNotContain("GetProfileTemplate's own work", line);
+            Assert.Contains(" in 2 summaries, per bot ", line);   // each bot here has its own player profile object: two summaries, not "once"
             Assert.Contains("; profile: generated (DefaultProfile.tx ", line);
             Assert.EndsWith(") (patch 'botloadout') (patch 'botspawn')", line);
             // A room the patch saw no bot of: nothing added.
             GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkRoomBegin);
             GameDataHooks.BotSpawnMark(BotSpawnPatch.MarkRoomEnd);
             Assert.DoesNotContain("botloadout", roomLines.Single(l => l.StartsWith("bots: CloseRoom 2 ")));
+        }
+
+        /// <summary>Build 37: the summary time is the sum of every Summarize call of the room; more than one is said so (it read "once").</summary>
+        [Fact]
+        public void TheRoomLineSaysHowManySummariesItsTimeCovers()
+        {
+            var one = new BotLoadoutHooks.Room { Generated = 2, SummaryCalls = 1, SummaryTicks = Stopwatch.Frequency / 2 };
+            Assert.Contains("the player's summary 500.0 ms once, per bot ", BotLoadoutHooks.Describe(one));
+            var two = new BotLoadoutHooks.Room { Generated = 2, SummaryCalls = 2, SummaryTicks = Stopwatch.Frequency / 2 };
+            Assert.Contains("the player's summary 500.0 ms in 2 summaries, per bot ", BotLoadoutHooks.Describe(two));
         }
 
         [Fact]

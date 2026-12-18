@@ -32,6 +32,12 @@ namespace McvsOffline
     /// no healing need, no target seen in the last 1.5 s) and the player must not have taken or dealt damage in the last 4 s (except
     /// after a bot killed the player). Settings <c>embedded.bots.emotes</c> (off, calm, normal, lively; default normal) and
     /// <c>embedded.bots.emoteProbe</c> (default false). One <c>bots: emotes match N</c> line when a match ends (counts only).
+    /// <para>
+    /// Build 37: the player's World is subscribed for the "seen" count from the host's client World (<see cref="PlayerWorld"/>) at
+    /// the match's first look, not only at a BT_Root's first tick there; a line says when and how; the match line adds the
+    /// subscription, the raw client emote events with the reasons the uncounted ones were left out, per-trigger draws, wins,
+    /// sends and suppressions, the player's deaths, and the cost of the pump and the handlers.
+    /// </para>
     /// </summary>
     public static class BotEmoteHooks
     {
@@ -95,6 +101,9 @@ namespace McvsOffline
         private static MatchState current;
         private static WeakReference closedWorld;    // the World of the match that ended last: no new match for it (its teardown)
         private static WeakReference seenWorld;      // the player's World whose emote event we counted
+        private static string seenSource;            // build 37: how it was found (the host's client World, or a BT_Root's first tick there)
+        private static long seenHookedAt;            // build 37: when (Stopwatch ticks)
+        private static long clientRootTicks, seenOutsideMatch, seenHooks;
         private static int matchCounter, lines, matchesClosed;
         private static readonly long[] totalSent = new long[EmoteCount];
         private static long totalBroadcast, totalSeen, totalSuppressed, refusedOutsidePump;
@@ -137,6 +146,16 @@ namespace McvsOffline
 
         /// <summary>The bot's temperament from part 2 (<c>BotPersonaHooks.TemperamentOf</c>, by its blackboard); -1 or null: unknown.</summary>
         public static Func<object, int> TemperamentOf { get; set; }
+
+        /// <summary>
+        /// Build 37: the player's World as the host knows it (<c>GameApplication.Instance.World</c>, the client World; null: not
+        /// known). The pump subscribes it at a match's first look (and again each second until it is found), so the "seen on the
+        /// player's World" count no longer depends on a BT_Root ticking there. Called on the game thread.
+        /// </summary>
+        public static Func<object> PlayerWorld { get; set; }
+
+        /// <summary>Build 37: where the player's World came from.</summary>
+        internal const string FromHost = "the host's client World", FromRootTick = "a BT_Root's first tick there";
 
         /// <summary>Tests: the clock of the event handlers (Stopwatch ticks); the pump gets its time from the tick.</summary>
         internal static Func<long> Now = Stopwatch.GetTimestamp;
@@ -340,6 +359,11 @@ namespace McvsOffline
             public readonly int[] Suppressed = new int[ReasonCount];
             public int MatchSent, SilentDraws, Draws, ByAlly, ByEnemy, BotMax, Probes;
             private readonly double[] weights = new double[EmoteCount];
+            // Build 37: per trigger (the owner's build-36 log could not say why no Hello or Laugh was sent): draws, draws won (the
+            // chance passed), sent, suppressed (at the reaction or while queued). Won = sent + suppressed + still queued at the end.
+            // Probes are not counted.
+            public readonly int[] TriggerDraws = new int[TriggerCount], TriggerWon = new int[TriggerCount], TriggerSent = new int[TriggerCount],
+                                  TriggerSuppressed = new int[TriggerCount];
 
             public Director(int level, Random rng)
             {
@@ -369,6 +393,7 @@ namespace McvsOffline
             {
                 if (Level == LevelOff || bot == null) return Off;
                 Draws++;
+                TriggerDraws[(int)t]++;
                 double p = BaseChance(t) * L.ChanceScale * Talk(bot.Temperament) * FatigueOf(bot, t, now);
                 if (revenge) p *= 1.4;
                 if (p > 0.9) p = 0.9;
@@ -377,13 +402,15 @@ namespace McvsOffline
                     SilentDraws++;
                     return Silent;
                 }
-                if (bot.Queued || Queue.Count >= 2) return Suppress(Reason.Queue);
-                if (MatchSent >= L.MatchBudget || bot.Sent >= L.BotBudget) return Suppress(Reason.Budget);
-                if (now < bot.NextFree) return Suppress(Reason.Cooldown);
-                if ((t == Trigger.UltCharging || t == Trigger.UltReady) && now - bot.LastUlt < L.UltCooldown) return Suppress(Reason.Cooldown);
+                TriggerWon[(int)t]++;
+                if (bot.Queued || Queue.Count >= 2) return Suppress(Reason.Queue, t);
+                if (MatchSent >= L.MatchBudget || bot.Sent >= L.BotBudget) return Suppress(Reason.Budget, t);
+                if (now < bot.NextFree) return Suppress(Reason.Cooldown, t);
+                if ((t == Trigger.UltCharging || t == Trigger.UltReady) && now - bot.LastUlt < L.UltCooldown) return Suppress(Reason.Cooldown, t);
                 int emote = PickEmote(bot, t, revenge, now);
                 if (emote < 0)
                 {
+                    TriggerWon[(int)t]--;   // no candidate emote: a silent draw after all
                     SilentDraws++;
                     return Silent;
                 }
@@ -407,10 +434,22 @@ namespace McvsOffline
                 return item;
             }
 
-            private int Suppress(Reason r)
+            private int Suppress(Reason r, Trigger t)
             {
                 Suppressed[(int)r]++;
+                TriggerSuppressed[(int)t]++;
                 return (int)r;
+            }
+
+            /// <summary>Build 37: the reactions still queued when the match ended (dropped without a reason; probes not counted).</summary>
+            public int Pending
+            {
+                get
+                {
+                    int n = 0;
+                    foreach (Item q in Queue) if (!q.Probe) n++;
+                    return n;
+                }
             }
 
             private int PickEmote(Bot bot, Trigger t, bool revenge, double now)
@@ -482,6 +521,7 @@ namespace McvsOffline
                     if (!send(item))
                     {
                         Suppressed[(int)Reason.Failed]++;
+                        if (!item.Probe) TriggerSuppressed[(int)item.Trigger]++;
                         return false;
                     }
                     Record(item, now);
@@ -501,7 +541,9 @@ namespace McvsOffline
                 Item item = Queue[index];
                 Queue.RemoveAt(index);
                 item.Bot.Queued = HasQueued(item.Bot);
-                if (!item.Probe) Suppressed[(int)r]++;
+                if (item.Probe) return;
+                Suppressed[(int)r]++;
+                TriggerSuppressed[(int)item.Trigger]++;
             }
 
             private void Record(Item item, double now)
@@ -521,6 +563,7 @@ namespace McvsOffline
                     return;
                 }
                 MatchSent++;
+                TriggerSent[(int)item.Trigger]++;
                 bot.Sent++;
                 if (bot.Sent > BotMax) BotMax = bot.Sent;
                 bot.NextFree = now + Cooldown(bot.Temperament) * L.CooldownScale * (0.7 + 0.6 * rng.NextDouble());
@@ -597,7 +640,25 @@ namespace McvsOffline
             public readonly int[] Broadcast = new int[EmoteCount];
             public readonly int[] Seen = new int[EmoteCount];
             public int Suicides, BotsWithComponent, BotsSeen;
+            // Build 37: the player's World subscription and the raw client emote events (before Seen's filters).
+            public string SeenSource;                 // null: not subscribed during this match
+            public bool SeenBefore;                   // subscribed before the match's first look
+            public long SeenHookedAt;
+            public int PlayerWorldLooks, PlayerWorldMissing;
+            public int SeenRaw, SeenOwn, SeenNoCharacter, SeenNoPlayer, SeenBadEmote;
+            public int ClientRootTicks;
+            public int PlayerDeaths, PlayerKilledByBots, Pending;
+            public long RealStart;                    // Stopwatch.GetTimestamp() at the match's first look (the cost per second)
+            public long PumpCalls0, PumpTicks0, HandlerCalls0, HandlerTicks0;
         }
+
+        // ---- build 37: the cost of this patch's work on the game thread (Stopwatch ticks; no allocation)
+        private static long pumpCalls, pumpTicks, pumpMax, handlerCalls, handlerTicks, handlerMax;
+
+        /// <summary>Tests: the pump's and the handlers' calls so far (the process).</summary>
+        internal static long PumpCalls { get { lock (gate) return pumpCalls; } }
+
+        internal static long HandlerCalls { get { lock (gate) return handlerCalls; } }
 
         // =========================================================================================== the IL entry point
 
@@ -614,27 +675,44 @@ namespace McvsOffline
             {
                 lock (gate)
                 {
-                    MatchState m = current;
-                    switch (kind)
+                    long started = Stopwatch.GetTimestamp();
+                    try
                     {
-                        case KindEmoteSeen: Seen(b, m, args); return;
-                        case KindEmoteSpawned: EmoteSpawned(b, args); return;        // also before the match's first pump
-                        case KindEmoteUnspawned: EmoteUnspawned(b, args); return;
+                        Event(b, args, kind);
                     }
-                    if (m == null) return;
-                    long now = Now();
-                    switch (kind)
+                    finally
                     {
-                        case KindDeath: Death(b, m, args, now); break;
-                        case KindDamage: Damage(b, m, args, now); break;
-                        case KindZoneCaptured: ZoneCaptured(b, m, args, now); break;
-                        case KindTokenCaptured: TokenCaptured(b, m, args, now); break;
-                        case KindEmoteBroadcast: Broadcast(b, m, args); break;
+                        long spent = Stopwatch.GetTimestamp() - started;
+                        handlerCalls++;
+                        handlerTicks += spent;
+                        if (spent > handlerMax) handlerMax = spent;
                     }
                 }
             }
             catch (Exception)
             {
+            }
+        }
+
+        /// <summary>Under <see cref="gate"/>: one event.</summary>
+        private static void Event(Bindings b, object args, int kind)
+        {
+            MatchState m = current;
+            switch (kind)
+            {
+                case KindEmoteSeen: Seen(b, m, args); return;
+                case KindEmoteSpawned: EmoteSpawned(b, args); return;        // also before the match's first pump
+                case KindEmoteUnspawned: EmoteUnspawned(b, args); return;
+            }
+            if (m == null) return;
+            long now = Now();
+            switch (kind)
+            {
+                case KindDeath: Death(b, m, args, now); break;
+                case KindDamage: Damage(b, m, args, now); break;
+                case KindZoneCaptured: ZoneCaptured(b, m, args, now); break;
+                case KindTokenCaptured: TokenCaptured(b, m, args, now); break;
+                case KindEmoteBroadcast: Broadcast(b, m, args); break;
             }
         }
 
@@ -652,9 +730,10 @@ namespace McvsOffline
             Bindings b = Bind(blackBoard);
             if (b == null) return now + Ticks(60);
             pumping++;
+            long started = Stopwatch.GetTimestamp();
+            string line = null, hookLine = null;
             try
             {
-                string line = null;
                 lock (gate)
                 {
                     object world = b.World(blackBoard);
@@ -670,6 +749,7 @@ namespace McvsOffline
                         if (now >= m.NextPoll)
                         {
                             m.NextPoll = now + Ticks(PollSeconds);
+                            hookLine = HookPlayerWorld(b, m, now);
                             Poll(b, world, m, now);
                         }
                         m.PumpNow = now;
@@ -677,7 +757,6 @@ namespace McvsOffline
                         idle = m.Director.Queue.Count > 0 ? now + Ticks(QueueSeconds) : m.NextPoll;
                     }
                 }
-                if (line != null) Info(line);
                 return idle;
             }
             catch (Exception)
@@ -687,12 +766,80 @@ namespace McvsOffline
             finally
             {
                 pumping--;
+                long spent = Stopwatch.GetTimestamp() - started;
+                lock (gate)
+                {
+                    pumpCalls++;
+                    pumpTicks += spent;
+                    if (spent > pumpMax) pumpMax = spent;
+                }
+                if (line != null) Info(line);
+                if (hookLine != null) Info(hookLine);
             }
         }
 
         /// <summary>
+        /// Build 37, under <see cref="gate"/> at the match's once-per-second look: the player's World from the host
+        /// (<see cref="PlayerWorld"/>), subscribed for the emotes seen there unless it already is. The owner's build-36 log said "seen
+        /// on the player's World 0" while the owner saw the ally bots' Thanks: the subscription waited for a BT_Root to tick on the
+        /// client World, and nothing said whether it ever did. Returns the line to log, or null.
+        /// </summary>
+        private static string HookPlayerWorld(Bindings b, MatchState m, long now)
+        {
+            object hooked = seenWorld == null ? null : seenWorld.Target;
+            if (hooked != null) return null;
+            Func<object> find = PlayerWorld;
+            if (find == null) return null;
+            m.PlayerWorldLooks++;
+            object world;
+            try
+            {
+                world = find();
+            }
+            catch (Exception)
+            {
+                world = null;
+            }
+            if (world == null || b.IsServer(world))
+            {
+                m.PlayerWorldMissing++;
+                return null;
+            }
+            return HookSeenLocked(b, world, FromHost, m, now);
+        }
+
+        /// <summary>Under <see cref="gate"/>: subscribes <paramref name="world"/> (the player's) for the emotes seen there; the line to log.</summary>
+        private static string HookSeenLocked(Bindings b, object world, string source, MatchState m, long now)
+        {
+            object old = seenWorld == null ? null : seenWorld.Target;
+            if (ReferenceEquals(old, world)) return null;
+            if (old != null) b.UnhookSeen(old);
+            seenWorld = null;
+            b.HookSeen(world);
+            seenWorld = new WeakReference(world);
+            seenSource = source;
+            seenHookedAt = now;
+            seenHooks++;
+            string when;
+            if (m != null)
+            {
+                m.SeenSource = source;
+                m.SeenHookedAt = now;
+                m.SeenBefore = false;
+                when = "match " + m.Number.ToString(CultureInfo.InvariantCulture) + ", +" + Seconds(m, now).ToString("0.0", CultureInfo.InvariantCulture) + " s";
+            }
+            else when = "before the match's first look";
+            if (lines >= LineLimit) return null;
+            lines++;
+            return "bots: emotes: the player's World is subscribed for the emotes seen there (from " + source + "; " + when +
+                   "; subscription " + seenHooks.ToString(CultureInfo.InvariantCulture) + " of this start)";
+        }
+
+        /// <summary>
         /// Part 2's tick saw a BT_Root for the first time (<c>BotPersonaHooks.WorldSeen</c>): on the player's World (not the GS) the
-        /// emote event is counted ("seen on the player's World"); subscribed once per World, removed when the match ends. Never throws.
+        /// emote event is counted ("seen on the player's World"); subscribed once per World, removed when the match ends. Build 37:
+        /// also counted ("client BT_Root first ticks"); the pump subscribes the host's client World too (<see cref="PlayerWorld"/>),
+        /// whichever comes first. Never throws.
         /// </summary>
         public static void WorldSeen(object root, object world, bool server)
         {
@@ -701,15 +848,15 @@ namespace McvsOffline
             {
                 Bindings b = Bind(root);
                 if (b == null) return;
+                string line;
                 lock (gate)
                 {
-                    object old = seenWorld == null ? null : seenWorld.Target;
-                    if (ReferenceEquals(old, world)) return;
-                    if (old != null) b.UnhookSeen(old);
-                    seenWorld = null;
-                    b.HookSeen(world);
-                    seenWorld = new WeakReference(world);
+                    clientRootTicks++;
+                    MatchState m = current;
+                    if (m != null) m.ClientRootTicks++;
+                    line = HookSeenLocked(b, world, FromRootTick, m, m != null ? m.PumpNow : 0);
                 }
+                if (line != null) Info(line);
             }
             catch (Exception)
             {
@@ -924,15 +1071,21 @@ namespace McvsOffline
             object victimCharacter = b.DeathCharacter(args);
             object killer = b.DeathKiller(args);
             object victim = victimCharacter == null ? null : b.CharacterPlayer(victimCharacter);
+            object human = m.Human == null ? null : m.Human.Target;
             if (killer == null || victim == null || ReferenceEquals(killer, victim))
             {
                 m.Suicides++;   // CharacterDeathEventArgs: no inflictor means the victim's own player
+                if (human != null && victim != null && ReferenceEquals(victim, human)) m.PlayerDeaths++;
                 return;
             }
-            object human = m.Human == null ? null : m.Human.Target;
             BotRef killerBot = BotIfAI(b, m, killer), victimBot = BotIfAI(b, m, victim);
             bool playerKilled = human != null && ReferenceEquals(victim, human);
-            if (playerKilled) m.PlayerDiedAt = now;
+            if (playerKilled)
+            {
+                m.PlayerDiedAt = now;
+                m.PlayerDeaths++;
+                if (killerBot != null) m.PlayerKilledByBots++;
+            }
             if (victimBot != null)
             {
                 victimBot.Alive = false;
@@ -1068,12 +1221,33 @@ namespace McvsOffline
         /// <summary>An emote arrived on the player's World from another character than the player's own.</summary>
         private static void Seen(Bindings b, MatchState m, object args)
         {
-            if (m == null) return;
+            if (m == null)
+            {
+                seenOutsideMatch++;
+                return;
+            }
+            // Build 37: every event is counted raw, and each one that is not counted says why.
+            m.SeenRaw++;
             object character = b.EmoteEventCharacter(args);
-            object player = character == null ? null : b.CharacterPlayer(character);
-            if (player == null || b.IsMyPlayer(player)) return;
+            if (character == null)
+            {
+                m.SeenNoCharacter++;
+                return;
+            }
+            object player = b.CharacterPlayer(character);
+            if (player == null)
+            {
+                m.SeenNoPlayer++;
+                return;
+            }
+            if (b.IsMyPlayer(player))
+            {
+                m.SeenOwn++;
+                return;
+            }
             int e = b.EmoteEventEmote(args);
             if (e >= 0 && e < EmoteCount) m.Seen[e]++;
+            else m.SeenBadEmote++;
         }
 
         // ---- the gates and the send (the pump only)
@@ -1158,6 +1332,19 @@ namespace McvsOffline
                                      Start = now, NextPoll = now };
             m.GateFn = item => Gate(b, m, item, m.PumpNow);   // made once per match: the pump allocates no delegate
             m.SendFn = item => Send(b, m, item);
+            // Build 37: a subscription made before the match (a BT_Root's first tick on the client World) counts for it.
+            if (seenWorld != null && seenWorld.Target != null)
+            {
+                m.SeenSource = seenSource;
+                m.SeenHookedAt = seenHookedAt;
+                m.SeenBefore = true;
+            }
+            m.RealStart = Stopwatch.GetTimestamp();
+            m.PumpCalls0 = pumpCalls;
+            m.PumpTicks0 = pumpTicks;
+            m.HandlerCalls0 = handlerCalls;
+            m.HandlerTicks0 = handlerTicks;
+            pumpMax = handlerMax = 0;
             current = m;
             return current;
         }
@@ -1217,7 +1404,9 @@ namespace McvsOffline
             }
             m.BotsWithComponent = withComponent;
             m.BotsSeen = bots;
+            m.Pending = m.Director.Pending;
             seenWorld = null;
+            seenSource = null;
             m.WorldHooked = false;
             m.ZoneHooked = m.TokenHooked = null;
             m.Director.Queue.Clear();
@@ -1268,15 +1457,59 @@ namespace McvsOffline
             sb.Append("; broadcast on the GS ").Append(broadcast.ToString(CultureInfo.InvariantCulture)).Append(", seen on the player's World ")
               .Append(seen.ToString(CultureInfo.InvariantCulture));
             AppendCounts(sb, m.Seen);
+            // Build 37: whether (and how) the player's World was subscribed, and its raw events.
+            sb.Append("; seen hook: ");
+            if (m.SeenSource == null && m.PlayerWorldLooks == 0) sb.Append("never (no player's World from the host, no client BT_Root tick)");
+            else if (m.SeenSource == null)
+                sb.Append("never (the player's World looked for ").Append(m.PlayerWorldLooks.ToString(CultureInfo.InvariantCulture)).Append(" times, not found ")
+                  .Append(m.PlayerWorldMissing.ToString(CultureInfo.InvariantCulture)).Append(')');
+            else if (m.SeenBefore) sb.Append("subscribed before the match (").Append(m.SeenSource).Append(')');
+            else sb.Append("subscribed at +").Append(Seconds(m, m.SeenHookedAt).ToString("0.0", CultureInfo.InvariantCulture)).Append(" s (").Append(m.SeenSource).Append(')');
+            sb.Append(", client emote events ").Append(m.SeenRaw.ToString(CultureInfo.InvariantCulture)).Append(" (not counted: the player's own ")
+              .Append(m.SeenOwn.ToString(CultureInfo.InvariantCulture)).Append(", no character ").Append(m.SeenNoCharacter.ToString(CultureInfo.InvariantCulture))
+              .Append(", no player ").Append(m.SeenNoPlayer.ToString(CultureInfo.InvariantCulture)).Append(", unknown emote ")
+              .Append(m.SeenBadEmote.ToString(CultureInfo.InvariantCulture)).Append("), client BT_Root first ticks ")
+              .Append(m.ClientRootTicks.ToString(CultureInfo.InvariantCulture));
             sb.Append("; draws ").Append(d.Draws.ToString(CultureInfo.InvariantCulture)).Append(", silent ").Append(d.SilentDraws.ToString(CultureInfo.InvariantCulture));
             sb.Append("; suppressed:");
             for (int r = 0; r < ReasonCount; r++)
                 sb.Append(r == 0 ? " " : ", ").Append(ReasonNames[r]).Append(' ').Append(d.Suppressed[r].ToString(CultureInfo.InvariantCulture));
+            sb.Append("; queued at the end ").Append(m.Pending.ToString(CultureInfo.InvariantCulture));
+            // Build 37: per trigger: draws/won/sent/suppressed (won = sent + suppressed + queued at the end).
+            sb.Append("; per trigger (draws/won/sent/suppressed):");
+            bool anyTrigger = false;
+            for (int t = 0; t < TriggerCount; t++)
+            {
+                if (d.TriggerDraws[t] == 0) continue;
+                sb.Append(anyTrigger ? ", " : " ").Append(((Trigger)t).ToString()).Append(' ').Append(d.TriggerDraws[t].ToString(CultureInfo.InvariantCulture))
+                  .Append('/').Append(d.TriggerWon[t].ToString(CultureInfo.InvariantCulture)).Append('/').Append(d.TriggerSent[t].ToString(CultureInfo.InvariantCulture))
+                  .Append('/').Append(d.TriggerSuppressed[t].ToString(CultureInfo.InvariantCulture));
+                anyTrigger = true;
+            }
+            if (!anyTrigger) sb.Append(" none");
+            sb.Append("; player deaths ").Append(m.PlayerDeaths.ToString(CultureInfo.InvariantCulture)).Append(" (by bots ")
+              .Append(m.PlayerKilledByBots.ToString(CultureInfo.InvariantCulture)).Append("), deaths without a killer ").Append(m.Suicides.ToString(CultureInfo.InvariantCulture));
             sb.Append("; emote component on ").Append(m.BotsWithComponent.ToString(CultureInfo.InvariantCulture)).Append(" of ")
               .Append(m.BotsSeen.ToString(CultureInfo.InvariantCulture)).Append(" bots");
+            // Build 37: what this patch's work cost on the game thread during the match.
+            double matchSeconds = (Stopwatch.GetTimestamp() - m.RealStart) / (double)Stopwatch.Frequency;
+            sb.Append("; cost: pump ");
+            AppendCost(sb, pumpCalls - m.PumpCalls0, pumpTicks - m.PumpTicks0, pumpMax, matchSeconds);
+            sb.Append(", handlers ");
+            AppendCost(sb, handlerCalls - m.HandlerCalls0, handlerTicks - m.HandlerTicks0, handlerMax, matchSeconds);
             if (probe) sb.Append("; probe: Hello ").Append(m.ProbeHello).Append(", Laugh ").Append(m.ProbeLaugh).Append(" (probe emotes ").Append(d.Probes.ToString(CultureInfo.InvariantCulture)).Append(", counted in sent; not held by the limits, but later emotes wait for them as for any other)");
             sb.Append(" (patch 'botemotes')");
             return sb.ToString();
+        }
+
+        /// <summary>"312 calls 4.10 ms (max 0.30 ms, 0.015 ms per second of the match)".</summary>
+        internal static void AppendCost(StringBuilder sb, long calls, long ticks, long maxTicks, double matchSeconds)
+        {
+            double ms = ticks * 1000.0 / Stopwatch.Frequency, max = maxTicks * 1000.0 / Stopwatch.Frequency;
+            sb.Append(calls.ToString(CultureInfo.InvariantCulture)).Append(" calls ").Append(ms.ToString("0.00", CultureInfo.InvariantCulture))
+              .Append(" ms (max ").Append(max.ToString("0.00", CultureInfo.InvariantCulture)).Append(" ms");
+            if (matchSeconds > 0) sb.Append(", ").Append((ms / matchSeconds).ToString("0.000", CultureInfo.InvariantCulture)).Append(" ms per second of the match");
+            sb.Append(')');
         }
 
         private static void AppendCounts(StringBuilder sb, int[] counts)
@@ -1311,7 +1544,9 @@ namespace McvsOffline
                 AppendCounts(sb, counts);
                 sb.Append(", broadcast on the GS ").Append(totalBroadcast.ToString(CultureInfo.InvariantCulture)).Append(", seen on the player's World ")
                   .Append(totalSeen.ToString(CultureInfo.InvariantCulture)).Append(", suppressed ").Append(totalSuppressed.ToString(CultureInfo.InvariantCulture))
-                  .Append(" (ended matches); ").Append(settings);
+                  .Append(" (ended matches); the player's World subscribed ").Append(seenHooks.ToString(CultureInfo.InvariantCulture))
+                  .Append(" times, client emote events outside a match ").Append(seenOutsideMatch.ToString(CultureInfo.InvariantCulture))
+                  .Append(", client BT_Root first ticks ").Append(clientRootTicks.ToString(CultureInfo.InvariantCulture)).Append("; ").Append(settings);
                 return sb.ToString();
             }
         }
@@ -1328,6 +1563,9 @@ namespace McvsOffline
                 current = null;
                 closedWorld = null;
                 seenWorld = null;
+                seenSource = null;
+                seenHookedAt = clientRootTicks = seenOutsideMatch = seenHooks = 0;
+                pumpCalls = pumpTicks = pumpMax = handlerCalls = handlerTicks = handlerMax = 0;
                 matchCounter = lines = matchesClosed = 0;
                 for (int e = 0; e < EmoteCount; e++) totalSent[e] = 0;
                 totalBroadcast = totalSeen = totalSuppressed = refusedOutsidePump = 0;
@@ -1341,6 +1579,7 @@ namespace McvsOffline
             Seed = null;
             MatchPeriod = null;
             TemperamentOf = null;
+            PlayerWorld = null;
             Now = Stopwatch.GetTimestamp;
         }
 

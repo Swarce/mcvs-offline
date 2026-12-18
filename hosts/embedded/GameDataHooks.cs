@@ -2087,6 +2087,7 @@ namespace McvsOffline
             Array.Clear(roomTicks, 0, PhaseCount);
             Array.Clear(roomEntries, 0, PhaseCount);
             Array.Clear(botTicks, 0, PhaseCount);
+            roomGenerated = false;
             roomThread = thread;
             roomNumber = Interlocked.Increment(ref botRooms);
             roomBots = roomBotDepth = roomSlowLines = roomSlowest = 0;
@@ -2139,6 +2140,8 @@ namespace McvsOffline
             catch (Exception)
             {
             }
+            // Build 37: the room's bots got generated profiles (patch 'botloadout'): the template phase is our own build, named so.
+            roomGenerated = profilePart != null && profilePart.StartsWith("profile: generated", StringComparison.Ordinal);
             long total = end - roomStart;
             Interlocked.Add(ref botRoomTicks, total);
             MaxLong(ref botLongestRoomTicks, total);
@@ -2193,12 +2196,34 @@ namespace McvsOffline
                    (gameId == 0 ? "" : id == gameId ? " (the game thread)" : " (not the game thread)");
         }
 
+        /// <summary>Build 37: the room line was about a room whose bots got generated profiles (FinishRoom, from botloadout's part).</summary>
+        private static bool roomGenerated;
+
+        /// <summary>
+        /// Build 37: the name of the template phase. With patch 'botloadout' the call's operand is our own generated profile (the
+        /// player's summary and each bot's build), not the game's GetProfileTemplate: the owner's build-36 log called 1433.5 ms of our
+        /// own work "GetProfileTemplate's own work".
+        /// </summary>
+        private static string TemplatePhaseName()
+        {
+            if (roomGenerated) return "the generated profile (patch 'botloadout': the player's summary and each bot's build)";
+            int reads = roomEntries[PhaseTemplateRead], copies = roomEntries[PhaseTemplateCopy], calls = roomEntries[PhaseTemplateCall];
+            if (calls > 0 && reads == 0 && copies == 0) return "the profile template call (no read seen: the generated profile, or the hook's latch)";
+            return PhaseNames[PhaseTemplateCall];
+        }
+
         /// <summary>"1 read of a 621276-char text (175.2 ms), 1 check (3.1 ms), 7 copies (210.4 ms; fastSpawn)" and the like.</summary>
         private static string TemplateSummary()
         {
             int reads = roomEntries[PhaseTemplateRead], checks = roomEntries[PhaseTemplateCheck], copies = roomEntries[PhaseTemplateCopy];
             int calls = roomEntries[PhaseTemplateCall];
             var sb = new System.Text.StringBuilder();
+            if (reads == 0 && copies == 0 && roomGenerated)
+            {
+                sb.Append("replaced by the generated profile (").Append(calls.ToString(CultureInfo.InvariantCulture)).Append(calls == 1 ? " call" : " calls")
+                  .Append(", patch 'botloadout'; no read of the player's profile text)");
+                return sb.ToString();
+            }
             if (reads == 0 && copies == 0)
             {
                 sb.Append(calls == 0 ? "no GetProfileTemplate call" : calls.ToString(CultureInfo.InvariantCulture) + " GetProfileTemplate calls, no read seen (generated profiles, patch 'botloadout', or the hook's latch)");
@@ -2226,7 +2251,7 @@ namespace McvsOffline
             foreach (int p in order)
             {
                 if (ticks[p] * 1000.0 / Stopwatch.Frequency < minMs) continue;
-                parts.Add(PhaseNames[p] + " " + Ms(ticks[p]) + (entries == null ? "" : " (" + entries[p].ToString(CultureInfo.InvariantCulture) + ")"));
+                parts.Add((p == PhaseTemplateCall ? TemplatePhaseName() : PhaseNames[p]) + " " + Ms(ticks[p]) + (entries == null ? "" : " (" + entries[p].ToString(CultureInfo.InvariantCulture) + ")"));
             }
             return parts.Count == 0 ? "none measured" : string.Join(", ", parts.ToArray());
         }
