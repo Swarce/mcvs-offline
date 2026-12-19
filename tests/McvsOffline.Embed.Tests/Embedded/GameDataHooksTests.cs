@@ -319,7 +319,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string status = GameDataHooks.Describe();
                 Assert.Contains("; database files 4 parsed (", status);
                 Assert.Contains(" 3 restored from memory (", status);
-                Assert.Contains(" 1 files kept; json normalize ", status);
+                Assert.Contains(" 1 files kept; crm applies: 0 full (", status);
 
                 // Game_DataChanged: nothing kept is used again, and the counts start over.
                 GameDataHooks.ForgetDatabaseFiles();
@@ -327,7 +327,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.False(Load(new FileDatabase()));
                 Assert.False(Load(new FileDatabase()));
                 Assert.True(Load(new FileDatabase()));
-                Assert.Contains(" 1 files kept (1 forgotten: data changed); json normalize ", GameDataHooks.Describe());
+                Assert.Contains(" 1 files kept (1 forgotten: data changed); crm applies: ", GameDataHooks.Describe());
             }
             finally
             {
@@ -510,6 +510,166 @@ namespace McvsOffline.Embed.Tests.Embedded
             finally
             {
                 GameDataHooks.Configure(null);
+                GameDataHooks.Reset();
+            }
+        }
+
+        // ------------------------------------------------------------------------------------------------ build 39
+
+        /// <summary>
+        /// <see cref="GameDataHooks.CrmRowFor"/> with embedded.crm.indexedApply on: the first lookup of a column is the game's scan,
+        /// the second builds the map (the FIRST row per key, the game's string conversion: 2L is "2", 1.5 is "1.5", true is "True"),
+        /// a column the apply wrote into goes back to the scan, a key that converts to null or a short row makes the column a scan,
+        /// a field the table does not have is -1, a new table apply starts empty. RealCrmSpeedupTests compares it with the game's own
+        /// scan on generated tables.
+        /// </summary>
+        [Fact]
+        public void TheIndexedLookupFollowsTheGamesFirstMatchAndFallsBackToItsScan()
+        {
+            GameDataHooks.Reset();
+            try
+            {
+                GameDataHooks.ConfigureCrmSpeedups(false, true);
+                string[] fields = { "Id", "Value", "Note" };
+                object[][] rows =
+                {
+                    new object[] { "a", 1L, null }, new object[] { 2L, 2L, null }, new object[] { 1.5, 3L, null }, new object[] { true, 4L, null },
+                    new object[] { "a", 5L, null }, new object[] { "", 6L, null },
+                };
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Id", "a", 1));      // first lookup of Id: the game's scan
+                Assert.Equal(0, GameDataHooks.CrmRowFor(fields, rows, "Id", "a", 1));       // the map: the first "a"
+                Assert.Equal(1, GameDataHooks.CrmRowFor(fields, rows, "Id", "2", 1));
+                Assert.Equal(2, GameDataHooks.CrmRowFor(fields, rows, "Id", "1.5", 1));
+                Assert.Equal(3, GameDataHooks.CrmRowFor(fields, rows, "Id", "True", 1));
+                Assert.Equal(5, GameDataHooks.CrmRowFor(fields, rows, "Id", "", 1));
+                Assert.Equal(-1, GameDataHooks.CrmRowFor(fields, rows, "Id", "A", 1));      // ordinal
+                Assert.Equal(-1, GameDataHooks.CrmRowFor(fields, rows, "Missing", "a", 1)); // no such field: the game's null
+                Assert.Equal(1, GameDataHooks.CrmRowFor(fields, rows, "Id", "2", 0));       // this changer writes into Id ...
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Id", "a", 1));      // ... so Id is the game's scan from now on
+                Assert.Equal(7, GameDataHooks.CrmIndexLookupCount);                         // answered by the map ("A" included)
+                // A null key (the game's scan throws when it reaches it) or a short row: the column stays the game's scan.
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Note", "x", 1));
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Note", "x", 1));
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Note", "x", 1));
+                object[][] shortRows = { new object[] { "a", 1L }, new object[] { "b" } };
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, shortRows, "Value", "1", 2));
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, shortRows, "Value", "1", 2));
+                // A new table apply starts empty; the switch off is always the scan.
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Value", "3", 2));
+                Assert.Equal(2, GameDataHooks.CrmRowFor(fields, rows, "Value", "3", 2));
+                GameDataHooks.ConfigureCrmSpeedups(false, false);
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Value", "3", 2));
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Value", "3", 2));
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(null, rows, "Value", "3", 2));
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+            }
+        }
+
+        /// <summary>
+        /// Build 39 review (CRM finding 4): after a full apply the index keeps no table's arrays (a bot's database can be dropped),
+        /// and a map that held a much larger table is made anew instead of cleared (Clear costs its whole capacity). Finding 3: a
+        /// scan the game answered counts the rows up to the found one, or all of them.
+        /// </summary>
+        [Fact]
+        public void TheIndexKeepsNoTableAfterTheApplyAndDropsAnOversizeMap()
+        {
+            GameDataHooks.Reset();
+            try
+            {
+                GameDataHooks.ConfigureCrmSpeedups(false, true);
+                string[] fields = { "Id", "Value" };
+                Func<int, object[][]> table = n =>
+                {
+                    var t = new object[n][];
+                    for (int i = 0; i < n; i++) t[i] = new object[] { "k" + i, (long)i };
+                    return t;
+                };
+                object[][] big = table(5000), small = table(10);
+                GameDataHooks.CrmApplyBegin();
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, big, "Id", "k7", 1));
+                Assert.Equal(4999, GameDataHooks.CrmRowFor(fields, big, "Id", "k4999", 1));
+                Assert.True(GameDataHooks.CrmIndexHoldsTable);
+                Assert.Equal(5000, GameDataHooks.CrmIndexMapRows(0));
+                GameDataHooks.CrmApplyEnd();
+                Assert.False(GameDataHooks.CrmIndexHoldsTable);
+                GameDataHooks.CrmApplyBegin();
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, small, "Id", "k3", 1));
+                Assert.Equal(3, GameDataHooks.CrmRowFor(fields, small, "Id", "k3", 1));
+                Assert.Equal(-1, GameDataHooks.CrmRowFor(fields, small, "Id", "k4999", 1));   // nothing of the big table is left
+                Assert.Equal(10, GameDataHooks.CrmIndexMapRows(0));                           // made anew for 10 rows
+                GameDataHooks.CrmApplyEnd();
+                // A map near the table's size is reused (cleared), and keeps the most rows it held.
+                object[][] mid = table(8);
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, mid, "Id", "k1", 1));
+                Assert.Equal(1, GameDataHooks.CrmRowFor(fields, mid, "Id", "k1", 1));
+                Assert.Equal(10, GameDataHooks.CrmIndexMapRows(0));
+                // The rows a scan walked: up to the found row, or all of them.
+                long before = GameDataHooks.CrmRowsWalkedCount;
+                GameDataHooks.CrmRowScanned(small, small[3]);
+                Assert.Equal(before + 4, GameDataHooks.CrmRowsWalkedCount);
+                GameDataHooks.CrmRowScanned(small, null);
+                Assert.Equal(before + 14, GameDataHooks.CrmRowsWalkedCount);
+                GameDataHooks.CrmRowScanned(small, new object[] { "k3", 3L });                // an equal row that is not one of them
+                Assert.Equal(before + 24, GameDataHooks.CrmRowsWalkedCount);
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+            }
+        }
+
+        /// <summary>Look-alikes of the game's DatabaseLoaded subscribers (the hook goes by the full name and the method name).</summary>
+        public sealed class Args
+        {
+        }
+
+        public sealed class ForeignListener
+        {
+            public void PerUserDatabase_DatabaseLoaded(Args a)
+            {
+            }
+        }
+
+        /// <summary>
+        /// <see cref="GameDataHooks.BatchRefusal"/>: only the game's changer handlers and ScheduleDataTableControllers of another file
+        /// (or none) may run in a batch; a handler of another type or a static one may not. (The real handler types are checked in
+        /// RealCrmSpeedupTests.)
+        /// </summary>
+        [Fact]
+        public void OnlyKnownHandlersMayRunInABatch()
+        {
+            var foreign = new ForeignListener();
+            Action<Args> one = foreign.PerUserDatabase_DatabaseLoaded;
+            Assert.Equal("a DatabaseLoaded handler of an unknown kind (" + typeof(ForeignListener).FullName + ".PerUserDatabase_DatabaseLoaded)",
+                         GameDataHooks.BatchRefusal(one, "Design/MCVS_Meta.xlsx"));
+            Action<Args> lambda = a => { };
+            Assert.StartsWith("a DatabaseLoaded handler of an unknown kind (", GameDataHooks.BatchRefusal(lambda, "Design/MCVS_Meta.xlsx"));
+            Assert.Equal("the database has no file", GameDataHooks.BatchRefusal(one, null));
+            Assert.Equal(new[] { "Gameloft.Engine.CRMComponent", "Game.GameplayCRMComponent" }, GameDataHooks.CrmChangerHandlerTypes);
+            Assert.Equal("Gameloft.Engine.Notifications.ScheduleDataTableController`1", GameDataHooks.ScheduleControllerType);
+            // The switch off: never a batch, the new database still counted.
+            GameDataHooks.Reset();
+            Assert.False(GameDataHooks.CrmBatchBegin(new Database(), one));
+            Assert.Equal(1, GameDataHooks.CrmNewDatabaseCount);
+            GameDataHooks.ConfigureCrmSpeedups(true, false);
+            try
+            {
+                Assert.False(GameDataHooks.CrmBatchBegin(new Database(), one));
+                Assert.Equal(1, GameDataHooks.CrmBatchRefusedCount);
+                Assert.False(GameDataHooks.CrmBatchBegin(new Database(), null));
+            }
+            finally
+            {
                 GameDataHooks.Reset();
             }
         }

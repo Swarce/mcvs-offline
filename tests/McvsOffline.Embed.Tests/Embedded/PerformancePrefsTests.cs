@@ -261,18 +261,19 @@ namespace McvsOffline.Embed.Tests.Embedded
             output.WriteLine(line);
             Assert.Equal(4, engine.MaxIndex);                 // the old UNLIMITED is UNLIMITED again, not 90
             Assert.Equal(1L, settings.FpsListVersion);
-            Assert.Contains("index 2 -> 4", line);
+            // Build 39: the cap in words next to each index (the device report: "index 3 kept" said nothing).
+            Assert.Contains("index 2 (no fps cap) -> 4 (no fps cap)", line);
             Assert.Equal(new[] { "graphics.fpsListVersion=1" }, settings.Saves);
 
             // A second run (the next start) changes nothing.
-            Assert.Contains("kept", PerformancePrefs.MigrateFps(engine, settings));
+            Assert.Contains("index 4 (no fps cap) kept", PerformancePrefs.MigrateFps(engine, settings));
             Assert.Equal(1, engine.IndexWrites);
             Assert.Single(settings.Saves);
 
             // The feature off: the stock list again; 120 → 60, the marker back to 0.
             engine.Fps = Stock.ToList();
             engine.MaxIndex = 3;
-            PerformancePrefs.MigrateFps(engine, settings);
+            Assert.Contains("index 3 (fps cap 120) -> 1 (fps cap 60)", PerformancePrefs.MigrateFps(engine, settings));
             Assert.Equal(1, engine.MaxIndex);
             Assert.Equal(0L, settings.FpsListVersion);
             Assert.Contains("kept", PerformancePrefs.MigrateFps(engine, settings));
@@ -285,6 +286,19 @@ namespace McvsOffline.Embed.Tests.Embedded
             PerformancePrefs.MigrateFps(engine, settings);
             Assert.Equal(2, engine.MaxIndex);
             Assert.Equal(0L, settings.FpsListVersion);
+        }
+
+        /// <summary>Build 39: the cap an index names (0 for no limit, -1 off the list).</summary>
+        [Fact]
+        public void TheCapOfAnIndexIsInWords()
+        {
+            var list = new List<int> { 30, 60, 90, 120, -1 };
+            Assert.Equal(90, PerformancePrefs.CapOf(list, 2));
+            Assert.Equal(0, PerformancePrefs.CapOf(list, 4));
+            Assert.Equal(-1, PerformancePrefs.CapOf(list, 5));
+            Assert.Equal(" (fps cap 120)", PerformancePrefs.CapWords(list, 3));
+            Assert.Equal(" (no fps cap)", PerformancePrefs.CapWords(list, 4));
+            Assert.Equal("", PerformancePrefs.CapWords(list, -1));
         }
 
         /// <summary>Skeptic E7: keyed on the resolved list. Catches a migration that runs on the switch alone (VeryLowGPU keeps "23 60 -1").</summary>

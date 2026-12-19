@@ -56,7 +56,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.InRange(waited, 1300, 3000);
                 Assert.True(SpinWait.SpinUntil(() => dumps.Count == 1, 5000));
                 Assert.Equal(1, watchdog.Hitches);
-                Assert.Contains("1 hitches of 400 ms or more (longest " + waited + " ms)", watchdog.Describe());
+                Assert.Contains("1 hitch of 400 ms or more (longest " + waited + " ms)", watchdog.Describe());
 
                 // A second hitch: noticed and measured; no second dump (HitchDumps 1). Build 38: while it is open the status says so.
                 game.Block(1500);
@@ -271,7 +271,7 @@ namespace McvsOffline.Embed.Tests.Embedded
 
                 // Build 38: a status line's watchdog part has the readings since the previous status line; the other callers do not take it.
                 Assert.DoesNotContain("cpu since the last status line", watchdog.Describe());
-                Assert.Matches(@"; cpu since the last status line \(\d+ reads?\): MHz mean 1785/2400/\d+, lowest cap 1785/2496/3000, the game thread on cluster 7 in \d+ of \d+ reads",
+                Assert.Matches(@"; cpu since the last status line \(\d+ reads?\): MHz mean 1785/2400/\d+, lowest cap 1785/2496/3000, the game thread's CPU known in \d+ of \d+ reads?, on cluster 7 in \d+ of them",
                                watchdog.Describe(true));
                 Assert.Contains("cpu since the last status line (", watchdog.Describe(true));
 
@@ -657,7 +657,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Thread.Sleep(300);
                 Assert.DoesNotContain(notices, n => n.Contains("HITCH") || n.Contains("hitch over"));
                 Assert.Empty(hitchDumps);
-                Assert.Contains("1 hitches of 400 ms or more (1 before the probe was armed; longest ", watchdog.Describe());
+                Assert.Contains("1 hitch of 400 ms or more (1 before the probe was armed; longest ", watchdog.Describe());
 
                 Volatile.Write(ref armed, true);
                 Assert.True(SpinWait.SpinUntil(() => notices.Any(n => n.StartsWith("[watchdog] hitch probe armed: 1 hitch of 400 ms or more before", StringComparison.Ordinal)), 5000),

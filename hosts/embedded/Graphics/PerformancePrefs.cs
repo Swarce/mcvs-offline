@@ -498,7 +498,7 @@ namespace McvsOffline.Embedded.Graphics
                 if (stored.Value >= from.Count && stored.Value < resolved.Count)
                 {
                     bool marked = settings.Save(SettingsSchema.GraphicsFpsListVersionKey, target);
-                    return list + ", index " + stored.Value.ToString(CultureInfo.InvariantCulture) + " kept (already on this list), graphics.fpsListVersion " +
+                    return list + ", index " + stored.Value.ToString(CultureInfo.InvariantCulture) + CapWords(resolved, stored.Value) + " kept (already on this list), graphics.fpsListVersion " +
                            target.ToString(CultureInfo.InvariantCulture) + (marked ? "" : " not saved");
                 }
             }
@@ -507,15 +507,53 @@ namespace McvsOffline.Embedded.Graphics
                 from = ParseFpsList(ExtendedFpsList);
                 target = 0;
             }
-            else return list + ", index " + stored.Value.ToString(CultureInfo.InvariantCulture) + " kept (graphics.fpsListVersion " +
+            else return list + ", index " + stored.Value.ToString(CultureInfo.InvariantCulture) + CapWords(resolved, stored.Value) + " kept (graphics.fpsListVersion " +
                         version.ToString(CultureInfo.InvariantCulture) + ")";
             int mapped = MigrateFpsIndex(stored.Value, from, resolved);
-            string move = "index " + stored.Value.ToString(CultureInfo.InvariantCulture) + " -> " + mapped.ToString(CultureInfo.InvariantCulture);
+            string move = "index " + stored.Value.ToString(CultureInfo.InvariantCulture) + CapWords(from, stored.Value) + " -> " +
+                          mapped.ToString(CultureInfo.InvariantCulture) + CapWords(resolved, mapped);
             if (mapped != stored.Value && !engine.SetMaxFramerateIndex(mapped))
                 return list + ", " + move + " could not be written (graphics.fpsListVersion stays " + version.ToString(CultureInfo.InvariantCulture) + ")";
             bool saved = settings.Save(SettingsSchema.GraphicsFpsListVersionKey, target);
             return list + ", " + move + " (from '" + Join(from) + "'), graphics.fpsListVersion " + target.ToString(CultureInfo.InvariantCulture) +
                    (saved ? "" : " not saved");
+        }
+
+        /// <summary>
+        /// Build 39 (the device report's 5.2 item 10: the cap was logged only as "index 3"): the FPS cap an index names on a list, 0 for
+        /// no limit (the game's -1, UNLIMITED), -1 when the index is not on the list.
+        /// </summary>
+        internal static int CapOf(IList<int> values, int index)
+        {
+            if (values == null || index < 0 || index >= values.Count) return -1;
+            int v = values[index];
+            return v <= 0 ? 0 : v;
+        }
+
+        /// <summary>" (fps cap 90)", " (no fps cap)", or "" when the index is not on the list.</summary>
+        internal static string CapWords(IList<int> values, int index)
+        {
+            int cap = CapOf(values, index);
+            return cap < 0 ? "" : cap == 0 ? " (no fps cap)" : " (fps cap " + cap.ToString(CultureInfo.InvariantCulture) + ")";
+        }
+
+        /// <summary>
+        /// Build 39: the FPS cap the game uses now (its MaxFramerate index on its FPS list; 0 for no limit), -1 when not readable (no
+        /// client World yet, PC, any failure). For the watchdog's frame lines (its thread, at most every 5 s). Never throws.
+        /// </summary>
+        internal static int CurrentFpsCap()
+        {
+            try
+            {
+                if (GraphicsHooks.IsWindows) return -1;
+                IEngineGraphics engine = Engine;
+                int? index = engine.MaxFramerateIndex;
+                return index == null ? -1 : CapOf(engine.FpsValues, index.Value);
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
         }
 
         private static string Join(IList<int> values)

@@ -344,8 +344,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 game.Spawn(bots[0]);
                 game.Spawn(bots[1]);
                 string slow = McvsOffline.SlowHookCalls.Line(1);
-                Assert.Contains(" s persona Apply (it drew the match's personas) ", slow);
-                Assert.Contains(" s persona Apply ", slow.Substring(slow.IndexOf("drew the match", System.StringComparison.Ordinal)));   // the second spawn: no draw
+                // Build 39: an Apply inside a site's call is listed under it ("of which persona Apply ...").
+                Assert.Contains("persona Apply (it drew the match's personas) ", slow);
+                Assert.Contains("persona Apply ", slow.Substring(slow.IndexOf("drew the match", System.StringComparison.Ordinal)));   // the second spawn: no draw
             }
             finally
             {
@@ -623,13 +624,13 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Matches(@", Sample \d+ calls [0-9.]+ ms \(max [0-9.]+ ms, [0-9.]+ ms per second of the match\), Apply \d+ calls [0-9.]+ ms \(max [0-9.]+ ms, [0-9.]+ ms per second of the match\), " +
                            @"row/table/respawn sites \(both entry points, every World\) 32 calls [0-9.]+ ms", results);
             Assert.DoesNotContain("Player", results);
-            Assert.Contains("bot personas: 1 matches drawn (8 bots)", BotPersonaHooks.Describe());
+            Assert.Contains("bot personas: 1 match drawn (8 bots)", BotPersonaHooks.Describe());
             // The ended match's World is not reopened (its teardown): no second draw, no second line.
             int count = lines.Count;
             game.Respawn(bots[2]);
             Excel(bots[3], null);
             Assert.Equal(count, lines.Count);
-            Assert.Contains("bot personas: 1 matches drawn (8 bots)", BotPersonaHooks.Describe());
+            Assert.Contains("bot personas: 1 match drawn (8 bots)", BotPersonaHooks.Describe());
         }
 
         /// <summary>

@@ -736,8 +736,10 @@ namespace McvsOffline.Server.Services.Admin
                     SettingsSchema.BotBodyguardKey),
                   R("emotes", "Emotes", SettingsSchema.BotEmotesKey),
                   R("loadouts", "Loadouts", SettingsSchema.BotLoadoutVarietyKey, SettingsSchema.BotWeaponVarietyKey),
-                  R("loading", "Match loading", SettingsSchema.FastSpawnKey, SettingsSchema.BotGeneratedProfileKey,
-                    SettingsSchema.BotCheapUnlockKey)),
+                  // Build 39: the last two rows are experimental A/B settings, not members of Faster match start (its On preset
+                  // does not turn them on and they do not change its state).
+                  S("loading", "Match loading", null, K(SettingsSchema.FastSpawnKey), K(SettingsSchema.BotGeneratedProfileKey),
+                    K(SettingsSchema.BotCheapUnlockKey), K(SettingsSchema.CrmBatchNewDatabaseKey), K(SettingsSchema.CrmIndexedApplyKey))),
                 T("graphicsDetails", "Graphics details", KindFineTune, null,
                   R("profile", "Profile", "graphics.fullProfile"),
                   S("performancePage", "PERFORMANCE page values", "The game's PERFORMANCE page changes these too.",
@@ -816,6 +818,8 @@ namespace McvsOffline.Server.Services.Admin
                 SettingsSchema.BotLoadoutVarietyKey, "Bots wear skins and camos you own for their operator.",
                 SettingsSchema.BotWeaponVarietyKey, "Bots may use another weapon you own (changes their strength).",
                 SettingsSchema.BotCheapUnlockKey, "Unlocks the bots' operators without building every operator first.",
+                SettingsSchema.CrmBatchNewDatabaseKey, "Experimental (off for an A/B): a new bot's server cells applied once, not three times.",
+                SettingsSchema.CrmIndexedApplyKey, "Experimental (off for an A/B): server cells find their table rows through an index.",
                 SettingsSchema.SettingsMenuTrimKey, "Hides the Settings tiles that cannot work offline.",
                 SettingsSchema.SettingsMenuSameFrameKey, "Prepares the Settings menu before it is drawn, so the stock menu never flashes.",
                 SettingsSchema.SettingsMenuAboutCentreKey, "ABOUT centred below the tiles of the shorter Settings menu.",

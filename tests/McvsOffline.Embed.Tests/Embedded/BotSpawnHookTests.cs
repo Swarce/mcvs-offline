@@ -158,7 +158,10 @@ namespace McvsOffline.Embed.Tests.Embedded
             Mark(BotSpawnPatch.MarkRoomEnd);
             string line = RoomLine();
             Assert.Contains("the three GetSignature*List calls and their picks ", line);
-            // (the FedId phase is near 0 ms here: under the line's floor for a phase, so it is left out)
+            // Build 39: the FedId phase is near 0 ms here, under the line's floor for a phase: named with its count, not left out
+            // (the build-38 checklist expected it on the line).
+            Assert.Contains(", under 0.05 ms: ", line);
+            Assert.Contains("the profile's FedId (set by reflection) (3)", line.Substring(line.IndexOf(", under 0.05 ms: ", StringComparison.Ordinal)));
             int perPhase = line.IndexOf("; per phase, all bots together (", StringComparison.Ordinal);
             Assert.StartsWith("the three GetSignature*List calls and their picks ", line.Substring(line.IndexOf("): ", perPhase, StringComparison.Ordinal) + 3));
             Assert.Contains(" (CloseRoom 1 in progress: its bots so far are counted, its time is not)", mid);
@@ -192,7 +195,9 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains("; outside the bots: before the loop (RemoveExtraHumans, UpdateBotsWithRoomInfo) ", line);
             Assert.Contains(", the loop itself (Bots.Count) ", line);
             Assert.Contains(", BalanceTeams ", line);
-            Assert.Contains("; inside these: CRM table restores 0 (0.0 ms), CRM file parses 0 (0.0 ms); GC gen0 +", line);
+            Assert.Contains("; inside these: CRM table restores 0 (0.0 ms), CRM file parses 0 (0.0 ms); CRM applies 0 full (0.0 ms; 0 cells, 0 rows walked, 0 cells by index), " +
+                            "changer sets 0 (0 other cells: the game reloads, 0 the same cells: kept), new per-user databases 0 (batched 0, not batched 0), per bot 0.0 applies (0.0 ms), " +
+                            "0 cells, 0 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; GC gen0 +", line);
             Assert.Contains(" during it; a bot ", line);
             Assert.Contains(" on average, the slowest bot 3 (", line);
             Assert.EndsWith("(patch 'botspawn')", line);
@@ -379,6 +384,123 @@ namespace McvsOffline.Embed.Tests.Embedded
         public void LayersAreFoundInEverySpellingTheJsonReaderAccepts(string text, bool layers)
         {
             Assert.Equal(layers, GameDataHooks.DeclaresLayers(text));
+        }
+
+        public sealed class LookAlikeDatabase
+        {
+            public string File { get; set; } = "Design/MCVS_Meta.xlsx";
+        }
+
+        /// <summary>
+        /// Build 39: the room's line has the CRM work apart from the row copies: the full applies and their time, the cells looked up,
+        /// the rows the game's scans walked, the new per-user databases and the per-bot averages; work on another thread does not count.
+        /// </summary>
+        [Fact]
+        public void TheRoomLineHasTheCrmAppliesCellsRowsAndNewDatabasesPerRoomAndPerBot()
+        {
+            var rows = new object[10][];
+            for (int i = 0; i < rows.Length; i++) rows[i] = new object[] { "k" + i, 1L };
+            string[] fields = { "Id", "Value" };
+            Action applyOnce = () =>
+            {
+                GameDataHooks.CrmApplyBegin();
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Id", "k3", 1));   // the switch off: the game's scan
+                GameDataHooks.CrmRowScanned(rows, rows[3]);                                 // it walked 4 rows
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Id", "nope", 1));
+                GameDataHooks.CrmRowScanned(rows, null);                                    // all 10
+                Thread.Sleep(5);
+                GameDataHooks.CrmApplyEnd();
+            };
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkLoop);
+            for (int b = 0; b < 2; b++)
+            {
+                Bot(b == 0, null, () =>
+                {
+                    Assert.False(GameDataHooks.CrmBatchBegin(new LookAlikeDatabase(), (Action<object>)(o => { })));   // the switch off: counted only
+                    applyOnce();
+                    applyOnce();
+                });
+            }
+            var other = new Thread(() => applyOnce());
+            other.Start();
+            other.Join();
+            Mark(BotSpawnPatch.MarkBalance);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            string line = RoomLine();
+            Assert.Contains("; CRM applies 4 full (", line);
+            Assert.Contains(" ms; 8 cells, 56 rows walked, 0 cells by index), changer sets 0 (0 other cells: the game reloads, 0 the same cells: kept), " +
+                            "new per-user databases 2 (batched 0, not batched 0), per bot 2.0 applies (", line);
+            Assert.Contains("), 4 cells, 28 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; GC gen0 +", line);
+            lock (lines) Assert.DoesNotContain(lines, l => l.StartsWith("crm tables: CloseRoom ", StringComparison.Ordinal));   // no line was dropped
+            string status = GameDataHooks.Describe();
+            Assert.Contains("; crm applies: 5 full (", status);
+            Assert.Contains("10 cells looked up, 70 rows walked, 0 cells by index (0 index maps); changer sets 0; new per-user databases 2, batches 0 " +
+                            "(0 changer sets stored, 0 ended early), not batched 0; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false", status);
+        }
+
+        /// <summary>
+        /// Build 39: the per-event crm lines stop at their per-start limit (the build-38 log's third room had none); a room in which
+        /// some were not written gets one summary line of its CRM work.
+        /// </summary>
+        [Fact]
+        public void ARoomWhoseCrmLinesHitTheLimitGetsASummaryLine()
+        {
+            var db = new GameDataHooksTests.Database();
+            Func<double, GameDataHooksTests.Changer> make = v =>
+            {
+                var c = new GameDataHooksTests.Changer();
+                var t = new GameDataHooksTests.TableChanger { TableName = "Weapons" };
+                var f = new GameDataHooksTests.Field { FieldToChange = "Damage", IndexField = "Id" };
+                f.TableCells.Add(new GameDataHooksTests.Cell("rifle", v));
+                t.FieldChangers.Add(f);
+                c.TableChangers.Add(t);
+                return c;
+            };
+            for (int i = 0; i < GameDataHooks.CrmLineLimit - 2; i++) GameDataHooks.SameCrmChanges(db, make(i), make(i + 1));   // before the room
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkBotBegin);
+            for (int i = 0; i < 5; i++) GameDataHooks.SameCrmChanges(db, make(i), make(i + 1));    // 2 written, 3 not
+            GameDataHooks.SameCrmChanges(db, make(1), make(1));                                     // the same cells: kept (not written)
+            Mark(BotSpawnPatch.MarkBotEnd);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            string line = RoomLine();
+            Assert.Contains("changer sets 6 (5 other cells: the game reloads, 1 the same cells: kept)", line);
+            string summary;
+            lock (lines) summary = Assert.Single(lines, l => l.StartsWith("crm tables: CloseRoom 1: ", StringComparison.Ordinal));
+            Assert.StartsWith("crm tables: CloseRoom 1: 4 lines not written (the per-start limits: 40 changer lines, 80 file lines); this room: CRM table restores 0 (0.0 ms), " +
+                              "CRM file parses 0 (0.0 ms); CRM applies 0 full", summary);
+            Assert.Contains("changer sets 6 (5 other cells: the game reloads, 1 the same cells: kept)", summary);
+        }
+
+        /// <summary>
+        /// Build 39: the watchdog's context names the template phase as the room's line does (the build-38 log's said "GetProfileTemplate's
+        /// own work" for the generated profile).
+        /// </summary>
+        [Fact]
+        public void TheContextNamesTheGeneratedProfilePhaseAsTheRoomLineDoes()
+        {
+            Func<int, bool> generated = GameDataHooks.BotRoomGenerated;
+            GameDataHooks.BotRoomGenerated = room => true;
+            try
+            {
+                Mark(BotSpawnPatch.MarkRoomBegin);
+                Mark(BotSpawnPatch.MarkBotBegin);
+                Mark(BotSpawnPatch.MarkCreate);
+                Mark(BotSpawnPatch.MarkTemplate);
+                string context = GameDataHooks.SpawnContext();
+                Assert.Contains("now in: the generated profile (patch 'botloadout': the player's summary and each bot's build); ", context);
+                Assert.DoesNotContain("GetProfileTemplate's own work", context);
+                Mark(BotSpawnPatch.MarkBotEnd);
+                Mark(BotSpawnPatch.MarkRoomEnd);
+            }
+            finally
+            {
+                GameDataHooks.BotRoomGenerated = generated;
+            }
+            Assert.Equal("the profile template call (no read seen: the generated profile, or the hook's latch)", GameDataHooks.TemplatePhaseName(false, 1, 0, 0));
+            Assert.Equal("GetProfileTemplate's own work", GameDataHooks.TemplatePhaseName(false, 1, 1, 1));
         }
 
         [Fact]

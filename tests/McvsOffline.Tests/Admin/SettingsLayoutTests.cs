@@ -228,8 +228,44 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal("Matches", gameplay.Sections[0].Label);
             Assert.Contains(gameplay.Sections[0].Rows, r => r.Master == "fasterMatchStart");
             Assert.Contains(gameplay.Sections[1].Rows, r => r.Master == "dynamicBots");
-            Assert.Equal(new[] { SettingsSchema.FastSpawnKey, SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotCheapUnlockKey },
+            // Build 39: the section also holds the two experimental CRM rows (not members: see the next test).
+            Assert.Equal(new[] { SettingsSchema.FastSpawnKey, SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotCheapUnlockKey,
+                                 SettingsSchema.CrmBatchNewDatabaseKey, SettingsSchema.CrmIndexedApplyKey },
                          view.Tabs.Single(t => t.Id == "bots").Sections.Single(x => x.Id == "loading").Rows.Select(r => r.Key));
+        }
+
+        /// <summary>
+        /// Build 39 (owner decision): the two experimental CRM settings of the bot spawn are rows of Bot behaviour › Match loading,
+        /// off by default and marked experimental, members of no master (Faster match start's On preset does not turn them on and
+        /// they do not change its state), not driven by the diagnostics mode's master either.
+        /// </summary>
+        [Fact]
+        public void TheExperimentalCrmRowsAreInMatchLoadingAndNoMastersMembers()
+        {
+            foreach (string key in new[] { SettingsSchema.CrmBatchNewDatabaseKey, SettingsSchema.CrmIndexedApplyKey })
+            {
+                SettingDefinition def = SettingsSchema.Find(key);
+                Assert.True(def.Experimental, key);
+                Assert.Equal(false, def.Default);
+                Assert.Equal("restart", def.Apply);
+                Assert.StartsWith("Experimental, off by default, for a comparison in the next bug report.", def.Help);
+                Assert.Contains("Faster match start does not turn it on.", def.Help);
+                Assert.Equal(true, SettingsSchema.Describe(def)["experimental"]);
+                Assert.StartsWith("Experimental (off for an A/B): ", SettingsLayout.SummaryOf(key));
+                Assert.All(SettingsLayout.Masters, m =>
+                {
+                    Assert.DoesNotContain(m.Members, x => x.Key == key);
+                    Assert.DoesNotContain(m.Values ?? new List<string>(), v => v == key);
+                });
+            }
+            Assert.False(SettingsSchema.Describe(SettingsSchema.Find(SettingsSchema.FastSpawnKey)).ContainsKey("experimental"));
+            SettingMaster fast = SettingsLayout.FindMaster("fasterMatchStart");
+            Assert.Equal("on", SettingsLayout.StateOf(fast, Defaults(new Dictionary<string, object>
+            {
+                [SettingsSchema.CrmBatchNewDatabaseKey] = true, [SettingsSchema.CrmIndexedApplyKey] = true,
+            })));
+            LayoutTab bots = SettingsLayout.For("android").Tabs.Single(t => t.Id == "bots");
+            Assert.Equal("loading", bots.Sections.Single(x => x.Rows.Any(r => r.Key == SettingsSchema.CrmBatchNewDatabaseKey)).Id);
         }
 
         [Fact]

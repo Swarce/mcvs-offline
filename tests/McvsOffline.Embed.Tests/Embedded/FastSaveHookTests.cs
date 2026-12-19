@@ -319,6 +319,50 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 39 (the device report's §9, the privacy follow-up): every value of a request summary prints only as a length; nothing of
+        /// a value (a token, a name, a JSON body) reaches the log line or the summary. Synthetic values.
+        /// </summary>
+        [Fact]
+        public void EveryRequestSummaryValuePrintsOnlyAsALength()
+        {
+            List<string> lines = Fresh();
+            try
+            {
+                var secret = new Dictionary<string, string>
+                {
+                    ["access_token"] = "TOKEN-abcdef0123456789",
+                    ["data"] = "{\"name\":\"PlayerNameXyz\",\"credential\":\"anonymous:qwerty\"}" + Text(6000),
+                    ["fed_id"] = "fed-777-zz",
+                    ["empty"] = "",
+                };
+                var parameters = new RequestParameters();
+                foreach (var kv in secret) parameters[kv.Key] = new RequestValue(kv.Value);
+                string summary = GameDataHooks.RequestLogParameters(parameters);
+                Assert.NotNull(summary);
+                foreach (string text in new[] { summary }.Concat(lines))
+                {
+                    foreach (var kv in secret)
+                    {
+                        if (kv.Value.Length == 0) continue;
+                        Assert.DoesNotContain(kv.Value.Substring(0, Math.Min(10, kv.Value.Length)), text);
+                    }
+                    Assert.DoesNotContain("PlayerNameXyz", text);
+                    Assert.DoesNotContain("qwerty", text);
+                }
+                // Each parameter: its name, then its length as "N chars"; nothing else.
+                var m = System.Text.RegularExpressions.Regex.Match(summary, @"^\(not URL-encoded for this log line by MCVS Encore: 4 parameters, \d+ chars: (.*)\)$");
+                Assert.True(m.Success, summary);
+                string[] items = m.Groups[1].Value.Split(new[] { ", " }, StringSplitOptions.None);
+                Assert.Equal(4, items.Length);
+                foreach (string item in items) Assert.Matches(@"^(access_token|data|fed_id|empty) \d+ chars$", item);
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+            }
+        }
+
         [Fact]
         public void ShortParametersKeepTheGamesTextAndLongOnesGetTheirNamesAndLengths()
         {

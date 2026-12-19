@@ -344,6 +344,21 @@ the game, after each Save on the page and when the game goes to the background (
 the status lines carry the CPU speed of their window, a match's closing line names its map, one line per match gives the
 time of any slow bot calculation, and the page sends one short report of how it ran (load time, layout, look, frame gaps;
 nothing personal) when it closes. Not tried on a phone or on Windows yet.
+Build 39 follows a tester's build-38 logs (a Galaxy S26 Ultra at 120 Hz, issue 21). More than half of each
+bot spawn's pause was the game rebuilding each new bot's copy of its design tables several times: every part of the game in
+this app gives that copy its own server cells one after the other. Its first part times and counts that work on the
+`bots: CloseRoom` line, so the next log shows it, and adds two **experimental** settings, off by default, for a comparison
+in the next bug report (Settings › Bot behaviour › Match loading): **Apply a new bot's CRM cells once** and **Find server cell
+rows through an index**. Both give the same tables as the game in the tests; whether they shorten the pause on a phone is not
+known until someone sends logs with them off and then on. Faster match start and the diagnostics mode do not turn them on.
+Its second part fixes the logs that report found wanting: the watchdog no longer stays paused for up to 45 s after the
+settings page closes (it missed a whole bot spawn and half a minute of a match), the physics step numbers are measured to the
+microsecond instead of in 4 ms steps, the frame lines name the FPS cap, the status line comes every minute during a match (and once just after it),
+the log copies and the page's report reach bootstrap.log, and a physics setting left over from an earlier test is named
+plainly, with a one-tap **Reset physics to defaults** on the page (Settings › Advanced). A log line per match end says
+whether a cheaper second save would have been right (nothing is skipped). Two small items that were in the public logs are
+gone: the date the game asked for the notification permission, and the leaderboard bucket in request paths. Nothing new is on
+by default. Not tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

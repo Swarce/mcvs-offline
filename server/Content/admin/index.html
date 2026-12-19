@@ -2381,6 +2381,8 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     var h = d.host;
     if (h && h.missingJni && h.missingJni.length) out.push({ icon: 'warn', tint: 'rose', text: 'Missing JNI members', sub: h.missingJni.join(', ') });
     if (devOptionsOn()) out.push({ icon: 'dev', tint: 'slate', text: 'Test options are on', sub: 'Settings › Developer has a value away from its default.', fn: function () { goTab('developer'); } });
+    var pr = physicsLeft();
+    if (pr) out.push({ icon: 'warn', tint: 'amber', text: 'Physics settings left from a test', sub: pr + '. Settings › Advanced resets them.', fn: function () { goTab('advanced'); } });
     var probs = d.problems || [];
     if (probs.length) {
       out.push({ icon: 'info', tint: 'slate', text: plural(probs.length, 'warning or error', 'warnings or errors') + ' since the game started',
@@ -3057,7 +3059,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
       var k = findKey(r.key);
       if (!k) continue;
       if (k.apply === 'menu') menu = true;
-      if (t.kind === 'readonly' || !editable(k)) nodes.push(readOnlyRow(k));
+      if (t.kind === 'readonly' || !editable(k)) nodes.push(readOnlyRow(k, 'settings'));
       else nodes.push(keyRow(k, r.label, feature ? { icon: ICONS[k.key], tint: TINTS[t.id], big: true } : null, 'settings'));
     }
     if (!nodes.length) return null;
@@ -3066,7 +3068,35 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     for (var j = 0; j < nodes.length; j++) add(card, nodes[j]);
     if (sec.help) para(wrap, sec.help, 'secfoot');
     if (t.id === 'diagnostics' && sec.id === 'mode') diagnosticsNote(wrap);
+    if (t.kind === 'readonly' && sec.id === 'physics') physicsNote(wrap);
     return { menu: menu };
+  }
+
+  // Build 39: physics keys left away from their defaults by an A/B (GET settings → physicsReset): "serverMultithreaded true (default false)".
+  function physicsLeft() {
+    var pr = S.settings && S.settings.physicsReset;
+    var ds = pr && pr.differs;
+    if (!ds || !ds.length) return '';
+    var parts = [];
+    for (var i = 0; i < ds.length; i++) parts.push(String(ds[i].key).replace('embedded.physics.', '') + ' ' + ds[i].value + ' (default ' + ds[i]['default'] + ')');
+    return parts.join(', ');
+  }
+
+  // The note and its one-tap reset: it stages the defaults as edits; the normal Save writes them (they apply after a restart).
+  function physicsNote(wrap) {
+    var left = physicsLeft();
+    if (!left) return;
+    var pr = S.settings.physicsReset;
+    var box = add(wrap, el('div', 'sec'));
+    add(box, el('div', 'warnt', 'Left from a physics test: ' + left + '. It changes how the game runs and makes a bug report hard to compare. Reset them before you test.'));
+    add(add(box, el('div', 'btnrow')), btn('Reset physics to defaults', 'btn press', function () {
+      for (var i = 0; i < pr.differs.length; i++) {
+        var key = pr.differs[i].key;
+        var k = findKey(key);
+        if (k && pr.defaults.hasOwnProperty(key)) setEdit(k, pr.defaults[key]);
+      }
+      toast('Staged. Save, then restart the game.', 5000);
+    }, 'physics-reset'));
   }
 
   function diagnosticsNote(wrap) {
@@ -3215,7 +3245,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
 
   // ---- one key's row: label, one-line summary (the full help behind "More"), control, apply badge, Reset
 
-  function readOnlyRow(k) {
+  function readOnlyRow(k, list) {
     var row = el('div', 'kv ro');
     var left = add(row, el('span', 'k', k.label || k.key));
     add(left, el('small', null, k.key));
@@ -3223,6 +3253,11 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     if (v === '') v = '–';
     var span = add(row, el('span', 'v mono', v));
     span.setAttribute('id', idFor(k.key));
+    // Build 39: a staged physics reset shows its value until saved.
+    if (list) S.rows[list].push(function () {
+      var staged = S.edits.hasOwnProperty(k.key);
+      span.textContent = staged ? fmtValue(k, S.edits[k.key]) + ' (unsaved)' : v;
+    });
     return row;
   }
 
@@ -3232,7 +3267,9 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     row.setAttribute('id', 'row-' + idFor(k.key).substring(4));
     if (opts.icon) add(add(row, el('span', 'ico tint-' + (opts.tint || 'slate'))), icon(opts.icon));
     var rm = add(row, el('div', 'rm'));
-    add(rm, el('span', 'rl', label || k.label || k.key));
+    var rl = add(rm, el('span', 'rl', label || k.label || k.key));
+    // Build 39: an experimental A/B setting (off by default, no master drives it) says so on its row.
+    if (k.experimental) add(rl, el('span', 'badge warn', 'Experimental'));
     var summary = k.summary || k.help || '';
     var rs = summary ? add(rm, el('div', 'rs', summary + ' ')) : null;
     if (rs && k.help && k.help !== summary) {

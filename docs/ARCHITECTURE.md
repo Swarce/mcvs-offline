@@ -144,6 +144,29 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   handlers of all three Worlds on it in our single process (TS GameplayCRM, TS `CRMComponent` with the client's cells, GS
   GameplayCRM). `Database.Game_DataChanged` first forgets the kept files. Log: `crm tables: <file> restored from memory
   (...)`; status `database files N parsed, M restored from memory, K files kept`.
+  Build 39 (a tester's build-38 logs: per bot 4 Meta restores and 3 full applies, the applies timed nowhere): three more
+  methods, the same fingerprints on both builds. `Database.OnTableLoaded` calls `McvsCrmTables.ApplyBegin()`/`ApplyEnd()`
+  around its `ApplyCRMTableChanges(Changer)` (`GameDataHooks.CrmApplyBegin/End`: count and Stopwatch time);
+  `Database.Table.ApplyCRMTableChanges` starts with `TableApplyBegin()` and its `GetRowByFieldValue<string>(IndexField,
+  CellRefValue)` becomes `McvsCrmTables.RowFor(this, IndexField, CellRefValue, fieldIndex)`: `GameDataHooks.CrmRowFor` answers
+  from a per-thread map of the index column with `embedded.crm.indexedApply` (the first row per key, the key converted as
+  the game's `TryConvert<string>` does, `Convert.ChangeType(cell, typeof(string), InvariantCulture)`; the second lookup of a
+  column in a table apply builds it; a column the apply writes into, a null key or a short row: the game's scan), otherwise
+  -2 and the game's `GetRowByFieldValue`, whose rows walked `CrmRowScanned` counts. `PerUserDatabase.GetDatabase(string,
+  Credential, bool)`'s `DatabaseLoaded?.Invoke(args)` (the new-database branch) becomes `McvsCrmTables.RaiseLoaded(handlers,
+  args)`: with `embedded.crm.batchNewDatabase` and `GameDataHooks.CrmBatchBegin`'s yes (every handler is
+  `CRMComponent`'s or `GameplayCRMComponent`'s `PerUserDatabase_DatabaseLoaded`, which only set `Changer`, or a
+  `ScheduleDataTableController` whose own database has another file) the database's new `mcvsBatch` field is set while the
+  handlers run, and the Changer setter's new first branch stores each changer (the game's identity test kept), counts it and
+  notes whether the game would have reloaded, without the reload; in a finally `Database.McvsFlushBatch` (new) applies the
+  last changer once (`OnTableLoaded(null)` on the new database's untouched file rows, which raises `TablesLoaded`). A
+  changer with a table named like `GamepadAimAssist` (the PC build's `Database.ApplyCRMTableChanges` sets a global flag from
+  such a table) first applies what is pending and ends the batch. Settings both false by default (an A/B; not members of
+  Faster match start; the diagnostics mode does not touch them). Log: the `bots: CloseRoom` line's `CRM applies N full (…;
+  cells, rows walked, cells by index), changer sets …, new per-user databases … (batched …, not batched …), per bot …`;
+  `crm tables: <file>: a new per-user database's DatabaseLoaded handlers ran as one batch: …` or `… run one by one (not
+  batched: <reason>)` (at most 20 per start); `crm tables: CloseRoom N: <n> lines not written (…); this room: …` when the
+  per-start limits of the other crm lines hid some; status `crm applies: …`.
 - `jsonnorm` (default, build 30, Android and PC, `patcher/Patches/JsonNormPatch.cs`): `ProfileSection.IsModified`
   normalizes the saved and the current profile text (parse, recursive sort, re-serialization) and a save evaluates it twice:
   four normalizations of the ~611 KB unlock-all gameProfile per save on the game thread (3-5 s blocks on the results screen,
@@ -649,6 +672,26 @@ true under the page on Android), so the watchdog does not read the background fl
 open, and after the lease a flag still set counts as a background only after a 3 s grace; `page/report` does not renew the
 page lease; the exit copy waits for the mirror's lock only for what is left of the flush's 2000 ms; the mirror's first scan
 at a start covers the previous session's copies again.
+Build 39 part 2 (no IL change; a tester's build-38 logs): on Android the page's watchdog lease ends once the game clearly runs
+again (a match period begins, or the in-game browser is closed and the frame clock moved for 3 s; never a share lease; PC
+unchanged), and a `frames:` line says how long the watchdog was paused in its period. The step gate's summary is measured with
+Stopwatch ticks (`Environment.TickCount` moved in 4 ms steps on the tester's phone; it now only bounds the 2000 ms timeout
+loop), split by thread, with a wait histogram; `GameHooks.GameThreadLongWaits` (game-thread waits of 1 ms or more) lets the
+watchdog put each frame sample with the polls that saw such a wait or not, and the frame lines give the FPS cap
+(`PerformancePrefs.CurrentFpsCap`, Android) and the late share against it. The status line's frames part covers the time since
+the previous status line (`FrameStats` window, reset by `Describe(true)`), and status lines come every minute during a match, at
+the first minute after a match ends and in the diagnostics mode while the game is in the foreground (every 10 minutes otherwise
+after the first 10; `StatusDue`). `GameDataHooks.ShadowReuse` logs, per GS World
+gameProfile text that follows an earlier one of the same section, whether a reuse guard keyed on state (the earlier text a
+change not saved yet, under 1 s) would have reused the earlier text and whether that would have been right (shadow mode only;
+nothing is skipped). A leftover physics A/B is named in the WARN (only the differing keys), in every status line's physics
+part and on the page, which can stage the defaults (`SettingsSchema.FindResetOnly`). The mirror writes a `mirror:` line before
+each copy on demand and its state is in the status line; the page's report line and settings save lines reach bootstrap.log
+through `IAdminHostLog` (optional on the `IAdminHost`; a free-text setting value prints there as its length only,
+`SettingsApi.ShowForHost`, and server.log keeps the value). At most one diagnostics dump per start for a hitch inside a bot spawn
+room (`HitchInSpawnRoom`). On Android the page's lease ends early when a match begins and the in-game browser is closed or
+frames run again, or when the browser is closed and frames have run for 3 s. The boot trace prints a request path segment with a date-like number or a division name as its
+length only (`BootTrace.SafePath`), and the notification line no longer has the date of the ask.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

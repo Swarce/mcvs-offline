@@ -219,7 +219,11 @@ exception while you have not fought again), and on "normal" there are at most 3 
 (`embedded.bots.emoteProbe`, off: the first enemy bot of each match waves when it first appears and laughs the first time it
 kills you, for a bug report; since build 38 **Dynamic bots** off turns it off too); each applies at the next start. Since
 build 38 the bot spawn's three speedups (**Faster bot spawn**, **Lighter bot profiles**, **Quicker bot operator unlock**)
-are one switch of their own, **Faster match start** (Gameplay, on), and no longer part of **Dynamic bots**. The log gets one `[game] bots: emotes match N: ...` line at the
+are one switch of their own, **Faster match start** (Gameplay, on), and no longer part of **Dynamic bots**. Since build 39
+Settings › Bot behaviour › Match loading also has two **experimental** rows, off by default, for a comparison in a bug report
+(**Apply a new bot's CRM cells once**, `embedded.crm.batchNewDatabase`; **Find server cell rows through an index**,
+`embedded.crm.indexedApply`; patch `crmtables`, the same on Steam); Faster match start does not turn them on, and the
+`bots: CloseRoom` line times the work they change either way. The log gets one `[game] bots: emotes match N: ...` line at the
 end of a match (counts only). The patch edits `Game.dll`, which the install already redirects. Not tried on Windows yet.
 
 **Lighter bot profiles (build 36).** The `botloadout` patch (in the default set, the 28th; it needs `botspawn`) makes each
@@ -240,6 +244,11 @@ the current match, and each match ends with one `[game] physics: match N (...)` 
 the last one too; a match is the match server's World, from its creation until you leave it). The
 new `embedded.physics.stepGateMode` (`always` by default, unchanged) is for testing only; on PC every World's Havok is
 single-threaded, so `auto` never turns the gate on there.
+Since build 39 the gate's numbers are measured to the microsecond, split by thread, with a count of waits by length; a
+physics value left from such a test is named in one warning at each start and in every `[status]` line, and the MCVS Encore
+page (Home, and Settings › Advanced › Physics) offers **Reset physics to defaults** (tap it, Save, restart). The status line
+comes every minute during a match on PC too, and once just after it. The page's watchdog pause is unchanged on PC (the page is in your browser and
+the game keeps running); the early end of that pause and the FPS cap in the frame lines are Android only.
 
 **Device readings (build 34).** On Android the `[status]`, HITCH and `frames:` lines also show the phone's thermal status
 and CPU frequencies (since build 35 also each cluster's cap and the core the game thread ran on). The PC reads none of them:

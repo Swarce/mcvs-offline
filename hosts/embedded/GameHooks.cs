@@ -42,10 +42,17 @@ namespace McvsOffline
         private static int serverWorldsSingleThreaded;
         private static int physicsSteps;
         private static int physicsContended;
-        private static int physicsMaxWaitMs;
         private static int physicsTimeouts;
-        private static long physicsWaitTotalMs;   // build 30: the step gate's waits in the status line
-        private static int physicsWaits4, physicsWaits16;
+        /// <summary>Build 39 (declared before the histogram: static fields start in order): the upper bounds (ms) of the gate-wait histogram's buckets; the last bucket is everything above.</summary>
+        internal static readonly double[] WaitBucketsMs = { 0.5, 1, 2, 4, 8, 16 };
+
+        // Build 39 (the device report's 3.5 item 2: Environment.TickCount moves in 4 ms steps on the tester's phone, so build 30's
+        // summary counted every wait as 0, 4 or 8 ms): the gate summary from Stopwatch ticks, all under physicsGate.
+        private static long physicsWaitTotalTicks, physicsMaxWaitTicks;
+        private static long physicsWaits1, physicsWaits4, physicsWaits16;
+        private static readonly long[] physicsWaitThreadTicks = new long[3];   // by StepOnGameThread / StepOnOtherThread / StepThreadUnknown
+        private static readonly long[] physicsWaitHistogram = new long[WaitBucketsMs.Length + 1];
+        private static long gameThreadLongWaits;   // build 39: game-thread gate waits of 1 ms or more (the watchdog's per-frame split)
         // Build 33 (issue #21), all under physicsGate: every step in flight (entered, not yet left), those that run without the
         // gate, the multithreaded Havok worlds built so far (monotonic), and the per-thread and per-match step counters.
         private static int physicsMtWorlds;
@@ -74,6 +81,24 @@ namespace McvsOffline
 
         private const int GateOff = 0, GateAuto = 1, GateAlways = 2;
         private const int StepOnGameThread = 0, StepOnOtherThread = 1, StepThreadUnknown = 2;
+
+        /// <summary>
+        /// Build 39: the physics keys away from their defaults ("serverMultithreaded true (default false)"), set by the host at the
+        /// start; null: all are the defaults. The status line's physics part names them.
+        /// </summary>
+        public static string PhysicsNotDefaults
+        {
+            get { return physicsNotDefaults; }
+            set { physicsNotDefaults = value; }
+        }
+
+        private static volatile string physicsNotDefaults;
+
+        /// <summary>
+        /// Build 39 (the device report's item 7): game-thread gate waits of 1 ms or more so far (Stopwatch), for the watchdog's split of
+        /// its frame samples (<c>GameThreadWatchdog.GateWaitMark</c>). Lock-free read.
+        /// </summary>
+        public static long GameThreadLongWaits { get { return Interlocked.Read(ref gameThreadLongWaits); } }
 
         /// <summary>At most this many per-match "physics:" lines per process.</summary>
         internal const int PhysicsMatchLineLimit = 200;
@@ -387,7 +412,7 @@ namespace McvsOffline
                 int me = Thread.CurrentThread.ManagedThreadId;
                 int kind = StepThreadKind(me);
                 int mode = physicsGateMode;
-                int waited = -1;
+                long waitedTicks = -1;
                 bool timedOut = false;
                 // The game's trimmed mscorlib has no timed Monitor.TryEnter: the gate is an owner field under a short lock, and a
                 // waiter sleeps in Monitor.Wait(lock, remaining), which releases the lock.
@@ -410,10 +435,12 @@ namespace McvsOffline
                                 Monitor.Wait(physicsGate, left);
                             }
                             timedOut = GateBusy(mode);
-                            waited = Environment.TickCount - started;
+                            // Build 39: TickCount only bounds the timeout loop above; every number below is Stopwatch ticks.
                             long waitTicks = Stopwatch.GetTimestamp() - startedTicks;
+                            waitedTicks = waitTicks;
                             CountWait(physicsTotal[kind], waitTicks);
                             CountWait(physicsMatchStats[kind], waitTicks);
+                            CountGateWaitLocked(kind, waitTicks);
                         }
                         if (!timedOut) physicsGateOwner = me;
                     }
@@ -432,20 +459,13 @@ namespace McvsOffline
                 // From here on the step is in flight: true whatever the counting and logging below do, so that its exit runs.
                 try
                 {
-                    if (waited >= 0)
-                    {
-                        Interlocked.Increment(ref physicsContended);
-                        if (waited > physicsMaxWaitMs) physicsMaxWaitMs = waited;
-                        if (waited > 0) Interlocked.Add(ref physicsWaitTotalMs, waited);
-                        if (waited >= 4) Interlocked.Increment(ref physicsWaits4);
-                        if (waited >= 16) Interlocked.Increment(ref physicsWaits16);
-                    }
+                    if (waitedTicks >= 0) Interlocked.Increment(ref physicsContended);
                     if (timedOut)
                     {
                         int n = Interlocked.Increment(ref physicsTimeouts);
                         if (n <= 5)
                         {
-                            Warn("physics step gate: another World's physics step held it for " + waited.ToString(CultureInfo.InvariantCulture) +
+                            Warn("physics step gate: another World's physics step held it for " + TicksMs(waitedTicks, "0") +
                                  " ms; stepping without the gate (timeout " + n.ToString(CultureInfo.InvariantCulture) + ", thread " +
                                  me.ToString(CultureInfo.InvariantCulture) + ", step gate " + StepGateMode + ")");
                         }
@@ -567,6 +587,41 @@ namespace McvsOffline
             }
         }
 
+        /// <summary>
+        /// Build 39, under <see cref="physicsGate"/>: one gate wait in the summary (Stopwatch ticks): total, max, the 1/4/16 ms counts, the
+        /// thread kind's total and the histogram; a game-thread wait of 1 ms or more also moves <see cref="GameThreadLongWaits"/>.
+        /// </summary>
+        private static void CountGateWaitLocked(int kind, long ticks)
+        {
+            physicsWaitTotalTicks += ticks;
+            if (ticks > physicsMaxWaitTicks) physicsMaxWaitTicks = ticks;
+            physicsWaitThreadTicks[kind] += ticks;
+            double ms = ticks * 1000.0 / Stopwatch.Frequency;
+            if (ms >= 1)
+            {
+                physicsWaits1++;
+                if (kind == StepOnGameThread) Interlocked.Increment(ref gameThreadLongWaits);
+            }
+            if (ms >= 4) physicsWaits4++;
+            if (ms >= 16) physicsWaits16++;
+            int bucket = 0;
+            while (bucket < WaitBucketsMs.Length && ms >= WaitBucketsMs[bucket]) bucket++;
+            physicsWaitHistogram[bucket]++;
+        }
+
+        /// <summary>Tests: one gate wait of <paramref name="ms"/> on the game thread (true) or another thread, counted as a real wait is.</summary>
+        internal static void CountGateWaitForTests(bool gameThread, double ms)
+        {
+            int kind = gameThread ? StepOnGameThread : StepOnOtherThread;
+            long ticks = (long)(ms * Stopwatch.Frequency / 1000.0);
+            lock (physicsGate)
+            {
+                CountWait(physicsTotal[kind], ticks);
+                CountWait(physicsMatchStats[kind], ticks);
+                CountGateWaitLocked(kind, ticks);
+            }
+        }
+
         private static void CountWait(StepCounters c, long ticks)
         {
             c.Waits++;
@@ -677,12 +732,15 @@ namespace McvsOffline
         public static string DescribePhysics()
         {
             int worlds = physicsWorlds;
-            string text = worlds == 0
-                ? "physics: no World built yet, step gate " + DescribeGateMode()
-                : "physics: " + worlds.ToString(CultureInfo.InvariantCulture) + " Havok worlds built (" +
+            // Build 39: a leftover A/B says so in every status line (the diagnostics mode's first one included).
+            string notDefault = PhysicsNotDefaults;
+            string text = "physics: " + (notDefault == null ? "" : "(not the defaults: " + notDefault + "; reset them on the page: Settings › Advanced) ") +
+                          (worlds == 0
+                ? "no World built yet, step gate " + DescribeGateMode()
+                : worlds.ToString(CultureInfo.InvariantCulture) + " Havok worlds built (" +
                   serverWorldsSingleThreaded.ToString(CultureInfo.InvariantCulture) + " server Worlds made single-threaded, " +
                   physicsMtWorlds.ToString(CultureInfo.InvariantCulture) + " multithreaded), step gate " + DescribeGateMode() +
-                  (physicsGateMode == GateOff ? "" : ": " + DescribeGate());
+                  (physicsGateMode == GateOff ? "" : ": " + DescribeGate()));
             int match = PhysicsMatch();
             StepCounters[] total;
             StepCounters[] current = null;
@@ -704,16 +762,43 @@ namespace McvsOffline
             return text;
         }
 
-        /// <summary>"N entries, M waited (max X ms, total Y ms; A of 4 ms or more, B of 16 ms or more), T timeouts".</summary>
+        /// <summary>
+        /// "N entries, M waited (Stopwatch: max X ms, total Y ms, on the game thread G ms, on other threads O ms; A of 1 ms or more, B of 4
+        /// ms or more, C of 16 ms or more; by length: under 0.5 ms a, 0.5-1 ms b, ..., 16 ms or more g), T timeouts". Build 39: Stopwatch
+        /// ticks (build 30-38 used Environment.TickCount, which moves in 4 ms steps on some phones).
+        /// </summary>
         internal static string DescribeGate()
         {
-            return physicsSteps.ToString(CultureInfo.InvariantCulture) + " entries, " +
-                   physicsContended.ToString(CultureInfo.InvariantCulture) + " waited (max " +
-                   physicsMaxWaitMs.ToString(CultureInfo.InvariantCulture) + " ms, total " +
-                   Interlocked.Read(ref physicsWaitTotalMs).ToString(CultureInfo.InvariantCulture) + " ms; " +
-                   physicsWaits4.ToString(CultureInfo.InvariantCulture) + " of 4 ms or more, " +
-                   physicsWaits16.ToString(CultureInfo.InvariantCulture) + " of 16 ms or more), " +
-                   physicsTimeouts.ToString(CultureInfo.InvariantCulture) + " timeouts";
+            long total, max, w1, w4, w16;
+            long[] byThread = new long[3];
+            long[] histogram = new long[physicsWaitHistogram.Length];
+            lock (physicsGate)
+            {
+                total = physicsWaitTotalTicks;
+                max = physicsMaxWaitTicks;
+                w1 = physicsWaits1;
+                w4 = physicsWaits4;
+                w16 = physicsWaits16;
+                Array.Copy(physicsWaitThreadTicks, byThread, byThread.Length);
+                Array.Copy(physicsWaitHistogram, histogram, histogram.Length);
+            }
+            var sb = new System.Text.StringBuilder();
+            sb.Append(physicsSteps.ToString(CultureInfo.InvariantCulture)).Append(" entries, ")
+              .Append(physicsContended.ToString(CultureInfo.InvariantCulture)).Append(" waited (Stopwatch: max ").Append(TicksMs(max, "0.0"))
+              .Append(" ms, total ").Append(TicksMs(total, "0")).Append(" ms, on the game thread ").Append(TicksMs(byThread[StepOnGameThread], "0"))
+              .Append(" ms, on other threads ").Append(TicksMs(byThread[StepOnOtherThread], "0")).Append(" ms");
+            if (byThread[StepThreadUnknown] > 0) sb.Append(", thread not known ").Append(TicksMs(byThread[StepThreadUnknown], "0")).Append(" ms");
+            sb.Append("; ").Append(w1.ToString(CultureInfo.InvariantCulture)).Append(" of 1 ms or more, ")
+              .Append(w4.ToString(CultureInfo.InvariantCulture)).Append(" of 4 ms or more, ")
+              .Append(w16.ToString(CultureInfo.InvariantCulture)).Append(" of 16 ms or more; by length:");
+            for (int i = 0; i < histogram.Length; i++)
+            {
+                string name = i == 0 ? "under " + Number(WaitBucketsMs[0], "0.#") + " ms"
+                    : i == WaitBucketsMs.Length ? Number(WaitBucketsMs[i - 1], "0.#") + " ms or more"
+                    : Number(WaitBucketsMs[i - 1], "0.#") + "-" + Number(WaitBucketsMs[i], "0.#") + " ms";
+                sb.Append(i == 0 ? " " : ", ").Append(name).Append(' ').Append(histogram[i].ToString(CultureInfo.InvariantCulture));
+            }
+            return sb.Append("), ").Append(physicsTimeouts.ToString(CultureInfo.InvariantCulture)).Append(" timeouts").ToString();
         }
 
         /// <summary>The steps in flight now and those of them without the gate (tests).</summary>
@@ -728,6 +813,9 @@ namespace McvsOffline
             {
                 foreach (StepCounters c in physicsTotal) c.Clear();
                 foreach (StepCounters c in physicsMatchStats) c.Clear();
+                physicsWaitTotalTicks = physicsMaxWaitTicks = physicsWaits1 = physicsWaits4 = physicsWaits16 = 0;
+                Array.Clear(physicsWaitThreadTicks, 0, physicsWaitThreadTicks.Length);
+                Array.Clear(physicsWaitHistogram, 0, physicsWaitHistogram.Length);
                 physicsMtWorlds = 0;
                 physicsMatch = -1;
                 physicsMatchLines = 0;

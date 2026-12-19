@@ -57,6 +57,16 @@ namespace McvsOffline.Server.Services.Admin
         void LogsChanged();
     }
 
+    /// <summary>
+    /// Build 39 (optional, the device report's item 8: testers post bootstrap.log, and the page's lines were only in server.log): a
+    /// host whose own log is bootstrap.log takes a copy of the page's report line and the settings save lines there (bounded by the
+    /// host).
+    /// </summary>
+    public interface IAdminHostLog
+    {
+        void HostLine(string line);
+    }
+
     public sealed class AdminHostInfo
     {
         public string Platform { get; set; }          // "android", "windows", "directory"

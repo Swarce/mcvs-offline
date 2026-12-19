@@ -889,6 +889,30 @@ async function fullRun(url, jar, mode, fx) {
         'run 1: Faster match start at Custom with the lighter profiles off shows no note (' + p.text('feat-fasterMatchStart').slice(0, 200) + ')');
   await p.tap('settings-discard');
   check(/No changes/.test(p.text('settings-dirty')), 'run 1: Discard after the lighter profiles left changes');
+  // Build 39: Match loading has the two experimental rows, marked, off; Faster match start neither drives nor counts them.
+  await p.tap('tab-bots');
+  for (const key of ['embedded.crm.batchNewDatabase', 'embedded.crm.indexedApply']) {
+    const id = 'set-' + key.replace(/\./g, '-');
+    const row = p.el('row-' + key.replace(/\./g, '-'));
+    check(row && /Experimental/.test(textOf(row)) && checked(p, id) === 'false', 'run 1: Match loading has no off experimental row for ' + key);
+    check(row && !/\bdim\b/.test(row.attr('class') || ''), 'run 1: the experimental row ' + key + ' is dimmed');
+  }
+  check(/Match loading/.test(p.text('sec-bots-loading')) && /Experimental/.test(p.text('sec-bots-loading')), 'run 1: the experimental rows are not in Bot behaviour › Match loading');
+  await p.tap('set-embedded-crm-batchNewDatabase');
+  check(checked(p, 'set-embedded-crm-batchNewDatabase') === 'true', 'run 1: the batch row did not turn on');
+  await p.tap('tab-gameplay');
+  check(checked(p, 'sw-fasterMatchStart') === 'true' && !/Unsaved/.test(p.text('feat-fasterMatchStart')),
+        'run 1: an experimental row changed Faster match start (' + checked(p, 'sw-fasterMatchStart') + ', ' + p.text('feat-fasterMatchStart').slice(0, 160) + ')');
+  await p.tap('sw-fasterMatchStart');
+  await p.tap('sw-fasterMatchStart');
+  check(checked(p, 'sw-fasterMatchStart') === 'true' && /^1 unsaved change/.test(p.text('settings-dirty')),
+        'run 1: Faster match start off and on touched the experimental rows (' + p.text('settings-dirty') + ')');
+  await p.tap('tab-bots');
+  check(checked(p, 'set-embedded-crm-batchNewDatabase') === 'true' && checked(p, 'set-embedded-crm-indexedApply') === 'false',
+        'run 1: Faster match start off and on changed the experimental rows');
+  await p.tap('settings-discard');
+  check(/No changes/.test(p.text('settings-dirty')), 'run 1: Discard after the experimental row left changes');
+  await p.tap('tab-gameplay');
 
   // The Back guard on a plain switch, then Save.
   const pushesBefore = p.pushes;
@@ -1268,6 +1292,33 @@ async function windowsRun(fx) {
   fx.state.platform = 'android';
 }
 
+// Build 39 (the device report's item 6): a physics A/B left in settings.json shows on Home and in Advanced › Physics; one tap
+// stages the default, the normal Save writes it (fixtures).
+async function physicsRun(fx) {
+  fx.state.physicsServer = true;
+  const p = await new Page('run 4e (leftover physics)', fx.origin, new CookieJar()).load(fx.origin + '/_mcvs/ui/#t=' + fx.mintTicket() + '&s=settings');
+  await p.tap('nav-home');
+  check(/Physics settings left from a test/.test(p.text('home-attention')) && /serverMultithreaded true \(default false\)/.test(p.text('home-attention')),
+        'run 4e: Home has no note on the leftover physics setting (' + p.text('home-attention').slice(0, 200) + ')');
+  await p.tap('nav-settings');
+  await p.tap('tab-advanced');
+  check(/Left from a physics test: serverMultithreaded true \(default false\)/.test(p.text('sec-advanced-physics')),
+        'run 4e: Advanced › Physics has no note (' + p.text('sec-advanced-physics').slice(0, 200) + ')');
+  check(p.text('set-embedded-physics-serverMultithreaded') === 'On', 'run 4e: the physics row reads ' + p.text('set-embedded-physics-serverMultithreaded'));
+  await p.tap('physics-reset');
+  check(/^1 unsaved change/.test(p.text('settings-dirty')) && /after a restart/.test(p.text('settings-dirty')),
+        'run 4e: the reset staged ' + p.text('settings-dirty'));
+  check(/^Off \(unsaved\)$/.test(p.text('set-embedded-physics-serverMultithreaded')), 'run 4e: the staged row reads ' + p.text('set-embedded-physics-serverMultithreaded'));
+  check(fx.state.physicsServer === true, 'run 4e: the reset wrote before Save');
+  await p.tap('settings-save');
+  if (p.isShown('dialog')) await p.tap('dialog-ok', 'confirm the save');
+  check(fx.state.physicsServer === false && /No changes/.test(p.text('settings-dirty')), 'run 4e: Save did not write the default (' + p.text('settings-dirty') + ')');
+  check(!p.el('physics-reset'), 'run 4e: the reset is still offered after the save');
+  check(p.pageErrorsShown() === null, 'run 4e: page errors: ' + p.pageErrorsShown());
+  p.close();
+  log('run 4e: the leftover physics note and its reset ok');
+}
+
 // Status "client": Android's missing 'inbox' patch (banner + "Game patches" row), PC's NOT ACTIVE (banner, no row) (fixtures).
 async function clientRuns(fx) {
   fx.state.client = { storePatch: true, inboxPatch: false, notActive: null };
@@ -1371,6 +1422,7 @@ async function main() {
       await repairRun(fx);
       await windowsRun(fx);
       await clientRuns(fx);
+      await physicsRun(fx);
       await edgeRuns(fx);
       for (const v of fx.state.violations) fail('contract: ' + v);
     } finally {
@@ -1414,6 +1466,9 @@ function schema() {
       k('embedded.bots.emoteProbe', 'Bot emote test', 'bool', false, 'restart'),
       k('embedded.bots.fastSpawn', 'Faster bot spawn', 'bool', true, 'restart'),
       k('embedded.bots.generatedProfile', 'Lighter bot profiles', 'bool', true, 'restart'),
+      // Build 39: two experimental A/B rows in Match loading, no master's members.
+      k('embedded.crm.batchNewDatabase', "Apply a new bot's CRM cells once", 'bool', false, 'restart', { experimental: true }),
+      k('embedded.crm.indexedApply', 'Find server cell rows through an index', 'bool', false, 'restart', { experimental: true }),
     ] },
     { id: 'graphics', label: 'Graphics', keys: [
       k('hd.enabled', 'HD textures', 'bool', true, 'restart'),
@@ -1458,6 +1513,7 @@ function schema() {
       { key: 'port', label: 'Port', type: 'int', editable: false, value: 51780 },
       { key: 'superPassword', label: 'Super password', type: 'string', editable: false, display: '•••• (default)' },
       { key: 'crm.overlay', label: 'CRM overlay', type: 'object', editable: false, display: 'not set' },
+      { key: 'embedded.physics.serverMultithreaded', label: 'Server physics threads', type: 'bool', editable: false, apply: 'restart', value: false },
     ] },
   ];
 }
@@ -1474,13 +1530,14 @@ function fixtureLayout() {
     T('progress', 'Progress', 'feature', [S('main', null, [M('rewardsPace'), 'economy.collector.enabled', M('liveEvents', 'liveops.enabled'), M('specialEvents', 'liveops.arenaEvents'), 'unlockAll'])]),
     T('system', 'System', 'feature', [S('main', null, [M('autoBackups'), 'hd.enabled']), S('page', 'This page', ['admin.appearance', 'admin.motion'])]),
     T('bots', 'Bot behaviour', 'finetune', [S('operators', 'Operators', ['embedded.bots.distinctOperators', 'embedded.bots.duplicateOperatorChance']), S('emotes', 'Emotes', ['embedded.bots.emotes']),
-      S('loading', 'Match loading', ['embedded.bots.fastSpawn', 'embedded.bots.generatedProfile'])]),
+      S('loading', 'Match loading', ['embedded.bots.fastSpawn', 'embedded.bots.generatedProfile', 'embedded.crm.batchNewDatabase', 'embedded.crm.indexedApply'])]),
     T('economy', 'Economy', 'finetune', [S('multipliers', 'Multipliers', eco), S('crate', 'Cosmetic crate', ['economy.collector.itemsPerCrate'])]),
     T('liveops', 'Live ops', 'finetune', [S('seasons', 'Seasons', ['liveops.seasonDays', 'liveops.seasonStart', 'liveops.dailyResetHour']), S('weekly', 'Weekly events', ['liveops.modifiers', 'liveops.difficulty'])]),
     T('menus', 'Menus & codes', 'finetune', [S('codes', 'Redeem codes', ['assets.couponsEnabled', 'crm.redeemCoupons']), S('openPage', 'Opening this page', ['admin.redeemCode']), S('region', 'Region', ['geo.country'])]),
     T('diagnostics', 'Diagnostics', 'finetune', [S('logFiles', 'Log files', ['logging.fileLevel', 'gameLog.file'])]),
     T('saves', 'Backups', 'screen', [S('backups', 'Backup settings', ['storage.backups.keep', 'storage.backups.intervalMinutes'])], { screen: 'saves' }),
-    T('advanced', 'Advanced', 'readonly', [S('network', 'Network', ['port']), S('login', 'Game server login', ['superPassword']), S('store', 'Store and CRM', ['crm.overlay'])]),
+    T('advanced', 'Advanced', 'readonly', [S('network', 'Network', ['port']), S('login', 'Game server login', ['superPassword']), S('physics', 'Physics', ['embedded.physics.serverMultithreaded']),
+      S('store', 'Store and CRM', ['crm.overlay'])]),
     T('developer', 'Developer', 'developer', [S('testing', null, ['devMenu', 'embedded.bots.emoteProbe', 'gameLog.levels', 'unlocks.batchSize'])]),
   ];
   const mem = (key, on, off, extra) => Object.assign({ key, on, off, counts: true }, extra || {});
@@ -1531,6 +1588,8 @@ function startFixtures(html) {
     exportTooLarge: null, exports: [], shareTextResult: null, clipboardFails: false,
     // status "client" (absent while null): notActive (PC) or a Game.dll known to lack the 'store'/'inbox' patch.
     client: null,
+    // Build 39: embedded.physics.serverMultithreaded left true by an A/B (GET settings → physicsReset; only false may be written).
+    physicsServer: false,
   };
   for (const k in keys) if (keys[k].editable) state.values[k] = keys[k].default;
   state.boot = Object.assign({}, state.values);
@@ -1546,7 +1605,8 @@ function startFixtures(html) {
   const settingsBody = () => ({
     file: '/data/McvsOffline/settings.json', fallback: state.fallback, error: state.fallback ? 'Unexpected character at line 4, column 3' : null,
     fingerprint: '512:638000000000000000', restartPending: restartPending(),
-    groups: groups.map((g) => ({ id: g.id, label: g.label, keys: g.keys.map((k) => Object.assign({}, k, k.editable ? { value: state.values[k.key] } : {})) })),
+    groups: groups.map((g) => ({ id: g.id, label: g.label, keys: g.keys.map((k) => Object.assign({}, k, k.editable ? { value: state.values[k.key] } : {},
+      k.key === 'embedded.physics.serverMultithreaded' ? { value: state.physicsServer } : {})) })),
     presets: [
       { id: 'standard', label: 'Standard', values: { 'economy.versusCoinsMultiplier': 1, 'economy.creditsMultiplier': 1, 'economy.xpMultiplier': 1, 'economy.priceMultiplier': 1, 'crm.dailyCapMultiplier': 1 } },
       { id: 'relaxed', label: 'Relaxed', values: { 'economy.versusCoinsMultiplier': 2, 'economy.creditsMultiplier': 1, 'economy.xpMultiplier': 1, 'economy.priceMultiplier': 0.5, 'crm.dailyCapMultiplier': 1 } },
@@ -1554,6 +1614,11 @@ function startFixtures(html) {
     ],
     layout: fixtureLayout(),
     diagnosticsModeStartsLeft: null,
+    physicsReset: state.physicsServer ? {
+      differs: [{ key: 'embedded.physics.serverMultithreaded', label: 'Server physics threads', value: 'true', default: 'false' }],
+      defaults: { 'embedded.physics.serverMultithreaded': false, 'embedded.physics.clientMultithreaded': true, 'embedded.physics.stepGate': true,
+        'embedded.physics.stepGateMode': 'always', 'embedded.physics.stepGateTimeoutMs': 2000 },
+    } : null,
   });
   const caps = { openPage: true, shareFile: true, saveToDownloads: true, shareText: true, clipboard: true, toast: true, save: true, exit: true };
   const statusBody = (storage) => ({
@@ -1626,6 +1691,8 @@ function startFixtures(html) {
       const problems = [];
       for (const key of Object.keys(body.changes || {})) {
         const k = keys[key];
+        // Build 39: a reset-only physics key passes with its default only (SettingsSchema.FindResetOnly).
+        if (key === 'embedded.physics.serverMultithreaded' && body.changes[key] === false) continue;
         if (!k || !k.editable) return error(res, 400, 'not_editable', key + ' cannot be changed here.');
         const v = body.changes[key];
         const t = k.type;
@@ -1636,7 +1703,8 @@ function startFixtures(html) {
       if (problems.length) return error(res, 400, 'invalid', 'Some values are not valid.', { problems });
       const applied = [];
       for (const key of Object.keys(body.changes || {})) {
-        state.values[key] = body.changes[key];
+        if (key === 'embedded.physics.serverMultithreaded') state.physicsServer = false;
+        else state.values[key] = body.changes[key];
         applied.push({ key, apply: keys[key].apply });
       }
       return json(res, 200, { ok: true, applied, restartRequired: applied.some((a) => a.apply === 'restart'), backup: null, warnings: [], overwrittenCopy: null, settings: settingsBody() });

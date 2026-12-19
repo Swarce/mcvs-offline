@@ -32,8 +32,13 @@ namespace McvsOffline.Embedded.Admin
     /// It is also the <see cref="ISettingsMenuHost"/> of the game's Settings menu natives (docs/design/settings-menu.md §3).
     /// Every member is thread-safe and never throws. The page's one-time ticket URL is never logged.
     /// </summary>
-    internal sealed class AdminHost : IAdminHost, ISettingsMenuHost, IAdminLogCopy
+    internal sealed class AdminHost : IAdminHost, ISettingsMenuHost, IAdminLogCopy, IAdminHostLog
     {
+        /// <summary>Build 39: at most this many page lines per start in the host's log (<see cref="HostLine"/>).</summary>
+        public const int HostLineLimit = 100;
+
+        private int hostLines;
+
         /// <summary>Watchdog lease per page open and per request of the page (it pings every 10 s).</summary>
         public const int PageLeaseMs = 45000;
 
@@ -119,6 +124,29 @@ namespace McvsOffline.Embedded.Admin
             {
                 Action copy = CopyLogsSoon;
                 if (copy != null) copy();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>Build 39: the host's own log (bootstrap.log on the phone, logcat); null: <see cref="HostLine"/> does nothing.</summary>
+        public Action<string> BootstrapLine { get; set; }
+
+        /// <summary>
+        /// Build 39 (<see cref="IAdminHostLog"/>): a copy of a page line (the session report, a settings save) in the host's log, at most
+        /// <see cref="HostLineLimit"/> per start, then one line that says so. Never throws.
+        /// </summary>
+        public void HostLine(string line)
+        {
+            try
+            {
+                Action<string> write = BootstrapLine;
+                if (write == null || string.IsNullOrEmpty(line)) return;
+                int n = Interlocked.Increment(ref hostLines);
+                if (n <= HostLineLimit) write(line + " (also in server.log)");
+                else if (n == HostLineLimit + 1)
+                    write("admin: more than " + HostLineLimit.ToString(CultureInfo.InvariantCulture) + " page lines this start: the rest are in server.log only");
             }
             catch (Exception)
             {

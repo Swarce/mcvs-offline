@@ -48,8 +48,16 @@ namespace McvsOffline.Server.Services.Admin
         {
             int n = Interlocked.Increment(ref lines);
             bool logged = n <= MaxLinesPerStart;
-            if (logged) api.Log.Info(Line(call.Body, n));
-            else if (n == MaxLinesPerStart + 1) api.Log.Info("admin: page reports: more than " + MaxLinesPerStart.ToString(CultureInfo.InvariantCulture) + " this start: no more are logged");
+            string text = logged ? Line(call.Body, n)
+                : n == MaxLinesPerStart + 1 ? "admin: page reports: more than " + MaxLinesPerStart.ToString(CultureInfo.InvariantCulture) + " this start: no more are logged"
+                : null;
+            if (text != null)
+            {
+                api.Log.Info(text);
+                // Build 39: the same line in the host's log (bootstrap.log on the phone), which testers post.
+                var hostLog = api.Host as IAdminHostLog;
+                if (hostLog != null) hostLog.HostLine(text);
+            }
             if (logged)
             {
                 // Build 38: the page hides when it closes, often right before a restart or the app's move to the background.

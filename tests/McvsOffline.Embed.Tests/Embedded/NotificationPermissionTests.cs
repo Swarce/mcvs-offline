@@ -73,7 +73,9 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(McvsOffline.Embedded.Android.AndroidJni.PostNotifications, NotificationPermission.Permission);
             Assert.Equal(McvsOffline.Embedded.Android.AndroidJni.Tiramisu, NotificationPermission.MinSdk);
             Assert.Equal("allowed", NotificationPermission.Describe(NotificationDecision.Granted, 36, 35, null));
-            Assert.Contains("asked once on 2026-10-01T00:00:00Z", NotificationPermission.Describe(NotificationDecision.AlreadyAsked, 36, 35, "2026-10-01T00:00:00Z"));
+            // Build 39: no date in the line (the logs testers post are public).
+            Assert.Contains("not allowed (asked once); ", NotificationPermission.Describe(NotificationDecision.AlreadyAsked, 36, 35, "2026-10-01T00:00:00Z"));
+            Assert.DoesNotContain("2026", NotificationPermission.Describe(NotificationDecision.AlreadyAsked, 36, 35, "2026-10-01T00:00:00Z"));
             Assert.Contains("targets API 29", NotificationPermission.Describe(NotificationDecision.TargetBelow33, 36, 29, null));
             Assert.Contains("Android 12", NotificationPermission.Describe(NotificationDecision.NotNeeded, 31, 29, null));
         }
@@ -126,7 +128,8 @@ namespace McvsOffline.Embed.Tests.Embedded
             again.Run();
             Assert.Equal(1, platform.Requests);
             Assert.Contains("AlreadyAsked", again.Outcome);
-            Assert.Contains("asked once on 2026-10-28T12:00:00Z", again.Describe());
+            Assert.Contains("asked once)", again.Describe());
+            Assert.DoesNotContain("2026-10-28", again.Describe());
             platform.IsGranted = true;
             Assert.Equal("allowed", again.Describe());
         }

@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for the owner's answer on build 38 (December 2026, on `wip/b38`): the once-only turn-off of a stored `dataDiagnostics: true` stays ("Keep the switch-off"); see "Decided by the owner" under "Review fixes (after part 2)". Build 38's checks (December 2026, on `wip/b38`, stacked on build 37's PR #27): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 38, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 38 as a whole". Build 38's review fixes (December 2026, on `wip/b38`): two reviews of build 38; fixed: the page's report no longer renews the watchdog's page lease (it kept the watchdog paused through a Save now's game save), the in-game browser's own pause of the game's activity is no longer logged as a background (after a lease a flag still set counts only after 3 s), the report's frame gaps skip the time the page was hidden, the exit's copy waits only for what is left of its 2000 ms, a copy on demand whose lock was busy is retried, the previous start's Downloads copies are scanned again at the next start, the watchdog's snapshot no longer waits for the bot hooks' lock, a match closed by the next one gets its slow-hook line, the report's error text drops separators and bidi controls, a hitch's forced CPU read stays out of the status window, the emote test alone no longer marks Dynamic bots Unsaved, Faster match start at Custom notes the missing skins, wording and checklist fixes; the `dataDiagnostics` turn-off is left for the owner to confirm; no IL change, no new default; not tried on a device; see "Review fixes (after part 2)" under "Build 38". Build 38 part 2 (December 2026, on `wip/b38`): the rest of the build-37 log's fixes: the Downloads copies are also made at once by the exit's "flush the logs" step, after each settings Save and at the start of each pause (each start's last seconds were missing there); each status line has the CPU of its window (mean MHz, lowest cap, the game thread's share on the fastest cluster); a match's closing line names its level; one `bots: slow hook calls match N` line gives the time and kind of any single bot hook call of 8 ms or more; the watchdog sees a background that began while the page was open; the page sends one session report when it hides (boot times, layout, look, the blur's `@supports`, errors, frame gaps), logged as one line; `(1 in progress)` on an open hitch; the R3-A spike line is gone and a listener fault is written once to logcat; the docs prefer the Downloads files to a logcat; no IL change, no new default; the owner reports that build 37's page looks fine and performs well; not tried on a device; see "Build 38" and "Build 38 as a whole". Build 38 part 1 (December 2026, on `wip/b38`, stacked on build 37's PR #27): the owner decided "Keep spawn speedups on": Dynamic bots now controls only how bots play (off also turns the emote test off), and the three spawn speedups (`fastSpawn`, `generatedProfile`, `cheapUnlock`) are a master of their own, Faster match start (Gameplay › Matches, on; no migration); the bot log fixes of the owner's build-37 log (`bot lives` counted per death, the operators line from one look at the match end, the probe's merc at the send, a tick cost line with personalities off, the pump's lock wait apart, a STALL inside a bot spawn says so, wordings); `embedded.bots.dataDiagnostics` off by default (a stored true of builds 36-37 turned off once); two more marks in the bot spawn (`botspawn` IL); the owner reports that build 37's page looks fine and performs well; not tried on a device; see "Build 38". Build 37's checks (December 2026, on `wip/b37`, stacked on build 36's PR #26): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 37, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 37 as a whole". Build 37's review fixes: two reviews of build 37; fixed: a page loaded before the game's own settings save could overwrite another page session's save (the remembered fingerprints are now dropped at every write of the page), the settings tabs stayed live over the repair panel, a master that needs one that is off showed its switch on, the bars on 254-286 px screens get tight (a one-line Save bar), the import file's Check result scrolls into view, the desktop sidebar follows the glass rules, the PC kit's `status` and `--help` name the build, a slow bot's line names the generated profile, and wording and docs nits ("Automatic", "Restart · N", Home › Details); no IL change, no new default; not tried on a device; see "Review fixes (after part 3)" under "Build 37". Part 3: the fixes from the owner's build-36 log: the emote "seen on the player's World" count now subscribes the player's World from the host (the owner saw the ally Thanks and heard enemy voice lines; the log said 0), with a subscription line, the raw client events and why any was not counted, per-trigger draws, wins, sends and suppressions and the player's deaths; per-match cost counters (calls and time, no allocation) for `botpersona`'s tick, Sample, Apply and sites, the emote pump and handlers and `botmercs`' hooks, to find why combat frames were slower than build 34; the duplicate grant logged; no false STALL in the background (Android sets only `Interrupted`); the Downloads copies recreate a vanished folder; the data line finds bare component names; no false "edited outside the page" after the game's own settings save; a failed store purchase is one line, not an exception report; `respawns` is `OnRespawn hook calls` next to `bot lives`, the template phase is named after the generated profile; no IL change, no new default (`dataDiagnostics` stays true until a log shows the corrected line); not tried on a device; see "Build 37", part 3 and "Build 37 as a whole". Part 2: the settings page is rewritten in the owner's "Liquid glass, redesigned" look from the server's new layout (glass header, navigation, Save bar and dialogs over solid content; Home with the status at a glance; the four feature tabs with master switches such as Dynamic bots that turn several keys on or off in one Save, Custom when a part leaves its preset, and the fine-tune tabs with "No effect while … is off"; Saves, Logs and More keep everything the old page did; Glass, Frosted or Solid and the Motion choice are saved as settings; layouts for the game's landscape browser, a phone in portrait and a desktop; light and dark from the device; the page limit is now 256 KB); checked with the smoke harness against a live server and in a headless browser at five sizes, not on a device; see "Build 37", part 2. Part 1: the owner decided that the current builds are release builds, so the build number is now the version: everything a person sees says "MCVS Encore build 37" (the page's Status and About, the log start lines, the PC kit, save exports), machine fields carry "37", nothing says "dev", the assembly versions are unchanged, and old "0.1.0-dev" saves, install manifests and log lines are still read; the server also serves the layout of the owner's chosen settings-page redesign ("Liquid glass, redesigned": four feature tabs with master switches such as "Dynamic bots", fine-tune tabs, Advanced grouped, a Developer tab; no key renamed or removed) and two new page keys, `admin.appearance` and `admin.motion`; the page itself is rewritten in part 2; not tried on a device; see "Build 37". Build 36's checks (December 2026, on `wip/b36`): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status with 28 patches, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 36 as a whole". Build 36's review fixes: two reviews of the four parts; fixed: the match's duplicate bot now leaves the player's operator at its next death (it could keep or even take it), a dead bot without a character re-picks once per death instead of once per match, no phantom operators line after a match ended, part 4's DefaultProfile check fails closed when it throws, the personas no longer move the difficulty row's cover, target choice and strafe delay nor (biased low) the strafe speed, a game write between two persona sites is kept, the "killed the player" emote waits once the player fights again after respawning, a selection of `botloadout` without `botspawn` (or `botemotes` without `botpersona`) is refused up front; docs no longer claim the same average strength beyond the aim; not tried on a device; see "Review fixes (after part 4)" under "Build 36". Build 36 part 4: a fourth new default patch, `botloadout` (Game.dll, Android and PC; needs `botspawn`), makes each bot's profile from the game's own `DefaultProfile.tx` plus only what a bot uses of the player's (merc entries with level and Xp, mods, weapons, accessories, gear slots and the gears they use, MMR, trophies, Xp, division, league; summarized once per room from the live profile with the game's own converter; no owned signatures; skins and camos drawn from the player's owned ones; the displayed operators unlocked without the game's build of every merc), checked per room at run time with build 35's copy as the fallback (reason on the `bots: CloseRoom` line); settings `embedded.bots.generatedProfile` (true), `loadoutVariety` (true), `weaponVariety` (false), `cheapUnlock` (true); estimated, not measured: the bot-spawn stall about 2.3-3.2 s, still a multi-second freeze; not tried on a device; see "Build 36" and "Build 36 as a whole". Build 36 part 3: a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; since the review fixes the row's cover, target choice and strafe delay are kept and no style changes the strafe speed; the behaviour knobs' effect on strength is not measured; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team, in every mode; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), makes every bot prefer an operator no other player of the match plays (the player's included), within the game's own filters and class cap (a short pool or the class cap can still give a shared one), with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for the owner's answer on build 39 (December 2026, on `wip/b39`): the `[exit]` history keeps its times ("Keep exit times"); see "Decided by the owner" under "Review fixes (after part 2)" in "Build 39". Build 39's checks (December 2026, on `wip/b39`, stacked on build 38's PR #28): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 39, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 39 as a whole". Build 39's review fixes (December 2026, on `wip/b39`): two reviews of build 39 (the CRM changes, part 2's diagnostics), no bug found; fixed: the docs name the batch's assumption (no other thread sets a new database's Changer during the event) and every difference of a failing final apply, the batch line says `the last changer is applied once now`, a scan's rows are counted with a reference loop (about 2-3 % of a scan on the development machine, on the scan side only), the index keeps no table after a full apply and drops a map sized for a much larger table, the CRM test compares the TablesLoaded count, the page's lease ends at a match start only with the browser closed or frames running (no false background line behind an open browser), a status line at the first minute after a match, the diagnostics mode's minute only in the foreground, free-text setting values print as their length in bootstrap.log, the 100 ms cap is called inferred, the staged physics row reads `Off (unsaved)` and text values come unquoted; no IL change, no new default; left for the owner: the `[exit]` history's times; not tried on a device; see "Review fixes (after part 2)" under "Build 39". Build 39 part 2 (December 2026, on `wip/b39`): the rest of the build-38 device report's list, no IL change and nothing new on by default: on Android the page's watchdog lease ends once the game runs again (a match begins, or the browser is closed and frames run for 3 s; never a share lease; PC unchanged), the step gate's summary in Stopwatch ticks per thread with a wait histogram and each frame sample split by game-thread gate waits (for a later stepGateMode auto A/B), the FPS cap in words and the late share against it, the status line's frames part since the last status line and a status line every minute during a match, a shadow-mode line per match-end save (would a reuse keyed on state have been right; nothing skipped), a leftover physics A/B named in the WARN, the status and the page with a one-tap reset to the defaults, the mirror's and the page's lines in bootstrap.log, at most one dump per start for a hitch inside a bot spawn, the notification date and the leaderboard bucket out of the logs; not tried on a device; see "Build 39" (part 2 and "Build 39 as a whole"). Build 39 part 1 (December 2026, on `wip/b39`, stacked on build 38's PR #28): from a third-party tester's build-38 logs (issue 21), every full CRM apply of a bot spawn is timed and counted on the `bots: CloseRoom` line (applies, cells, rows walked, changer sets, new per-user databases, per room and per bot), small phases are named, the watchdog's context names the generated profile, a room whose crm lines hit their limit gets a summary; the owner decided that the CRM chain may change only behind settings that are off by default, not turned on by the diagnostics mode and not members of Faster match start: two experimental settings, `embedded.crm.batchNewDatabase` (a new per-user database's changers applied once) and `embedded.crm.indexedApply` (rows found through an index), `crmtables` IL on both builds, tested equal to the game's on the real engines; no device effect claimed; not tried on a device; see "Build 39". Build 38, the owner's answer (December 2026, on `wip/b38`): the once-only turn-off of a stored `dataDiagnostics: true` stays ("Keep the switch-off"); see "Decided by the owner" under "Review fixes (after part 2)". Build 38's checks (December 2026, on `wip/b38`, stacked on build 37's PR #27): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 38, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 38 as a whole". Build 38's review fixes (December 2026, on `wip/b38`): two reviews of build 38; fixed: the page's report no longer renews the watchdog's page lease (it kept the watchdog paused through a Save now's game save), the in-game browser's own pause of the game's activity is no longer logged as a background (after a lease a flag still set counts only after 3 s), the report's frame gaps skip the time the page was hidden, the exit's copy waits only for what is left of its 2000 ms, a copy on demand whose lock was busy is retried, the previous start's Downloads copies are scanned again at the next start, the watchdog's snapshot no longer waits for the bot hooks' lock, a match closed by the next one gets its slow-hook line, the report's error text drops separators and bidi controls, a hitch's forced CPU read stays out of the status window, the emote test alone no longer marks Dynamic bots Unsaved, Faster match start at Custom notes the missing skins, wording and checklist fixes; the `dataDiagnostics` turn-off is left for the owner to confirm; no IL change, no new default; not tried on a device; see "Review fixes (after part 2)" under "Build 38". Build 38 part 2 (December 2026, on `wip/b38`): the rest of the build-37 log's fixes: the Downloads copies are also made at once by the exit's "flush the logs" step, after each settings Save and at the start of each pause (each start's last seconds were missing there); each status line has the CPU of its window (mean MHz, lowest cap, the game thread's share on the fastest cluster); a match's closing line names its level; one `bots: slow hook calls match N` line gives the time and kind of any single bot hook call of 8 ms or more; the watchdog sees a background that began while the page was open; the page sends one session report when it hides (boot times, layout, look, the blur's `@supports`, errors, frame gaps), logged as one line; `(1 in progress)` on an open hitch; the R3-A spike line is gone and a listener fault is written once to logcat; the docs prefer the Downloads files to a logcat; no IL change, no new default; the owner reports that build 37's page looks fine and performs well; not tried on a device; see "Build 38" and "Build 38 as a whole". Build 38 part 1 (December 2026, on `wip/b38`, stacked on build 37's PR #27): the owner decided "Keep spawn speedups on": Dynamic bots now controls only how bots play (off also turns the emote test off), and the three spawn speedups (`fastSpawn`, `generatedProfile`, `cheapUnlock`) are a master of their own, Faster match start (Gameplay › Matches, on; no migration); the bot log fixes of the owner's build-37 log (`bot lives` counted per death, the operators line from one look at the match end, the probe's merc at the send, a tick cost line with personalities off, the pump's lock wait apart, a STALL inside a bot spawn says so, wordings); `embedded.bots.dataDiagnostics` off by default (a stored true of builds 36-37 turned off once); two more marks in the bot spawn (`botspawn` IL); the owner reports that build 37's page looks fine and performs well; not tried on a device; see "Build 38". Build 37's checks (December 2026, on `wip/b37`, stacked on build 36's PR #26): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 37, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 37 as a whole". Build 37's review fixes: two reviews of build 37; fixed: a page loaded before the game's own settings save could overwrite another page session's save (the remembered fingerprints are now dropped at every write of the page), the settings tabs stayed live over the repair panel, a master that needs one that is off showed its switch on, the bars on 254-286 px screens get tight (a one-line Save bar), the import file's Check result scrolls into view, the desktop sidebar follows the glass rules, the PC kit's `status` and `--help` name the build, a slow bot's line names the generated profile, and wording and docs nits ("Automatic", "Restart · N", Home › Details); no IL change, no new default; not tried on a device; see "Review fixes (after part 3)" under "Build 37". Part 3: the fixes from the owner's build-36 log: the emote "seen on the player's World" count now subscribes the player's World from the host (the owner saw the ally Thanks and heard enemy voice lines; the log said 0), with a subscription line, the raw client events and why any was not counted, per-trigger draws, wins, sends and suppressions and the player's deaths; per-match cost counters (calls and time, no allocation) for `botpersona`'s tick, Sample, Apply and sites, the emote pump and handlers and `botmercs`' hooks, to find why combat frames were slower than build 34; the duplicate grant logged; no false STALL in the background (Android sets only `Interrupted`); the Downloads copies recreate a vanished folder; the data line finds bare component names; no false "edited outside the page" after the game's own settings save; a failed store purchase is one line, not an exception report; `respawns` is `OnRespawn hook calls` next to `bot lives`, the template phase is named after the generated profile; no IL change, no new default (`dataDiagnostics` stays true until a log shows the corrected line); not tried on a device; see "Build 37", part 3 and "Build 37 as a whole". Part 2: the settings page is rewritten in the owner's "Liquid glass, redesigned" look from the server's new layout (glass header, navigation, Save bar and dialogs over solid content; Home with the status at a glance; the four feature tabs with master switches such as Dynamic bots that turn several keys on or off in one Save, Custom when a part leaves its preset, and the fine-tune tabs with "No effect while … is off"; Saves, Logs and More keep everything the old page did; Glass, Frosted or Solid and the Motion choice are saved as settings; layouts for the game's landscape browser, a phone in portrait and a desktop; light and dark from the device; the page limit is now 256 KB); checked with the smoke harness against a live server and in a headless browser at five sizes, not on a device; see "Build 37", part 2. Part 1: the owner decided that the current builds are release builds, so the build number is now the version: everything a person sees says "MCVS Encore build 37" (the page's Status and About, the log start lines, the PC kit, save exports), machine fields carry "37", nothing says "dev", the assembly versions are unchanged, and old "0.1.0-dev" saves, install manifests and log lines are still read; the server also serves the layout of the owner's chosen settings-page redesign ("Liquid glass, redesigned": four feature tabs with master switches such as "Dynamic bots", fine-tune tabs, Advanced grouped, a Developer tab; no key renamed or removed) and two new page keys, `admin.appearance` and `admin.motion`; the page itself is rewritten in part 2; not tried on a device; see "Build 37". Build 36's checks (December 2026, on `wip/b36`): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status with 28 patches, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 36 as a whole". Build 36's review fixes: two reviews of the four parts; fixed: the match's duplicate bot now leaves the player's operator at its next death (it could keep or even take it), a dead bot without a character re-picks once per death instead of once per match, no phantom operators line after a match ended, part 4's DefaultProfile check fails closed when it throws, the personas no longer move the difficulty row's cover, target choice and strafe delay nor (biased low) the strafe speed, a game write between two persona sites is kept, the "killed the player" emote waits once the player fights again after respawning, a selection of `botloadout` without `botspawn` (or `botemotes` without `botpersona`) is refused up front; docs no longer claim the same average strength beyond the aim; not tried on a device; see "Review fixes (after part 4)" under "Build 36". Build 36 part 4: a fourth new default patch, `botloadout` (Game.dll, Android and PC; needs `botspawn`), makes each bot's profile from the game's own `DefaultProfile.tx` plus only what a bot uses of the player's (merc entries with level and Xp, mods, weapons, accessories, gear slots and the gears they use, MMR, trophies, Xp, division, league; summarized once per room from the live profile with the game's own converter; no owned signatures; skins and camos drawn from the player's owned ones; the displayed operators unlocked without the game's build of every merc), checked per room at run time with build 35's copy as the fallback (reason on the `bots: CloseRoom` line); settings `embedded.bots.generatedProfile` (true), `loadoutVariety` (true), `weaponVariety` (false), `cheapUnlock` (true); estimated, not measured: the bot-spawn stall about 2.3-3.2 s, still a multi-second freeze; not tried on a device; see "Build 36" and "Build 36 as a whole". Build 36 part 3: a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; since the review fixes the row's cover, target choice and strafe delay are kept and no style changes the strafe speed; the behaviour knobs' effect on strength is not measured; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team, in every mode; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), makes every bot prefer an operator no other player of the match plays (the player's included), within the game's own filters and class cap (a short pool or the class cap can still give a shared one), with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
 the build-34 log found wanting: a `[status]` line (and the logs flushed) at each pause (the app going to the background, the MCVS
 Encore page), the first HITCH snapshot's busiest threads (a CPU baseline), the `[exit]` times in UTC with a `Z`, a bootstrap.log
 line and a status count for every exception report written, one `patch witnesses:` line naming `botmove`, `crmtables`, `jsonnorm`,
@@ -77,6 +77,551 @@ HD texture probe and a Windows test kit for the Steam version. Build 11 installs
 version into the game's own data. Build 12 accepts a full ASTC data pack with 2,215 PC textures in it: **device test 9:
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
+
+## Build 39 (December 2026): the bot spawn's CRM work timed and counted, and two experimental settings for its A/B (part 1); the diagnostics of the next A/B: the page's lease, the gate summary, the frame lines, the status cadence, the match-end save's shadow mode, the leftover physics A/B, the log copies in bootstrap.log, the dump budget, two privacy fixes (part 2); the review fixes
+
+On `wip/b39` (`McvsVersion.Build` is `39`; it starts from `wip/b38` = build 38 at `c78cadb`, open as PR #28, stacked on #27,
+#26, #25, #24 and #23). Part 1 follows the ranked build-39 list of a device report on a third-party tester's build-38 logs
+(a Galaxy S26 Ultra at 120 Hz, two starts of three matches each, posted on GitHub issue 21; the report is kept outside the
+repository, and nothing of the logs is copied here): its item 4's CRM part and two of its spawn-line fixes, then items 1 and
+2. Part 2 follows the rest of the list (items 3 to 9 and the privacy follow-ups). Nothing here is tried on a phone or on
+Windows yet, and no device effect is claimed.
+
+**Decided by the owner (build 39).** In build 31 the owner chose to time the CRM chain of a bot's spawn, not change it,
+because each changer set may matter to the `DatabaseLoaded` listeners. Build 39 may change it **only behind settings that are
+off by default**, so the next device logs can compare (an A/B). The diagnostics mode must not turn them on (the A/B stays
+clean). The page shows them in Bot behaviour › Match loading as clearly marked experimental rows that are **not members of
+Faster match start** (its On preset does not turn them on and its state does not change). All three are done that way.
+
+### Part 1: the bot spawn
+
+**Why.** The tester's six rooms took 855-902 ms each for 7 bots; the three `GetSignature*List` calls and their picks were
+460-513 ms of each (52-59 %). Three of the five thread dumps caught the game thread in this chain: `CreateBotWithProfile` →
+`GetSignatureBackgroundsList` → `PlayerProfileComponent.GetDatabase` → `PerUserDatabase.GetDatabase` → a
+`PerUserDatabase_DatabaseLoaded` handler → `Database.set_Changer` → `Database.Load` → `OnTableLoaded` →
+`Table.ApplyCRMTableChanges` (two of the three samples in the linear `GetRowByFieldValue` scan). Per room the log has 42
+MCVS_Meta restores and 14 "got other CRM cells" lines, the same in all six rooms. What the build-38 logging could not show:
+- the full CRM applies were timed nowhere; the room line's `CRM table restores` (8-14 % of the room) are only the row copies;
+- the crm lines stop at their per-start limits (40 changer lines, 80 file lines): the third room of each start had none;
+- the watchdog's spawn context named the template phase "GetProfileTemplate's own work" in rooms with generated profiles;
+- the FedId phase (build 38) was on no room line: phases under 0.05 ms were dropped silently, although build 38's checklist
+  asked testers to look for it.
+
+**The chain, derived again** (the b33 Android 1.17.32 and b35 Steam 1.17.30 decompiles, read-only; the tester's log):
+- `PerUserDatabase.GetDatabase(path, credential, acceptInvalid)` (identical on both builds): for a new key, `new Database()`,
+  `database.File = path` (its `Load`: the first restore; the Changer is null, so no cells), `databases[key] = database`, then
+  `DatabaseLoaded?.Invoke(new DatabaseLoadedArgs(database, credential))`. The event is static, so in our single process the
+  handlers of every World run on the bot's database.
+- The subscribers in every assembly of both builds (a search for `add_DatabaseLoaded`: only Game.dll and Gameloft.Engine.dll):
+  `CRMComponent.PerUserDatabase_DatabaseLoaded` (`Changer = GetChanger(CrmConfig?.RawGameParameters, File)`),
+  `GameplayCRMComponent.PerUserDatabase_DatabaseLoaded` (the GS: the server settings' cells; a client: its `databaseOverrides`,
+  an empty changer when there are none) and `ScheduleDataTableController<T>.PerUserDatabase_DatabaseLoaded`. The two CRM
+  handlers only set `Changer`; neither reads a table.
+- `Database.Changer`'s setter: for a different object, the old or the new changer has table changers → reload; from null it
+  applies in place (`OnTableLoaded`), otherwise `Load(File)` (a restore from memory since build 31) and a full apply, then
+  `TablesLoaded`.
+- So per bot: restore 1 (the new database), an empty changer (no reload; build 30's "same cells" check returns before its line
+  when one side is empty), the 29-table GS set (restore 2 and an apply; no line, for the same reason), the player's 28-table
+  set (`tables 29 -> 28`, restore 3, an apply), the GS set again (`tables 28 -> 29`, restore 4, an apply): 4 restores, 3 full
+  applies, and the last state is the GS set's, as on Gameloft's own servers. The log's per-bot timeline matches it.
+- `ScheduleDataTableController` (Gameloft.Engine; `GameNotificationComponent.RuleSetController` and
+  `NotificationAuthorityComponent.Controller`) subscribes in its constructor. Its handler acts only when its own database has
+  the same file (`Database != null && database.File == Database.File`): then `SetDatabase(newDb)` (it subscribes the new
+  database's `TablesLoaded`) and a typed `GetTable` of the new database's rows, during the event, and later
+  `RefreshRuleSet`, whose writes into the notification configs depend on the order of what it saw. Its file is
+  `DatabasePath` from the component's template data, which is not in the repository; the tester's log shows
+  `Design/MCVS_Notifications.xlsx` parsed once as a new database at boot and never again, so it most likely watches that file
+  (inferred). Whatever it watches, the batch below is never used for a database whose file a controller watches.
+- One more side effect, PC only: Steam's `Database.ApplyCRMTableChanges(CRMDatabaseChanger)` sets the global
+  `GameApplication.IsDisableGamepadAimAssist` from any changer table whose name contains `GamepadAimAssist`. No CRM document of
+  this server has such a table (repository search), but the batch guards it anyway (below).
+
+**What changed.**
+- *(a) The CRM work on the room line* (`hosts/embedded/GameDataHooks.cs`; IL below). Every full CRM apply
+  (`Database.OnTableLoaded`'s `ApplyCRMTableChanges(Changer)`) is counted and timed with Stopwatch ticks; every row lookup of
+  `Table.ApplyCRMTableChanges` is counted with the rows the game's scan walked (up to the row it found, or all of them; a map
+  build counts its rows); every changer set, every new per-user database and every batch is counted. The `bots: CloseRoom`
+  line gets one part after the row copies: `CRM applies 21 full (35.2 ms; 4410 cells, 123456 rows walked, 0 cells by index),
+  changer sets 28 (14 other cells: the game reloads, 7 the same cells: kept), new per-user databases 21 (batched 0, not
+  batched 0), per bot 3.0 applies (5.0 ms), 630 cells, 17637 rows walked, 6.0 restores; embedded.crm.batchNewDatabase false,
+  embedded.crm.indexedApply false` (the numbers here are made up). The status line gets `crm applies: …` (totals since the
+  start). Per call: a Stopwatch read or two, Interlocked counters, no allocation, no reflection. Counting the rows a scan walked
+  walks them once more up to the found row (a reference compare per row), inside the timed apply: on the development machine
+  about 2-3 % of a scan's time (.NET 8, 300 rows; not Mono, not a phone), on the scan side only (every cell with the index
+  off, a column's first lookup with it on), so it favours the index a little in the comparison (since the review fixes).
+- *(a) A summary when the crm lines run out.* A room in which a `crm tables:` line was not written because of the per-start
+  limits gets one line after its room line: `crm tables: CloseRoom 3: 52 lines not written (the per-start limits: 40 changer
+  lines, 80 file lines); this room: CRM table restores …, CRM file parses …; CRM applies …`.
+- *(a) The context's phase name.* The watchdog's `context: inside CloseRoom …` names the template phase as the room line does
+  (`the generated profile (patch 'botloadout': …)` in a room with generated profiles; `TemplatePhaseName(generated, calls,
+  reads, copies)` is shared).
+- *(a) Small phases are named.* A phase that ran but took less than the line's floor (0.05 ms on the room line, 1 ms on a slow
+  bot's line) is listed by name with its count at the end of the phase list: `…, under 0.05 ms: the profile's FedId (set by
+  reflection) (7), OnPlayerListChanged (7)`.
+- *(b) Experimental: a new per-user database's changers applied once* (`embedded.crm.batchNewDatabase`, default false). In
+  `PerUserDatabase.GetDatabase(string, Credential, bool)` the new database's `DatabaseLoaded?.Invoke(args)` goes through
+  `McvsCrmTables.RaiseLoaded`. With the setting on, a database whose Changer is still null, and the hook's yes
+  (`CrmBatchBegin`: every handler is one of the two CRM handlers, or a `ScheduleDataTableController` whose own database is null
+  or has another file), the database's new `mcvsBatch` field is set while the handlers run; the Changer setter's new first
+  branch then keeps the game's identity test, stores the changer, counts it and notes whether the game would have reloaded
+  (`changer?.TableChangers.Count > 0 || value?.TableChangers.Count > 0`, the game's own test), without reloading. In a finally,
+  after the last handler (also when a handler throws), the new `Database.McvsFlushBatch` applies the stored changer once
+  (`OnTableLoaded(null)`, which raises `TablesLoaded`) when any stored set would have reloaded. A changer with a table whose
+  name contains `GamepadAimAssist` first applies what is pending and ends the batch (the game's setter from that set on), so
+  the PC side effect is never skipped. Any other handler, a controller of this file, the setting off, or a missing server DLL:
+  the game's Invoke, unchanged.
+  Why the result is the game's ("must stay identical", §8 item 1 of the report):
+  - every handler still runs, in order: the game's own `Invoke` of the same delegate list; only the setter's work is deferred;
+  - `Changer` is the last handler's object: each set stores its object;
+  - the final rows equal the unpatched ones: the database is new, its rows are the file's (the first `Load` applied nothing,
+    the Changer was null), no handler reads a table during the event (a controller of this file refuses the batch), and no
+    other thread sets its Changer then (the database is already reachable through `PerUserDatabase.GetDatabase(key)`, and
+    the batch's fields have no lock: the batch assumes this, which holds for every Changer setter in both builds, the bots'
+    databases being set only on the spawning thread; since the review fixes), so the file's rows plus the last changer's cells are what the game's last reload gives (after the last set
+    that reloads, every later set has no table changers, so their cells are nothing);
+  - `TablesLoaded` is raised once after the final state (the game: once per reload, with no subscriber on a new database
+    during the event, for the same reasons);
+  - a throwing handler leaves the state of the last completed set: the finally applies the changer stored by the last
+    completed set, and the exception goes on as before.
+  The differences that stay, and only if the game's own code fails (never seen; the player's own cells are applied to the
+  player's database at every login too): when the apply of an intermediate changer would throw, the batch does not run it;
+  when the deferred final apply throws, the game would have thrown inside the handler whose set reloaded last (later handlers
+  not run, Changer that handler's object), while the batch has run every handler, holds the last handler's object and throws
+  from its finally (an exception of a handler is then replaced by the apply's); and the batch's line, written before that
+  apply, says `the last changer is applied once now` (since the review fixes; it said `applied once`).
+  Expected effect (inferred from the log, not measured): per bot 1 MCVS_Meta restore and 1 full apply instead of 4 and 3, no
+  "got other CRM cells" lines in a room, the room's restores about 21 instead of 42.
+- *(c) Experimental: the row lookup through an index* (`embedded.crm.indexedApply`, default false).
+  `Table.ApplyCRMTableChanges` starts with `McvsCrmTables.TableApplyBegin()` (the maps of this thread start empty), and its
+  `GetRowByFieldValue<string>(IndexField, CellRefValue)` becomes `McvsCrmTables.RowFor(this, IndexField, CellRefValue,
+  fieldIndex)`. With the setting on, `GameDataHooks.CrmRowFor` answers from a map of the index column: the FIRST row per key
+  (FirstOrDefault), the key made as the game's `EqualsAfterConvert<string>` makes it (`TryConvert<string>` is
+  `Convert.ChangeType(cell, typeof(string), CultureInfo.InvariantCulture)`, false on any exception: that row never matches),
+  compared ordinally as `string.Equals(object)` does; the field looked up as `GetFieldIndex` does (the first equal name). It
+  falls back to the game's scan (-2, then the game's own `GetRowByFieldValue`): with the setting off; for the first lookup of
+  a column in a table apply (one scan is cheaper than a map; the second builds it); for a column the apply has written into
+  (every write of the game's apply goes into the row the lookup returned, at the apply's field index, so marking that column
+  after each lookup keeps every map equal to what a scan would see; this covers the report's rule, a changer that writes any
+  index field, exactly); for a key that converts to null or a null or short row (the game's scan would throw when it reaches
+  it); on any failure. The maps are per thread, reused and cleared; no reflection.
+- *(d) The page* (`SettingsSchema.cs`, `SettingsLayout.cs`, `index.html`). Two rows at the end of Bot behaviour › Match
+  loading, **Apply a new bot's CRM cells once** and **Find server cell rows through an index**, with an "Experimental" badge
+  (the schema's new `experimental` field, sent only when true). They are members of no master: Faster match start does not
+  turn them on, they do not change its state and they are not dimmed while it is off. Their help says what they do, that they
+  are off by default for a comparison in the next bug report, and that Faster match start does not turn them on. The page is
+  248,380 bytes (limit 262,144).
+- *Version:* `McvsVersion.Build` = "39", `<McvsBuild>39</McvsBuild>`: everything shows "build 39".
+
+**Evidence.** The device report's sections 4.1 (phase table), 4.2 (the chain, the counters, the per-bot timeline, the
+listener), 5.2 items 3-5 and 8 items 1, 2 and 4; the tester's two bootstrap logs (the per-bot restore and "other cells"
+lines, the one new-database parse of the notifications file, the room lines); the decompiles named above (`PerUserDatabase`,
+`Database` and `ScheduleDataTableController` identical on both builds apart from Steam's GamepadAimAssist code); the search of
+every assembly of both builds for `DatabaseLoaded` subscribers.
+
+**Defaults.** `embedded.crm.batchNewDatabase` false, `embedded.crm.indexedApply` false (both new; written into
+`settings.json` as false at the start). The diagnostics mode does not touch them; Faster match start does not either. Every
+other key keeps its default. With both off the patched code runs the game's code (the tests prove it), timed.
+
+**IL** (patch `crmtables`, Gameloft.Engine.dll, Android and PC; `patcher/Patches/CrmTablesPatch.cs`). Three more methods are
+changed, each checked against its fingerprint first, the same on both builds: `Database.OnTableLoaded`
+`454553878dc2d1c0f52fc6ade983d74ba427c0f8a33d4757ad14aef22f0e2434` (`ApplyBegin`/`ApplyEnd` around its one
+`ApplyCRMTableChanges(Changer)`, found by operand after `ldarg.0; ldarg.0; call get_Changer`), `Database.Table.ApplyCRMTableChanges`
+`d7c03ced467259991752b4ddb564eaf6224518c3d0291f72b0d4330fd03a5acc` (`TableApplyBegin` first; its one
+`GetRowByFieldValue<string>` after `GetFieldIndex`, fed by `ldarg.0, IndexField, CellRefValue`, becomes `ldloc fieldIndex;
+call RowFor`) and `PerUserDatabase.GetDatabase(string, Credential, bool)`
+`894b8b3dcdcdd2f8aa24ddca106d75c284a4e895b8f3b4bd682439f13413b958` (its one `Action<DatabaseLoadedArgs>.Invoke`, after `new
+Database()`, `databases[key] = …` and `new DatabaseLoadedArgs`, becomes `call RaiseLoaded`, the same stack). The Changer
+setter (fingerprint unchanged, `6e201fcb…`) gets the batch's branch before build 30's prefix. Database gets four internal
+fields (`mcvsBatch`, `mcvsBatchReload`, `mcvsBatchStopped`, `mcvsBatchSets`) and `McvsFlushBatch`; the helper
+`McvsCrmTables` gets `RaiseLoaded`, `RowFor`, `SideEffects` and latched `BatchBegin`, `BatchEnd`, `ApplyBegin`, `ApplyEnd`,
+`TableApplyBegin`, `Scanned`: every hook goes through the patch's existing `hooksMissing` latch (a missing hook disables all of
+them and the game's code runs; it never breaks the game). ILVerify: the same findings before and after on the whole
+assembly, none in the changed methods. Android output pin: Gameloft.Engine.dll's file, method and reference-table hashes moved
+(`AndroidOutputUnchangedTests`, reason in the comment); the other files are unchanged. Report notes: `crmtables` 2 → 4.
+
+**Log lines (new or changed):** the room line's `CRM applies … , changer sets …, new per-user databases …, per bot …;
+embedded.crm.batchNewDatabase …, embedded.crm.indexedApply …` and `…, under 0.05 ms: …`; `crm tables: CloseRoom N: … lines
+not written (…); this room: …`; `crm tables: <file>: a new per-user database's DatabaseLoaded handlers ran as one batch: N
+changer sets stored, the last changer is applied once now (embedded.crm.batchNewDatabase)` (or `nothing to apply`, or `ended early
+(a changer with a GamepadAimAssist table: the game's setter from there on)`) and `… run one by one (not batched: <reason>)
+(…)`, at most 20 per start and only with the setting on; the status's `crm applies: …`; the start line `settings
+embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false (the game's CRM sequence and row scan; every CRM apply
+is timed on the 'bots: CloseRoom' line)`; the watchdog's context names the generated profile.
+
+**Tests:** `RealCrmSpeedupTests` (new; the real Gameloft.Engine.dll of Android and of Steam, the shipped engine next to the
+patched one with the switch off, on and without the server; the engine's file read, the File setter's `GlfStream.Exists` and
+the Database constructor's `GameApplication.Instance` read replaced in every copy by stand-ins; Steam's engine runs with the
+Android game's Newtonsoft.Json, which this net8 host can load):
+- `ABatchedNewDatabaseHasTheShippedRowsChangerAndOrderWithOneRestoreAndOneApply`: 7 credentials, four handlers (none, A, B, A
+  again as a new object; look-alikes of `CRMComponent`'s handler, the first watching `TablesLoaded`): the same rows, the
+  last handler's Changer object, the order h1-h4, `TablesLoaded` 3 times shipped and once batched, both after the final
+  state; file reads 28 → 2 and full applies 21 → 7 with the switch on, the batch line per database, no "other CRM cells" line;
+- `AThrowingHandlerLeavesTheStateOfTheLastCompletedSet`: h3 throws: the same exception, A's object and rows, h4 never ran;
+- `AWatchingControllerAnUnknownHandlerOrAnAimAssistTableKeepTheGamesSequence`: a real `ScheduleDataTableController` of this
+  file refuses the batch (its line), one of another file does not; an unknown handler refuses it; a GamepadAimAssist table
+  ends it early; the shipped results every time (on Steam the GamepadAimAssist apply throws in the shipped and the patched
+  engine alike: `GameApplication.Instance` is null outside the game);
+- `TheIndexedLookupGivesTheShippedRowsOnGeneratedTables`: 400 generated tables and changers (duplicate keys, empty strings,
+  numbers and booleans as keys, a duplicated field name, changers writing into their own or another changer's index column,
+  missing fields, null cells, short rows, a JSON array cell), applied through `Database.Changer`: the same rows, or the same
+  exception (the game's scan threw in 58), with the map on, off and without the server; 838 cells answered by the map;
+- `TheBuild39IlIsTheVerifiedChange`, `IlVerifyAcceptsTheBuild39Methods`.
+`RealHitchPatchTests` (the fingerprints of the three methods on both builds; build 30-31's scenarios still give the shipped
+tables with the new IL; the setter's prefix order), `GameDataHooksTests` (the indexed lookup's rules; only known handlers may
+batch; the status part), `BotSpawnHookTests` (the room line's CRM part per room and per bot, work on another thread not
+counted; a room whose crm lines hit the limit gets the summary; the context's generated-profile name; the FedId phase named
+under 0.05 ms), `PcHookContractTests` (seven more imports), `AndroidOutputUnchangedTests` (the Engine pin), `RealGameTests`
+(notes), `SettingsLayoutTests` (the experimental rows in Match loading, members of no master, Faster match start's state
+unchanged by them), `SettingsSchemaTests`, `page-smoke.js` (the two rows marked "Experimental" and off; turning one on leaves
+Faster match start on, with no Unsaved mark; Faster match start off and on leaves them as they are; fixture and live server).
+All four suites in the foreground with `MCVS_REQUIRE_EMBEDDED=1 MCVS_REQUIRE_REAL_CLIENT=1 MCVS_REQUIRE_NODE=1`,
+`/tmp/mcvs-embed-tests` removed between runs:
+
+| Suite | Total | Passed | Failed |
+|---|---|---|---|
+| Tests | 1717 | 1701 | 16 |
+| Embed (Patcher.Pc / other Patcher / the rest) | 1719 (201 / 372 / 1146) | 1716 (199 / 372 / 1145) | 3 |
+| PcKit | 66 | 66 | 0 |
+| PcSpike | 62 | 61 | 1 |
+
+The 20 failures are the known environmental ones (as on `c78cadb`: 13 need the Android data pack, 2 real-client end-to-end
+tests, `RealPcDataPackDecodes`; `TheDepotTopLevelIsTheRealInstalls`, `RealPcGameLoadTests`, `TheDepotNamesAreTheRealOnes`;
+the PC install's data view). One intermediate run of "the rest" also failed `EmbeddedDllResolutionTests`: the batch's handler
+check called `Type.GetGenericTypeDefinition`, which the game's trimmed mscorlib has only as a throwing stub (the hook's
+try/catch would have made every batch "not batched" on a phone); it now compares the closed type's namespace and name, and
+the runs above are after that fix. The three builds pass with no error.
+
+**Device checklist (part 1): the A/B, in this order.**
+1. *The start's first lines:* `settings embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false (…)`. On the
+   page, Settings › Bot behaviour › Match loading shows the two rows marked **Experimental**, both off; Faster match start on.
+2. *Same map if automatch lets you choose it (tell us), Bot emote test off, 2-3 bot matches with both settings off.* Each
+   match's `bots: CloseRoom` line now has `CRM applies N full (…)`, `changer sets …`, `new per-user databases …`, `per bot …`
+   and the phase list ends with `under 0.05 ms: the profile's FedId (set by reflection) (7)` or similar. A third room in the
+   same start now gets its CRM numbers too, and once the crm lines' per-start limits are reached a `crm tables: CloseRoom N:
+   … lines not written …` line.
+3. *Turn both on* (Bot behaviour › Match loading), **Save and restart**, a few minutes of cool-down (the status lines' thermal
+   headroom and CPU caps back to about where they were), then *2-3 bot matches on the same map*.
+4. *Compare the CloseRoom lines of the two halves:* the room's total, the three `GetSignature*List` calls, `CRM applies` (count
+   and ms; with the batch about 1 apply per bot for MCVS_Meta instead of 3), `CRM table restores` (about 21 per room instead
+   of 42 is the expectation), `changer sets … other cells` (14 per room before, 0 expected), `cells by index` (above 0 with
+   the index on), `rows walked`, and the GC counts. Also look for `crm tables: …: a new per-user database's DatabaseLoaded
+   handlers run one by one (not batched: …)`: if it appears, send it (a listener we do not know).
+5. Then turn both off again (or keep them on if nothing looked wrong; tell us which).
+
+**Open (part 1).** Nothing of it is tried on a phone or on Windows. The effect of either setting on the spawn pause is not
+measured; the gain of the batch is inferred from the log's timeline (about 32-36 ms per bot), the index's not at all
+(the applies were untimed until now). Which file the notification controllers watch is inferred from the log (the batch is
+refused at run time if a controller watches the new database's file). The APK and the PC kit are not built for part 1. Items
+3 to 9 of the report's list are part 2's (below); items 10-11 are left for later.
+
+### Part 2: the diagnostics of the next A/B
+
+**Why.** The rest of the device report's ranked list: item 3 (the page's lease), the rest of item 4 (the step gate summary,
+the FPS cap, the status window and cadence, wordings), items 5 to 9 and the privacy follow-ups of its section 9. Each item was
+checked against the code before it was changed. No IL change; nothing new is on by default; no default changed.
+
+**What changed.**
+- *The page's watchdog lease ends when the game clearly runs again* (item 3; `hosts/embedded/Diagnostics/GameThreadWatchdog.cs`,
+  `EmbeddedHost.cs`). The tester's run 2: the lease began 24 s before match 1, its 854.7 ms spawn ran 4 s into the match and
+  the watchdog resumed only 31 s into it (`AdminHost.PageLeaseMs` is 45 s from the last page request): no HITCH, no dump, match
+  1's frames 31 s late. New watchdog properties `PageLeaseReason` (the host: `AdminHost.PageLeaseReason`)
+  and `EndPageLeaseEarly` (the host: Android only). A lease whose reason is exactly the page's ends at the first paused poll
+  where a match period has begun since the pause began (its GS World was created), or where the in-game browser is closed
+  (`BrowserOpen` false) and the frame clock has moved at every poll for `LeaseGraceMs` (3 s). A frozen clock (the game in the
+  background) or an open browser keeps the pause; a lease with another reason (the share target's) is never ended early; the
+  lease is ended only if its reason is still the page's (`EndPauseIf`, under the lease's lock). One line replaces the plain
+  `resumed`: `[watchdog] resumed: the page's pause ended early, match 1 began (its GS World was created); the page's last
+  request was 14.2 s ago (its lease would have run 30.8 s more)` (or `the in-game browser is closed and the game has run frames
+  for 3.0 s`). The hitch probe then measures from that moment. A page that is really open renews the lease with its next
+  request. The match period is now followed while paused too, and each `frames:` line (and the status window) says when the
+  watchdog was paused for part of it: `; the watchdog was paused for 31.2 s of it (MCVS Encore page open: no frame samples,
+  hitches or stalls then)`. The status line counts `the page's pause ended early N times`. Windows: unchanged (there the
+  page is in the player's browser, the game keeps running, and every request of the page renews the lease; ending it early
+  would only pause and resume the watchdog again and again).
+- *The step gate's summary in Stopwatch ticks, per thread, with a histogram* (item 4; `hosts/embedded/GameHooks.cs`). Build 30's
+  summary measured each wait with `Environment.TickCount`, which moved in 4 ms steps on the tester's phone (r1's last status
+  line: "1314 of 4 ms or more", total 5264 ms = 1312 × 4 + 2 × 8, against 5058 + 787 = 5845 ms in the per-thread Stopwatch
+  totals). Now every number of the summary is Stopwatch ticks, under the gate's lock; `TickCount` only bounds the 2000 ms
+  timeout loop: `N entries, M waited (Stopwatch: max X ms, total Y ms, on the game thread G ms, on other threads O ms; A of 1
+  ms or more, B of 4 ms or more, C of 16 ms or more; by length: under 0.5 ms a, 0.5-1 ms b, 1-2 ms c, 2-4 ms d, 4-8 ms e, 8-16
+  ms f, 16 ms or more g), T timeouts`. The timeout WARN gives its wait from Stopwatch too. `BotClock` (the bot lines' match
+  gap and 30 s timer) was checked: its timers are 30 and 60 s, the 4 ms grain does not matter there.
+- *Per-frame gate-wait attribution* (item 7, no default change; `GameHooks.GameThreadLongWaits`, the watchdog's `GateWaitMark`).
+  Every game-thread gate wait of 1 ms or more moves a counter; each frame sample of the watchdog is put with the 100 ms polls
+  that saw it move since the previous sample or with those that did not, and the frame lines say how many of each were late
+  against the cap: `; game-thread gate waits of 1 ms or more (per 100 ms poll, not per frame): 120 samples after a poll with
+  one, late vs the cap 31.2%; 1900 without, late 18.4%`. It is a poll, not an exact frame (said in the line). With this and
+  the histogram a stepGateMode `auto` A/B can be judged; `always` stays the default.
+- *The FPS cap in words* (item 4; `hosts/embedded/Graphics/PerformancePrefs.cs`). The start line says `index 3 (fps cap 120)
+  kept` (`index 2 (no fps cap) -> 4 (no fps cap)` for a migration). The watchdog reads the cap (`PerformancePrefs.CurrentFpsCap`:
+  the game's `MaxFramerate` index on its FPS list; on its own thread, at each period change and at most every 5 s; Android only,
+  -1 on PC) and each frame line says `fps cap 120, late vs the cap (over 1.2 times its frame time) 19.7% (410 of 2077)`.
+- *The status window and cadence* (item 4; `GameThreadWatchdog`, `EmbeddedHost.StatusLoop`). The status line's frames part
+  counted from the match start while its CPU part covered the time since the last status line. The periodic and pause status
+  lines (`Describe(true)`) now give `frames since the last status line (now in match 1): …` and start a new window (a second
+  histogram under a small lock; crash reports and the page keep the period's text). After the first 10 minutes the status line
+  came every 10 minutes, so run 2's Snow match had none and run 1's DogDays lost its last minute: now every interval (60 s)
+  during a match and in the diagnostics mode, every 10 minutes otherwise (`StatusDue`). Since the review fixes also at the
+  first minute after a match ends, and the diagnostics mode's every minute only while the game is in the foreground.
+- *Wordings* (item 4 and 5.2): `1 hitch of 700 ms or more`, `1 match drawn`; a longest frame of 100.0 ms says `(the engine caps
+  a frame's time at 100 ms; see the hitch lines for longer ones)` (since the review fixes `(100.0 ms looks like a cap on the
+  engine's frame time (inferred, not checked); see the hitch lines for longer frames)`: the cap is native and not checked); the persona results' mood lives say `(a life can count in 0,
+  1 or several moods, so their sum is not the bot lives)`; the slow bot calls line counts moments and lists a call inside
+  another under it (`1 slow moment (2 timed calls of 8 ms or more; …): +13.6 s persona row/table/respawn site 10.1 ms (of which
+  persona Apply (it drew the match's personas) 9.8 ms)`); the CPU window says `the game thread's CPU known in 9 of 11 reads, on
+  cluster 7 in 1 of them (11%)`. Not done: naming the masters on the start lines (5.2 item 17).
+- *The match-end repeated save, shadow mode only* (item 5; `hosts/embedded/GameDataHooks.cs` `ShadowReuse`). For every new
+  gameProfile text of the GS World that follows an earlier one of the same section, the log says whether a reuse guard keyed on
+  STATE would have reused the earlier text instead of a new FromObject, and whether that would have been right. The guard: the
+  earlier text was a change that is not the saved text yet (its POST not answered: `SavedProfileString` is still the object
+  it was compared with) and this save's FromObject began less than 1000 ms after it. Right means the two whole texts are the
+  same characters (ordinal). Not keyed on the caller: the tester's log had CloseConnection first in 4 of 6 match ends. One line
+  per candidate, at most 40: `profile: match-end reuse (shadow mode: nothing is skipped): the guard would reuse the previous
+  text, and that would have been right: the texts are the same (161.0 ms of FromObject and ToString saved); guard: GS World, the
+  same section; the previous text was a change not saved yet (its POST not answered); this FromObject began 251 ms after the
+  previous text, under 1000 ms; compared: the whole new text with the previous save's, ordinally (N chars and N chars)` (or `… would have been WRONG: the new text differs at char N (a change would have been lost)`, or `the guard would not
+  reuse (…)`); the status's repeated-saves part adds `match-end reuse (shadow mode, nothing skipped): N GS World candidates, the
+  guard would reuse R (r right, … saved; w wrong), would not K (k of them the same text)`. Nothing is skipped and no answer
+  changes. Not built: the report's fingerprint of the player's state before FromObject (XP, currencies, play time), which a real
+  reuse would need; the text compare after the fact is what this shadow mode can measure without IL.
+- *A leftover physics A/B, obvious and undoable* (item 6; `EmbeddedHost.ConfigurePhysics`, `GameHooks.DescribePhysics`,
+  `server/Services/Admin/SettingsSchema.cs`, `SettingsApi.cs`, `index.html`). The WARN names only the keys that differ, in
+  lowercase, with their defaults and the way back: `settings embedded.physics are not the defaults: serverMultithreaded true
+  (default false). This is left from a physics test (an A/B run); it changes how the game runs (…) and makes bug reports hard
+  to compare. Reset: the MCVS Encore page, Settings › Advanced › Reset physics to defaults, Save, restart (or remove the keys
+  from settings.json). The step gate in effect: always`, once per start. Every status line's physics part starts with `(not the
+  defaults: serverMultithreaded true (default false); reset them on the page: Settings › Advanced)` (the diagnostics mode's
+  first status line included). The page: GET settings has `physicsReset` (the keys that differ with their values and defaults,
+  and the five defaults; null when none differs); Home gets a "Physics settings left from a test" item; Advanced › Physics gets
+  a note and **Reset physics to defaults** (`#physics-reset`), which stages the defaults of the differing keys as ordinary
+  edits (the read-only rows show `Off (unsaved)` since the review fixes, `false (unsaved)` before); the normal Save writes them. The server accepts each physics key only with
+  its default value (`SettingsSchema.FindResetOnly`, in `POST settings` and `settings/reset`; any other value stays
+  `not_editable`); they are restart keys and count in `restartPending`. The page is 250,312 bytes (limit 262,144).
+- *The mirror and the page report in bootstrap.log* (item 8; `EmbeddedHost.MirrorLine`, `DescribeState`, `AdminHost.HostLine`,
+  new optional `IAdminHostLog` in `AdminContracts.cs`, `PageReportApi.cs`, `SettingsApi.cs`). Testers post bootstrap.log; the
+  mirror wrote no line and the page's lines were in server.log only. Before each copy on demand: `[mirror] mirror: copying the
+  logs to Download/MCVS-Offline now (the exit; copy request 1 of this start; active, 4 files, last copy 12 s ago, …)` (at most
+  40 per start, then one line), so the copy holds it; the status line has `mirror: active, …` (Android; Windows has no mirror).
+  The page report line and each settings save line also go to the host's log with `(also in server.log)` (it said `(a copy of
+  server.log's line)` before the review fixes, which print a free-text setting value there as its length only), at most 100
+  per start.
+- *At most one diagnostics dump per start for a hitch inside a bot spawn room* (item 9; `GameThreadWatchdog.HitchInSpawnRoom`,
+  `GameDataHooks.SpawnRoomActive`). Run 1 spent two of its three dumps on the same spawn stall, and a managed dump suspends every
+  managed thread, which lengthens the hitch it records. A later hitch inside a room gets `not dumped (at most 1 dump per start for
+  a hitch inside a bot spawn room, and this start has had it)` and takes no dump slot, so the budget stays for other hitches.
+- *Privacy* (section 9). The boot line of the notification permission no longer has the date of the ask (`not allowed (asked
+  once); …`; the page's Advanced still shows `notifications.requestedAt`). The boot trace prints a request path segment with a
+  run of 6 or more digits or the word "division" as its length only (`BootTrace.SafePath`: `/leaderboards/desc/(a name, N
+  chars)/me`), in the status, quiet, failure and CRM-config lines. A test checks that every value of a request summary prints
+  only as a length (`RequestLogParameters`: names and lengths, never a value). Not complete (found by the review): the boot
+  block's `[exit] how the last 5 game processes ended (… times in UTC)` still gives the date and time of earlier sessions'
+  ends, the reinstall and force-stop times and their pids; kept by the owner's decision (see "Decided by the owner" under the
+  review fixes). Since the review fixes a free-text setting value in bootstrap.log's copy of a save line prints as its length.
+
+**Evidence.** The device report's sections 3.5 (items 1-5), 4, 5.2 (items 1, 2, 6-11, 13-16), 6.3, 7 and 8 (items 3-9) and 9;
+the tester's two bootstrap logs (the lease and resume times of run 2, the 4 ms totals of the gate summary against the
+per-thread totals, the missing status windows after 10 minutes, the two dumps of run 1 inside CloseRoom, the order of the
+match-end saves, the leftover physics WARN, the notification and leaderboard lines); the code read at each site.
+
+**Defaults.** None changed; no new setting. The physics keys stay read-only on the page except for their reset.
+
+**Log lines (new or changed):** `[watchdog] resumed: the page's pause ended early, …`; `frames:` lines and the status window
+with `; the watchdog was paused for N s of it (…)`, `fps cap N, late vs the cap …`, `game-thread gate waits of 1 ms or more (per
+100 ms poll, not per frame): …` and `(100.0 ms looks like a cap on the engine's frame time (inferred, not checked); …)`; the status's `frames since the last status
+line (…)`, `the page's pause ended early N times`, `mirror: …` and the physics part's `(not the defaults: …)`; the gate summary
+`(Stopwatch: …; by length: …)`; `frame rate limits … index N (fps cap N) kept`; `profile: match-end reuse (shadow mode: nothing
+is skipped): …` and its status part; `settings embedded.physics are not the defaults: …`; `[mirror] mirror: copying the logs to
+Download/MCVS-Offline now (…)`; `admin: page report …` and `admin: settings …` in bootstrap.log with `(also in
+server.log)`; `not dumped (at most 1 dump per start for a hitch inside a bot spawn room, …)`; `bots: slow hook calls match N: K slow
+moments (…)`; the wordings above; the notification line without its date; request paths with `(a name, N chars)`.
+
+**Tests:** `WatchdogLeaseEndTests` (new: a match that begins ends the page lease, one `resumed` line, a later 1 s block is a
+HITCH and no STALL; a share lease survives a match start and the PC keeps the page lease; a closed browser ends it only once the
+frame clock runs for the grace, an open browser or a frozen clock keep it; a frames line says how long the pause covered its
+period; the status window with the cap, the gate split and the 100 ms note, and a new window after it; only the first hitch
+inside a spawn room gets a dump and a later hitch outside one still gets its slot), `PhysicsHooksTests` (the summary's new
+format; a 1.2 ms wait counts as 1 ms or more and not 4 ms or more, the summary's total equals the per-thread totals, only the
+game thread's wait moves the mark), `RepeatedSaveHookTests.TheShadowReuseGuardIsKeyedOnStateAndSaysRightOrWrong` (both orders
+give the same verdict, a change in between is "WRONG", an answered first save and a gap over 1 s are "would not", the TS World
+is no candidate, the status counts; every answer the game's), `SettingsApiTests.LeftoverPhysicsKeysCanOnlyBeResetToTheirDefaults`,
+`PageReportApiTests` (the line also reaches the host's log), `MirrorOnDemandTests` (the copy holds the mirror line of the exit
+and of a settings save, the page's line in bootstrap.log, the status's `mirror:`), `EmbeddedHostTests` (`StatusDue`, the
+physics differences and the status part), `PerformancePrefsTests` (the cap in words), `FastSaveHookTests.
+EveryRequestSummaryValuePrintsOnlyAsALength`, `SafeLogFileTests.APathSegmentWithADateOrADivisionPrintsOnlyItsLength`,
+`NotificationPermissionTests` (no date), `SlowHookCallsTests` and `BotPersonaHookTests` (moments), `DeviceStateTests` and
+`WatchdogHitchTests` (the wordings), `page-smoke.js` (run 4e, fixtures: the Home item and the Advanced note, one tap stages one
+restart change and shows `Off (unsaved)`, nothing written before Save, Save writes the default and the reset is gone).
+
+**Device checklist (part 2):** see "Build 39 as a whole".
+
+**Open (part 2).** Nothing of it is tried on a phone or on Windows. Whether the in-game browser closing through the game's own
+UI really leaves `BrowserOpen` false at once (the lease's browser rule relies on it; since the review fixes the match rule
+needs it false or frames running). The per-frame
+split is per 100 ms poll, not per frame. The shadow reuse has no state fingerprint. Not done from the report's list: the
+start lines naming the masters (5.2 item 17), the dump bodies' share of the log (item 18), items 10 and 11 (later).
+
+### Review fixes (after part 2)
+
+Two reviews of build 39 (`c977eb3` part 1 and `25cb6a4` part 2 against `c78cadb`): one of the CRM changes' correctness, one of
+part 2's diagnostics and logging. Neither found a bug; every finding was checked against the code first. No IL change (the
+patched assemblies and the Android pins are as in part 1), no new setting, no default changed.
+
+**The CRM review.**
+1. *Another thread setting a new database's Changer during a batch* (risk, low). Correct as stated: the new database is in
+   `databases[key]` before `DatabaseLoaded` is raised and the batch's fields have no lock, so a set from another thread after
+   the flush read `mcvsBatchReload` would be stored and never applied. No code of either build does that (the CRM components
+   set only their own FedId's databases; the bots' databases are set on the spawning thread; the game's setter is not
+   thread-safe either). Fixed in the docs: part 1's "why the result is the game's" no longer says nobody else holds the
+   database; it names the assumption. The optional thread check would add a hook call to the setter's batch branch (IL) for a
+   case no code has; not done.
+2. *A failing final apply differs in more ways* (docs). Correct: the game would throw inside the handler whose set reloaded
+   last; the batch runs every handler, holds the last handler's object and throws from its finally, replacing a handler's
+   exception. Part 1's "One difference stays" now lists these too (only when the game's own apply fails, never seen). The
+   batch's line is written before that apply, so it now says `the last changer is applied once now` (it said `applied once`).
+   `BatchEnd` stays before the flush: after it, a throwing apply would lose the line and the counters.
+3. *Counting a scan's rows costs inside the timed apply* (nit). Correct: `CrmRowScanned` walked the rows again with
+   `Array.IndexOf` (an `Equals` call per row). It now uses a reference loop; measured on the development machine (.NET 8, a
+   300-row table, 200,000 lookups, game-style scan with `FirstOrDefault` and `Convert.ChangeType`): about 5 % on top of the
+   scan with `Array.IndexOf`, about 2-3 % with the loop (not Mono, not a phone). It is on the scan side only, so it favours
+   the index a little; part 1's "Per call" note says so. The count stays exact on both sides (the A/B compares `rows walked`).
+4. *The index keeps the last table alive* (nit). Correct: `ixRows` and `ixFields` kept the last applied table's arrays.
+   `CrmApplyEnd` now drops them after each full apply, and a column's map that held more than 1024 rows and over 4 times the
+   current table's is made anew instead of cleared (Clear costs the whole capacity). The maps keep only their keys between
+   applies.
+5. *`AssertSame` did not compare the `TablesLoaded` count* (test gap). Correct: it now compares the count for every run that
+   takes the game's sequence (the switch off, no server); 3 per database in both, as the reviewer traced.
+
+**The diagnostics review.**
+1. *The `[exit]` history still prints absolute times* (privacy). Correct: the boot block gives the UTC time of earlier
+   sessions' ends, the reinstall and force-stop times and the pids. The proposed fix, times relative to this start, would not
+   hide them: every bootstrap.log line carries its absolute UTC time stamp, so a relative time gives the absolute one back.
+   Hiding them means dropping or coarsening the history, which is what the times are for (matching a crash to its process).
+   Not changed: left for the owner below; part 2's privacy part now says it is not complete.
+2. *A free-text setting value in bootstrap.log* (nit). Correct: `admin: settings geo.country "US" -> "DE"` and a redeem code
+   reached the posted log. The host's copy now prints a bool, a number, null or one of the key's fixed choices as before, any
+   other text as `(text, N chars)` and a list or an object as its size (`SettingsApi.ShowForHost`); server.log keeps the value.
+   The copy's suffix is now `(also in server.log)` (it said `(a copy of server.log's line)`, no longer exact).
+3. *The match rule ends the lease with the browser open* (nit/risk). Correct: a GS World created behind the open in-game
+   browser ended the lease, and 3 s later a false "still in the background … after the page's pause ended" followed. The
+   proposed `&& !IsBrowserOpen()` alone would make the match rule depend on the browser flag too (the open item of part 2: not
+   seen on a device yet), so the match rule now needs the browser closed **or** the frame clock moving: behind the open
+   browser the game's activity is paused (no frames) and the pause stays; once frames run, a browser flag left set does not
+   stop it. The tester's case (the browser closed through the game) still ends early.
+4. *The last part of a match can land in a 10-minute window* (nit). Correct for the CPU and frames window after the first 10
+   minutes. The status loop now also writes a line at its first tick after a match ended (`StatusDue`'s `matchEnded`), so the
+   match's last minute is in a window that closes within a minute of its end.
+5. *"The engine caps a frame's time at 100 ms" is stated as fact* (docs). Correct: the cap is inferred (native, not checked).
+   The line now says `(100.0 ms looks like a cap on the engine's frame time (inferred, not checked); see the hitch lines for
+   longer frames)`; PLAYER-SETUP says it is inferred.
+6. *The staged physics value and quoted strings* (nit). Correct: the staged row read `false (unsaved)` next to rows that read
+   `On`/`Off`, and a text physics key came quoted (`stepGateMode "auto"`). The staged row now uses the row's own format (`Off
+   (unsaved)`), and `physicsReset` sends text values without JSON quotes, as the WARN writes them.
+7. *The diagnostics mode's status line every minute in the background* (nit). Correct (about 6-7 KB a line, bounded by the
+   5 MB rotation). The diagnostics mode now writes it every minute only while the game is in the foreground (the watchdog's
+   last poll, `InBackgroundOrPaused`); in the background or paused it falls back to every 10 minutes. During a match it is still
+   every minute, and the pause lines are unchanged.
+
+**Tests.** `GameDataHooksTests.TheIndexKeepsNoTableAfterTheApplyAndDropsAnOversizeMap` (new: no table held after the apply, an
+oversize map made anew, a near-size map reused, the rows a scan walked), `RealCrmSpeedupTests` (`AssertSame` compares the
+`TablesLoaded` count for the game's sequence; the batch line's new wording), `WatchdogLeaseEndTests.
+AMatchThatBeginsBehindTheOpenBrowserKeepsThePauseUntilFramesRun` (new: a match behind the open browser with no frames keeps the
+pause and no background line; frames with the flag still set end it), `EmbeddedHostTests.TheStatusLineComesEveryIntervalDuringAMatch`
+(a match just ended; the diagnostics mode in the background), `SettingsApiTests.TheHostCopyOfASaveLinePrintsFreeTextAsItsLength`
+(new) and `LeftoverPhysicsKeysCanOnlyBeResetToTheirDefaults` (unquoted text), `AdminHostTests` (the suffix), `page-smoke.js` run
+4e (`Off (unsaved)`), the frame-line wording in `WatchdogLeaseEndTests`. The page is 250,317 bytes (limit 262,144) and parses as
+ES5; Playwright on the smoke fixtures with a leftover physics key at 800x330 and 390x844, light and dark: the Home item, the
+Advanced note and its reset, the staged row `Off (unsaved)`, "1 unsaved change, It applies after a restart", no horizontal
+overflow, no page error (one 401 console line from the fixture server, as before).
+
+**Decided by the owner.**
+- *The `[exit]` history's times* (diagnostics review, finding 1): the owner answered "Keep exit times" (December 2026). The
+  boot block keeps the last 5 processes' end times in UTC with their reasons and pids: they match a crash file and a
+  tombstone to their process. The cost, accepted: testers' posted logs show when earlier sessions ended, reinstalls and
+  force-stops. No code change.
+
+### Build 39 as a whole
+
+**What it is.** Part 1: the bot spawn's CRM work timed and counted on the `bots: CloseRoom` line, and the owner's decision
+on the CRM chain: two experimental settings, off by default, not turned on by the diagnostics mode and not members of Faster
+match start, for an A/B (`crmtables` IL). Part 2: the diagnostics of that A/B and of the next ones: the page's lease, the
+gate summary, the frame lines (cap, gate split, window), the status cadence, the match-end save's shadow mode, the leftover
+physics A/B, the log copies and page lines in bootstrap.log, the dump budget, two privacy fixes. The review fixes (two
+reviews, no bug found): docs of the batch's assumptions and of a failing final apply, a cheaper scan count, no table kept by
+the index, the match rule of the page's lease waits behind an open browser with no frames, a status line just after a match,
+the diagnostics mode's minute only in the foreground, free-text setting values as lengths in bootstrap.log, wordings. Nothing
+posted on GitHub.
+
+**Defaults.** Nothing new is on by default. New keys: `embedded.crm.batchNewDatabase` false and `embedded.crm.indexedApply`
+false (part 1, experimental). Every other key keeps its default; Faster match start is on, Dynamic bots on, stepGateMode
+`always`, serverMultithreaded false.
+
+**IL.** Part 1 only (`crmtables`, Gameloft.Engine.dll, both builds): `Database.OnTableLoaded` (`454553878dc2…`),
+`Database.Table.ApplyCRMTableChanges` (`d7c03ced4672…`), `PerUserDatabase.GetDatabase(string, Credential, bool)`
+(`894b8b3dcdcd…`), the Changer setter's batch branch (fingerprint unchanged), Database's batch fields and `McvsFlushBatch`;
+every hook through the `hooksMissing` latch; ILVerify the same findings before and after; the Android Engine pin moved. Part 2
+has no IL change.
+
+**Checks.** The three builds (the solution, the embedded DLL against `MCVS_REFS`, the PC server DLL against `MCVS_PC_REFS`)
+pass with no error. The four suites in the foreground with `MCVS_REQUIRE_EMBEDDED=1 MCVS_REQUIRE_REAL_CLIENT=1
+MCVS_REQUIRE_NODE=1`, `/tmp/mcvs-embed-tests` removed between runs (after the review fixes):
+
+| Suite | Total | Passed | Failed |
+|---|---|---|---|
+| Tests | 1720 | 1704 | 16 |
+| Embed (Patcher.Pc / other Patcher / the rest) | 1733 (201 / 372 / 1160) | 1730 (199 / 372 / 1159) | 3 |
+| PcKit | 66 | 66 | 0 |
+| PcSpike | 62 | 61 | 1 |
+
+The 20 failures are the known environmental ones (as on `c78cadb`): 13 need the Android data pack, 2 real-client end-to-end
+tests, `RealPcDataPackDecodes`; `TheDepotTopLevelIsTheRealInstalls`, `RealPcGameLoadTests`, `TheDepotNamesAreTheRealOnes`; the
+PC install's data view.
+
+**Checks (APK, PC kit, PC end to end):** after a `--no-incremental` rebuild of the solution, the embedded and PC server DLLs,
+the patcher and the PC kit (0 errors):
+- APK: `mcvs-offline-build39.apk`, sha256 `30bc8ca5f07a7d99087d6ff643d7c5983a46b5248c0ccc22d0346cbe1ad0fedc`, from the
+  original 1.17.32 APK with the default patches (part 1's `crmtables` hooks are the only IL change; inactive with both
+  settings off). Same key as builds 22-38 (certificate SHA-256 `fc0db84e…7357d16`), so it installs over build 38 and keeps the
+  saves; apksigner verify OK. A second build gives the same bytes.
+- PC kit: `McvsOffline.PcKit-build39.zip` (sha256 `8496fd8596f2ccc7ea7417bedcd8d307bede911ce92d380e5a484bab55e1471c`), the
+  exe inside `f48b207aa59c62edf69fedf18a5b761ec514f559b4c9b576f30ed5b98006692d`, the PC server DLL
+  `abf7b93621d036cd1208cd37f343cbdd80bbbc106d4ddca1cd6bbd07e1bbfa10`. Two publishes give the same bytes.
+- PC end to end on a temp copy of the Steam 1.17.30 files: `install`, `verify` (every written file, witness and the config read
+  back), `status` ("MCVS Encore build 39 - PC kit", `installed, current`, "installed by: McvsOffline.PcKit build 39 (server
+  build 39)", the same 28 patches as build 38). ILVerify of the six patched DLLs against their originals: the same findings
+  before and after on all six (0, 1, 290, 3, 0, 0 errors; an empty diff with the paths normalized). `install --force` writes
+  the same bytes (only `install.json` and the kit log change); `uninstall` leaves the folder identical to the original. Not
+  run on Windows.
+
+**Device checklist (build 39 as a whole), in this order:**
+1. *Before anything else, reset a leftover physics setting.* If the start's first lines have `settings embedded.physics are not
+   the defaults: …`, or the MCVS Encore page's Home shows "Physics settings left from a test": Settings › Advanced › Physics ›
+   **Reset physics to defaults**, Save, restart. The status lines' `physics:` part should then have no `(not the defaults: …)`.
+2. *The start's first lines:* `settings embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false (…)` and the
+   frame rate line with `(fps cap N)`. Settings › Bot behaviour › Match loading shows the two rows marked **Experimental**, off.
+3. *The page lease:* open the MCVS Encore page from the game, look at a tab, close it with the game's own Close, and start a bot
+   match within 30 s. Expect `[watchdog] resumed: the page's pause ended early, …` within a few seconds of the close (the
+   browser closed and frames running) or at the latest when the match begins (`match N began`), not 45 s after the last page
+   request; then the match's `bots: CloseRoom` gets its HITCH line and `frames:` line as any other. If the browser closed long
+   before, no such line is needed (the lease ran out). Also: bootstrap.log now has the page's `admin: page report …` line and
+   any settings save lines with `(also in server.log)`, and a `[mirror] mirror: copying …` line before each copy.
+4. *The spawn A/B of part 1* (same map if automatch lets you choose it; tell us; Bot emote test off): 2-3 bot matches with both
+   experimental settings off, then both on (Save and restart, a few minutes of cool-down: the status lines' thermal headroom
+   and CPU caps about where they were), then 2-3 bot matches on the same map. Compare the `bots: CloseRoom` lines: the room's
+   total, the three `GetSignature*List` calls, `CRM applies` (about 1 per bot for MCVS_Meta instead of 3 expected with the
+   batch), `CRM table restores` (about 21 per room instead of 42 expected), `changer sets … other cells` (14 per room before, 0
+   expected), `cells by index` (above 0 with the index on), `rows walked`, the GC counts. Send any `crm tables: … run one by
+   one (not batched: …)` line. Same FPS cap in both halves.
+5. *In each match:* a `[status]` line every minute (with `frames since the last status line …` and `fps cap N`), the
+   `physics:` part's gate summary `(Stopwatch: …; by length: …)`, and at each match end the `profile: match-end reuse (shadow
+   mode: nothing is skipped): …` line (tell us any `WRONG`; one match with a level-up and one quit from the pause menu help most).
+6. *In the diagnostics mode* (if used): at most one `dumped` hitch inside a bot spawn per start; later spawn hitches say
+   `not dumped (at most 1 dump per start for a hitch inside a bot spawn room, …)`.
+
+**Open.** Nothing of build 39 is tried on a phone or on Windows; no device effect is claimed. The two experimental settings'
+effect on the spawn pause is unmeasured (part 1's open items). Part 2's open items above. Still open from earlier builds: the
+cause of build 36's slow DogDays minutes, a stepGateMode `auto` A/B (now measurable with the gate histogram and the per-frame
+split; no default change before a device log), Glass against Frosted. The `[exit]` history keeps its times (the owner's decision, see
+"Decided by the owner" under the review fixes).
 
 ## Build 38 (December 2026): Faster match start, a switch of its own, and the bot log fixes of the owner's build-37 log (part 1); the diagnostics of the next A/B, the Downloads copies at the exit, a save and a pause, and a page session report (part 2)
 

@@ -977,9 +977,12 @@ namespace McvsOffline.Embedded.Diagnostics
                     if (windowCapMin != null) sb.Append(", lowest cap ").Append(CpuFreqReader.Join(windowCapMin));
                     if (gameCpuOn && cpu.Clusters.Count > 0)
                     {
-                        sb.Append(", the game thread on cluster ").Append(cpu.Clusters[cpu.Clusters.Count - 1].Label).Append(" in ")
-                          .Append(windowGameTop.ToString(CultureInfo.InvariantCulture)).Append(" of ").Append(windowGameReads.ToString(CultureInfo.InvariantCulture))
-                          .Append(" reads");
+                        // Build 39 (the device report's 5.2 item 16: "(11 reads) ... in 1 of 9 reads" was not explained): the reads that knew
+                        // the game thread's CPU, then how many of them found it on the fastest cluster.
+                        sb.Append(", the game thread's CPU known in ").Append(windowGameReads.ToString(CultureInfo.InvariantCulture)).Append(" of ")
+                          .Append(windowReads.ToString(CultureInfo.InvariantCulture)).Append(windowReads == 1 ? " read" : " reads")
+                          .Append(", on cluster ").Append(cpu.Clusters[cpu.Clusters.Count - 1].Label).Append(" in ")
+                          .Append(windowGameTop.ToString(CultureInfo.InvariantCulture)).Append(" of them");
                         if (windowGameReads > 0) sb.Append(" (").Append((windowGameTop * 100 / windowGameReads).ToString(CultureInfo.InvariantCulture)).Append("%)");
                     }
                     return sb.ToString();
