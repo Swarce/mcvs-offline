@@ -77,6 +77,22 @@ namespace McvsOffline.Embed.Tests.Patcher
             return module.GetType(CrmTablesPatch.TypeName).Methods.Single(m => m.Name == "Game_DataChanged");
         }
 
+        private static MethodDefinition OnTableLoaded(ModuleDefinition module)
+        {
+            return module.GetType(CrmTablesPatch.TypeName).Methods.Single(m => m.Name == "OnTableLoaded");
+        }
+
+        private static MethodDefinition TableApply(ModuleDefinition module)
+        {
+            return module.GetType(CrmTablesPatch.TypeName).NestedTypes.Single(t => t.Name == "Table").Methods.Single(m => m.Name == "ApplyCRMTableChanges");
+        }
+
+        private static MethodDefinition GetDatabase(ModuleDefinition module)
+        {
+            return module.GetType(CrmTablesPatch.PerUserType).Methods.Single(m => m.Name == "GetDatabase" && m.Parameters.Count == 3 &&
+                                                                                  m.Parameters[2].ParameterType.MetadataType == MetadataType.Boolean);
+        }
+
         private static MethodDefinition Normalize(ModuleDefinition module)
         {
             return module.GetType(JsonNormPatch.TypeName).Methods.Single(m => m.Name == "NormalizeJsonString");
@@ -96,6 +112,12 @@ namespace McvsOffline.Embed.Tests.Patcher
                 Assert.Equal(CrmTablesPatch.LoadFingerprint, IlPatch.Fingerprint(Load(engine)));
                 Assert.Equal(CrmTablesPatch.DataChangedFingerprint, IlPatch.Fingerprint(DataChanged(engine)));
                 Assert.Equal(JsonNormPatch.NormalizeFingerprint, IlPatch.Fingerprint(Normalize(util)));
+                // Build 39: the CRM timing, the batch and the indexed lookup.
+                output.WriteLine("Android OnTableLoaded " + IlPatch.Fingerprint(OnTableLoaded(engine)) + ", Table.ApplyCRMTableChanges " +
+                                 IlPatch.Fingerprint(TableApply(engine)) + ", PerUserDatabase.GetDatabase " + IlPatch.Fingerprint(GetDatabase(engine)));
+                Assert.Equal(CrmTablesPatch.OnTableLoadedFingerprint, IlPatch.Fingerprint(OnTableLoaded(engine)));
+                Assert.Equal(CrmTablesPatch.TableApplyFingerprint, IlPatch.Fingerprint(TableApply(engine)));
+                Assert.Equal(CrmTablesPatch.GetDatabaseFingerprint, IlPatch.Fingerprint(GetDatabase(engine)));
             }
             string pc = RealPc.Folder(output);
             if (pc == null) return;
@@ -110,6 +132,11 @@ namespace McvsOffline.Embed.Tests.Patcher
                 Assert.Equal(CrmTablesPatch.PcLoadFingerprint, IlPatch.Fingerprint(Load(engine)));
                 Assert.Equal(CrmTablesPatch.PcDataChangedFingerprint, IlPatch.Fingerprint(DataChanged(engine)));
                 Assert.Equal(JsonNormPatch.PcNormalizeFingerprint, IlPatch.Fingerprint(Normalize(util)));
+                output.WriteLine("Steam OnTableLoaded " + IlPatch.Fingerprint(OnTableLoaded(engine)) + ", Table.ApplyCRMTableChanges " +
+                                 IlPatch.Fingerprint(TableApply(engine)) + ", PerUserDatabase.GetDatabase " + IlPatch.Fingerprint(GetDatabase(engine)));
+                Assert.Equal(CrmTablesPatch.PcOnTableLoadedFingerprint, IlPatch.Fingerprint(OnTableLoaded(engine)));
+                Assert.Equal(CrmTablesPatch.PcTableApplyFingerprint, IlPatch.Fingerprint(TableApply(engine)));
+                Assert.Equal(CrmTablesPatch.PcGetDatabaseFingerprint, IlPatch.Fingerprint(GetDatabase(engine)));
             }
         }
 
@@ -129,17 +156,17 @@ namespace McvsOffline.Embed.Tests.Patcher
         // ------------------------------------------------------------------------------------------------ crmtables
 
         /// <summary>The test database: two tables, numbers (long and double), strings, a null cell, a duplicated key.</summary>
-        private const string BaseDatabase = @"{
+        internal const string BaseDatabase = @"{
   ""Weapons"": { ""Fields"": [""Id"", ""Damage"", ""Name"", ""Note""],
                  ""Rows"": [[""rifle"", 10, ""Rifle"", null], [""pistol"", 4.5, ""Pistol"", ""x""], [""smg"", 7, ""SMG"", null], [""rifle"", 99, ""Dup"", null]] },
   ""Bots"":    { ""Fields"": [""Name""], ""Rows"": [[""Ace""], [""Bruno""], [""Kim""]] }
 }";
 
-        private const string Cells1 = @"{ ""Weapons"": { ""Id@Damage"": { ""rifle"": ""+5"", ""pistol"": ""*2"", ""smg"": ""12"" }, ""Id@Note"": { ""smg"": ""hot"" } },
+        internal const string Cells1 = @"{ ""Weapons"": { ""Id@Damage"": { ""rifle"": ""+5"", ""pistol"": ""*2"", ""smg"": ""12"" }, ""Id@Note"": { ""smg"": ""hot"" } },
   ""Bots"": { ""Name@Name"": { ""Bruno"": ""Flank Sinatra"" } }, ""Missing"": { ""Id@X"": { ""a"": 1 } } }";
 
         /// <summary>Cells1 with one value changed.</summary>
-        private const string Cells2 = @"{ ""Weapons"": { ""Id@Damage"": { ""rifle"": ""+6"", ""pistol"": ""*2"", ""smg"": ""12"" }, ""Id@Note"": { ""smg"": ""hot"" } },
+        internal const string Cells2 = @"{ ""Weapons"": { ""Id@Damage"": { ""rifle"": ""+6"", ""pistol"": ""*2"", ""smg"": ""12"" }, ""Id@Note"": { ""smg"": ""hot"" } },
   ""Bots"": { ""Name@Name"": { ""Bruno"": ""Flank Sinatra"" } }, ""Missing"": { ""Id@X"": { ""a"": 1 } } }";
 
         /// <summary>One step: the changer JSON to assign (null: assign null).</summary>
@@ -601,7 +628,7 @@ namespace McvsOffline.Embed.Tests.Patcher
             return run;
         }
 
-        private static string Snapshot(IDictionary tables, Type tableType)
+        internal static string Snapshot(IDictionary tables, Type tableType)
         {
             var sb = new StringBuilder();
             foreach (string name in tables.Keys.Cast<string>().OrderBy(n => n, StringComparer.Ordinal))
@@ -634,13 +661,13 @@ namespace McvsOffline.Embed.Tests.Patcher
             return sb.ToString();
         }
 
-        private const string ReadsField = "McvsTestReads";
+        internal const string ReadsField = "McvsTestReads";
 
         /// <summary>
         /// Test instrumentation of a Gameloft.Engine image: <c>AssetStream.ReadAllText(path, needsBuildOnWin)</c> (the native
         /// GlfStream) becomes <c>McvsTestReads++; return File.ReadAllText(path);</c>.
         /// </summary>
-        private static byte[] Instrument(string refs, byte[] image)
+        internal static byte[] Instrument(string refs, byte[] image)
         {
             using (var resolver = new DefaultAssemblyResolver())
             {
@@ -679,9 +706,12 @@ namespace McvsOffline.Embed.Tests.Patcher
             using (var module = ModuleDefinition.ReadModule(new MemoryStream(patched["Gameloft.Engine.dll"])))
             {
                 var code = Setter(module).Body.Instructions;
-                Assert.Equal(OpCodes.Ldarg_0, code[0].OpCode);
-                Assert.True(code[4].OpCode == OpCodes.Call && ((MethodReference)code[4].Operand).FullName ==
-                            "System.Boolean Gameloft.Engine.McvsCrmTables::Same(System.Object,System.Object,System.Object)");
+                // Build 39: the batch's branch comes first (RealCrmSpeedupTests checks it); build 30's prefix follows it.
+                int same = code.ToList().FindIndex(i => i.OpCode == OpCodes.Call && ((MethodReference)i.Operand).FullName ==
+                                                        "System.Boolean Gameloft.Engine.McvsCrmTables::Same(System.Object,System.Object,System.Object)");
+                Assert.True(same > 4);
+                Assert.Equal(OpCodes.Ldarg_0, code[same - 4].OpCode);
+                Assert.Equal(OpCodes.Ret, code[same - 5].OpCode);
                 Assert.Contains(code, i => i.OpCode == OpCodes.Ldfld && ((FieldReference)i.Operand).Name == "TablesLoaded");
                 Assert.Contains(code, i => i.OpCode == OpCodes.Callvirt && ((MethodReference)i.Operand).FullName ==
                                            "System.Void System.EventHandler::Invoke(System.Object,System.EventArgs)");

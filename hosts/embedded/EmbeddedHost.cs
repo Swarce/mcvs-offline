@@ -899,6 +899,16 @@ namespace McvsOffline.Embedded
                                                                                    "with its own copy; needs patch 'botspawn')"
                                                                                  : "false (the game's read of the human's profile text for every bot; the " +
                                                                                    "bot spawns are still timed)"));
+            // Build 39 (patch 'crmtables'): the two experimental CRM settings of the bot spawn, off by default, an A/B of the next device
+            // logs; the diagnostics mode does not turn them on.
+            bool batchNewDatabase = Settings.GetBool(GameDataHooks.CrmBatchKey, false);
+            bool indexedApply = Settings.GetBool(GameDataHooks.CrmIndexedKey, false);
+            GameDataHooks.ConfigureCrmSpeedups(batchNewDatabase, indexedApply);
+            Log.Info("settings " + GameDataHooks.CrmBatchKey + " " + (batchNewDatabase ? "true" : "false") + ", " + GameDataHooks.CrmIndexedKey + " " +
+                     (indexedApply ? "true" : "false") + (batchNewDatabase || indexedApply
+                         ? " (experimental, an A/B: " + (batchNewDatabase ? "a new per-user database's CRM changers are applied once; " : "") +
+                           (indexedApply ? "a CRM apply finds its rows through a map; " : "") + "needs patch 'crmtables' of build 39)"
+                         : " (the game's CRM sequence and row scan; every CRM apply is timed on the 'bots: CloseRoom' line)"));
             bool distinctOperators = Settings.GetBool(BotMercHooks.DistinctKey, true);
             bool avoidPlayer = Settings.GetBool(BotMercHooks.AvoidPlayerKey, true);
             double duplicateChance = Settings.GetDouble(BotMercHooks.DuplicateChanceKey, BotMercHooks.DefaultDuplicateChance);
@@ -1531,6 +1541,10 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(BotLoadoutHooks.VarietyKey, true);
             changed |= AddDefault(BotLoadoutHooks.WeaponVarietyKey, false);
             changed |= AddDefault(BotLoadoutHooks.CheapUnlockKey, true);
+            // Build 39 (patch 'crmtables'): both platforms; two experimental A/B settings, off by default (the owner: the CRM chain of a
+            // bot's spawn may change only behind settings that are off, for an A/B of the next device logs).
+            changed |= AddDefault(GameDataHooks.CrmBatchKey, false);
+            changed |= AddDefault(GameDataHooks.CrmIndexedKey, false);
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS

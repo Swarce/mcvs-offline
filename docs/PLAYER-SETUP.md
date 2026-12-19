@@ -122,7 +122,15 @@ What the patches do:
   way back to the menu. With the patch a database that gets exactly the same changes again keeps its tables. Since build
   31 the patch also keeps a copy of a database file the game has read twice and gives every later load that copy instead
   of reading the file again: during agent selection every bot the match adds made the game read and parse the same 1.6 MB
-  file three times, a stutter about every 5 seconds.
+  file three times, a stutter about every 5 seconds. Since build 39 the patch times every application of the server's
+  cells to a design database and counts its work on the `bots: CloseRoom` line, and has two **experimental** settings, off
+  by default, for a comparison in a bug report (Settings › Bot behaviour › Match loading, marked "Experimental"): **Apply a
+  new bot's CRM cells once** (`embedded.crm.batchNewDatabase`: each new bot's copy of the tables gets the server's cells
+  once instead of three times; used only when every part of the game that listens is one the app knows, the log says when
+  not) and **Find server cell rows through an index** (`embedded.crm.indexedApply`). Both give the same tables as the game in
+  the tests; whether they shorten the start pause on a phone is not measured yet. To help: play 2 or 3 matches with both off,
+  then turn both on, Save and restart, wait a few minutes, play 2 or 3 matches on the same map, and send both logs. Faster
+  match start and the diagnostics mode do not turn them on.
 - **jsonnorm** (build 30): every save of a big profile (for example after `UNLOCKALL`) compared the old and the new profile
   four times in full on the game thread, which froze the game for a few seconds on the results screen, when you press Play
   and back in the menu. With the patch the game reuses what it already worked out for the same profile text.

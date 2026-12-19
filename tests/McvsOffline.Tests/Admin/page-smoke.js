@@ -889,6 +889,30 @@ async function fullRun(url, jar, mode, fx) {
         'run 1: Faster match start at Custom with the lighter profiles off shows no note (' + p.text('feat-fasterMatchStart').slice(0, 200) + ')');
   await p.tap('settings-discard');
   check(/No changes/.test(p.text('settings-dirty')), 'run 1: Discard after the lighter profiles left changes');
+  // Build 39: Match loading has the two experimental rows, marked, off; Faster match start neither drives nor counts them.
+  await p.tap('tab-bots');
+  for (const key of ['embedded.crm.batchNewDatabase', 'embedded.crm.indexedApply']) {
+    const id = 'set-' + key.replace(/\./g, '-');
+    const row = p.el('row-' + key.replace(/\./g, '-'));
+    check(row && /Experimental/.test(textOf(row)) && checked(p, id) === 'false', 'run 1: Match loading has no off experimental row for ' + key);
+    check(row && !/\bdim\b/.test(row.attr('class') || ''), 'run 1: the experimental row ' + key + ' is dimmed');
+  }
+  check(/Match loading/.test(p.text('sec-bots-loading')) && /Experimental/.test(p.text('sec-bots-loading')), 'run 1: the experimental rows are not in Bot behaviour › Match loading');
+  await p.tap('set-embedded-crm-batchNewDatabase');
+  check(checked(p, 'set-embedded-crm-batchNewDatabase') === 'true', 'run 1: the batch row did not turn on');
+  await p.tap('tab-gameplay');
+  check(checked(p, 'sw-fasterMatchStart') === 'true' && !/Unsaved/.test(p.text('feat-fasterMatchStart')),
+        'run 1: an experimental row changed Faster match start (' + checked(p, 'sw-fasterMatchStart') + ', ' + p.text('feat-fasterMatchStart').slice(0, 160) + ')');
+  await p.tap('sw-fasterMatchStart');
+  await p.tap('sw-fasterMatchStart');
+  check(checked(p, 'sw-fasterMatchStart') === 'true' && /^1 unsaved change/.test(p.text('settings-dirty')),
+        'run 1: Faster match start off and on touched the experimental rows (' + p.text('settings-dirty') + ')');
+  await p.tap('tab-bots');
+  check(checked(p, 'set-embedded-crm-batchNewDatabase') === 'true' && checked(p, 'set-embedded-crm-indexedApply') === 'false',
+        'run 1: Faster match start off and on changed the experimental rows');
+  await p.tap('settings-discard');
+  check(/No changes/.test(p.text('settings-dirty')), 'run 1: Discard after the experimental row left changes');
+  await p.tap('tab-gameplay');
 
   // The Back guard on a plain switch, then Save.
   const pushesBefore = p.pushes;
@@ -1414,6 +1438,9 @@ function schema() {
       k('embedded.bots.emoteProbe', 'Bot emote test', 'bool', false, 'restart'),
       k('embedded.bots.fastSpawn', 'Faster bot spawn', 'bool', true, 'restart'),
       k('embedded.bots.generatedProfile', 'Lighter bot profiles', 'bool', true, 'restart'),
+      // Build 39: two experimental A/B rows in Match loading, no master's members.
+      k('embedded.crm.batchNewDatabase', "Apply a new bot's CRM cells once", 'bool', false, 'restart', { experimental: true }),
+      k('embedded.crm.indexedApply', 'Find server cell rows through an index', 'bool', false, 'restart', { experimental: true }),
     ] },
     { id: 'graphics', label: 'Graphics', keys: [
       k('hd.enabled', 'HD textures', 'bool', true, 'restart'),
@@ -1474,7 +1501,7 @@ function fixtureLayout() {
     T('progress', 'Progress', 'feature', [S('main', null, [M('rewardsPace'), 'economy.collector.enabled', M('liveEvents', 'liveops.enabled'), M('specialEvents', 'liveops.arenaEvents'), 'unlockAll'])]),
     T('system', 'System', 'feature', [S('main', null, [M('autoBackups'), 'hd.enabled']), S('page', 'This page', ['admin.appearance', 'admin.motion'])]),
     T('bots', 'Bot behaviour', 'finetune', [S('operators', 'Operators', ['embedded.bots.distinctOperators', 'embedded.bots.duplicateOperatorChance']), S('emotes', 'Emotes', ['embedded.bots.emotes']),
-      S('loading', 'Match loading', ['embedded.bots.fastSpawn', 'embedded.bots.generatedProfile'])]),
+      S('loading', 'Match loading', ['embedded.bots.fastSpawn', 'embedded.bots.generatedProfile', 'embedded.crm.batchNewDatabase', 'embedded.crm.indexedApply'])]),
     T('economy', 'Economy', 'finetune', [S('multipliers', 'Multipliers', eco), S('crate', 'Cosmetic crate', ['economy.collector.itemsPerCrate'])]),
     T('liveops', 'Live ops', 'finetune', [S('seasons', 'Seasons', ['liveops.seasonDays', 'liveops.seasonStart', 'liveops.dailyResetHour']), S('weekly', 'Weekly events', ['liveops.modifiers', 'liveops.difficulty'])]),
     T('menus', 'Menus & codes', 'finetune', [S('codes', 'Redeem codes', ['assets.couponsEnabled', 'crm.redeemCoupons']), S('openPage', 'Opening this page', ['admin.redeemCode']), S('region', 'Region', ['geo.country'])]),

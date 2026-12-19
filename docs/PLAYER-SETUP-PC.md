@@ -219,7 +219,11 @@ exception while you have not fought again), and on "normal" there are at most 3 
 (`embedded.bots.emoteProbe`, off: the first enemy bot of each match waves when it first appears and laughs the first time it
 kills you, for a bug report; since build 38 **Dynamic bots** off turns it off too); each applies at the next start. Since
 build 38 the bot spawn's three speedups (**Faster bot spawn**, **Lighter bot profiles**, **Quicker bot operator unlock**)
-are one switch of their own, **Faster match start** (Gameplay, on), and no longer part of **Dynamic bots**. The log gets one `[game] bots: emotes match N: ...` line at the
+are one switch of their own, **Faster match start** (Gameplay, on), and no longer part of **Dynamic bots**. Since build 39
+Settings › Bot behaviour › Match loading also has two **experimental** rows, off by default, for a comparison in a bug report
+(**Apply a new bot's CRM cells once**, `embedded.crm.batchNewDatabase`; **Find server cell rows through an index**,
+`embedded.crm.indexedApply`; patch `crmtables`, the same on Steam); Faster match start does not turn them on, and the
+`bots: CloseRoom` line times the work they change either way. The log gets one `[game] bots: emotes match N: ...` line at the
 end of a match (counts only). The patch edits `Game.dll`, which the install already redirects. Not tried on Windows yet.
 
 **Lighter bot profiles (build 36).** The `botloadout` patch (in the default set, the 28th; it needs `botspawn`) makes each

@@ -144,6 +144,29 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   handlers of all three Worlds on it in our single process (TS GameplayCRM, TS `CRMComponent` with the client's cells, GS
   GameplayCRM). `Database.Game_DataChanged` first forgets the kept files. Log: `crm tables: <file> restored from memory
   (...)`; status `database files N parsed, M restored from memory, K files kept`.
+  Build 39 (a tester's build-38 logs: per bot 4 Meta restores and 3 full applies, the applies timed nowhere): three more
+  methods, the same fingerprints on both builds. `Database.OnTableLoaded` calls `McvsCrmTables.ApplyBegin()`/`ApplyEnd()`
+  around its `ApplyCRMTableChanges(Changer)` (`GameDataHooks.CrmApplyBegin/End`: count and Stopwatch time);
+  `Database.Table.ApplyCRMTableChanges` starts with `TableApplyBegin()` and its `GetRowByFieldValue<string>(IndexField,
+  CellRefValue)` becomes `McvsCrmTables.RowFor(this, IndexField, CellRefValue, fieldIndex)`: `GameDataHooks.CrmRowFor` answers
+  from a per-thread map of the index column with `embedded.crm.indexedApply` (the first row per key, the key converted as
+  the game's `TryConvert<string>` does, `Convert.ChangeType(cell, typeof(string), InvariantCulture)`; the second lookup of a
+  column in a table apply builds it; a column the apply writes into, a null key or a short row: the game's scan), otherwise
+  -2 and the game's `GetRowByFieldValue`, whose rows walked `CrmRowScanned` counts. `PerUserDatabase.GetDatabase(string,
+  Credential, bool)`'s `DatabaseLoaded?.Invoke(args)` (the new-database branch) becomes `McvsCrmTables.RaiseLoaded(handlers,
+  args)`: with `embedded.crm.batchNewDatabase` and `GameDataHooks.CrmBatchBegin`'s yes (every handler is
+  `CRMComponent`'s or `GameplayCRMComponent`'s `PerUserDatabase_DatabaseLoaded`, which only set `Changer`, or a
+  `ScheduleDataTableController` whose own database has another file) the database's new `mcvsBatch` field is set while the
+  handlers run, and the Changer setter's new first branch stores each changer (the game's identity test kept), counts it and
+  notes whether the game would have reloaded, without the reload; in a finally `Database.McvsFlushBatch` (new) applies the
+  last changer once (`OnTableLoaded(null)` on the new database's untouched file rows, which raises `TablesLoaded`). A
+  changer with a table named like `GamepadAimAssist` (the PC build's `Database.ApplyCRMTableChanges` sets a global flag from
+  such a table) first applies what is pending and ends the batch. Settings both false by default (an A/B; not members of
+  Faster match start; the diagnostics mode does not touch them). Log: the `bots: CloseRoom` line's `CRM applies N full (…;
+  cells, rows walked, cells by index), changer sets …, new per-user databases … (batched …, not batched …), per bot …`;
+  `crm tables: <file>: a new per-user database's DatabaseLoaded handlers ran as one batch: …` or `… run one by one (not
+  batched: <reason>)` (at most 20 per start); `crm tables: CloseRoom N: <n> lines not written (…); this room: …` when the
+  per-start limits of the other crm lines hid some; status `crm applies: …`.
 - `jsonnorm` (default, build 30, Android and PC, `patcher/Patches/JsonNormPatch.cs`): `ProfileSection.IsModified`
   normalizes the saved and the current profile text (parse, recursive sort, re-serialization) and a save evaluates it twice:
   four normalizations of the ~611 KB unlock-all gameProfile per save on the game thread (3-5 s blocks on the results screen,

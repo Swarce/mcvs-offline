@@ -360,7 +360,8 @@ page range. Schema fields per key: `key`, `label`, `help`, `type`, `min`, `max`,
 `maxLength`, `default`, `apply`, `editable`, `confirm` (text shown before saving a change), `confirmWhen` (`any`,
 `enable` = false → true, `decrease`), `backupBefore` (the server takes a `presettings` backup of the current player's
 save before saving the change, §4.4), and since build 37 `summary` (one plain line for the row; `help` stays the full
-text, §3.4).
+text, §3.4). Build 39: `experimental: true` (present only when true) marks an experimental A/B setting; the page shows an
+"Experimental" badge (`badge warn`) next to its row's label. Such a key is a member of no master.
 
 ### 3.1 Editable keys
 
@@ -392,6 +393,8 @@ settings.json keeps the key; nothing reads it.)
 | Gameplay | `embedded.bots.loadoutVariety` | Bots wear different skins | bool | true | restart | Build 36 part 4. Each bot's skin and weapon camo drawn from the ones the player owns for that operator. |
 | Gameplay | `embedded.bots.weaponVariety` | Bots use different weapons | bool | false | restart | Build 36 part 4. A different weapon the player owns for that operator; off by default because it can change a bot's strength. |
 | Gameplay | `embedded.bots.cheapUnlock` | Quicker bot operator unlock | bool | true | restart | Build 36 part 4. A generated bot's displayed operators are unlocked without the game building every operator first (a bot with an equipped weapon it does not own gets the game's unlock). |
+| Gameplay | `embedded.crm.batchNewDatabase` | Apply a new bot's CRM cells once | bool | false | restart | Build 39 (patch `crmtables`), **experimental** (the schema's `experimental: true`; the row shows an "Experimental" badge). A new per-user database's DatabaseLoaded changer handlers are stored as one batch and the last changer applied once; only when every handler is one the server knows. Not a member of Faster match start; the diagnostics mode does not turn it on (the owner's A/B rule). Home: Bot behaviour › Match loading. |
+| Gameplay | `embedded.crm.indexedApply` | Find server cell rows through an index | bool | false | restart | Build 39 (patch `crmtables`), **experimental**, same rules. A CRM apply finds a cell's row through a map of the index column built once per table apply; any case the map cannot answer as the game's scan would: the scan. Home: Bot behaviour › Match loading. |
 | Gameplay | `geo.country` | Country | string `^[A-Z]{2}$` | `US` | restart | Two-letter country code reported to the game. |
 | Economy | `economy.versusCoinsMultiplier` | VersusCoins per match | number 0.1–20, step 0.1 | 1.0 | menu | Multiplies VersusCoins for wins, defeats, MVP and the daily cap. |
 | Economy | `economy.creditsMultiplier` | Credits per match | number 0.1–20, step 0.1 | 1.0 | menu | Same for Credits (faster loot crates). |
@@ -498,6 +501,11 @@ page needed one line (skip a member without an `on` value when turning on). Buil
 (Developer › Bot emote test) does not mark the master's row "Unsaved" nor set its apply badge; and `generatedProfile`
 carries the note "Bots then wear what you equipped: their skins need the lighter bot profiles." for the Custom state (the
 master's off note covers fully off), since Dynamic bots' skins (`loadoutVariety`) need the lighter profiles.
+
+Build 39 (owner decision): Bot behaviour's Match loading section also holds two experimental rows,
+`embedded.crm.batchNewDatabase` and `embedded.crm.indexedApply` (off by default, for an A/B of the next device logs). They
+are members of no master: Faster match start's On preset does not turn them on, they do not change its state, and they are
+not dimmed while it is off; the diagnostics mode does not touch them either. Their rows carry the "Experimental" badge.
 
 The build-37 page (the owner's "Liquid glass, redesigned") is laid out in two layers, from the server's layout table; the
 page still keeps no key list of its own. **No key is renamed, removed or added for the layout**: a master switch has no

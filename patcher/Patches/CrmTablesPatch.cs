@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -55,6 +56,17 @@ namespace McvsOffline.Patcher.Patches
     /// <c>McvsCrmTables.Forget()</c>, so nothing kept outlives its file. Without McvsOffline.Server.dll the same latch makes the
     /// method the game's.
     /// </para>
+    /// <para>
+    /// Build 39 (a tester's build-38 log: a bot's spawn restores MCVS_Meta 4 times and applies its CRM cells 3 times, because in
+    /// our single process the new per-user database's <c>DatabaseLoaded</c> handlers of every World set their changers one after
+    /// the other; the applies were timed nowhere): <c>Database.OnTableLoaded</c> times every full CRM apply,
+    /// <c>Table.ApplyCRMTableChanges</c> counts its row lookups and, with <c>embedded.crm.indexedApply</c>, answers them from a
+    /// map of the index column, and <c>PerUserDatabase.GetDatabase(string, Credential, bool)</c> with
+    /// <c>embedded.crm.batchNewDatabase</c> runs a new database's changer handlers as one batch (the last changer applied once);
+    /// both settings are off by default (an A/B of the next device logs) and then the game's code runs. See
+    /// <see cref="ApplyBuild39"/>. <c>Database.OnTableLoaded</c>, <c>Table.ApplyCRMTableChanges</c> and
+    /// <c>PerUserDatabase.GetDatabase</c> have the same fingerprints on Android 1.17.32 and Steam 1.17.30.
+    /// </para>
     /// Every changed method is checked against the IL fingerprint of the verified build first.
     /// </summary>
     public sealed class CrmTablesPatch : IlPatch
@@ -71,11 +83,27 @@ namespace McvsOffline.Patcher.Patches
         public const string DataChangedFingerprint = "887ba6c2fcf9816a34ff1c275c562c97bcc4493d5000899a661fbbb857a2b007";
         public const string PcDataChangedFingerprint = DataChangedFingerprint;
 
+        // Build 39: the three methods the CRM timing, the batch of a new per-user database and the indexed lookup change.
+        public const string PerUserType = "Gameloft.Engine.PerUserDatabase";
+        public const string OnTableLoadedFingerprint = "454553878dc2d1c0f52fc6ade983d74ba427c0f8a33d4757ad14aef22f0e2434";
+        public const string PcOnTableLoadedFingerprint = OnTableLoadedFingerprint;
+        public const string TableApplyFingerprint = "d7c03ced467259991752b4ddb564eaf6224518c3d0291f72b0d4330fd03a5acc";
+        public const string PcTableApplyFingerprint = TableApplyFingerprint;
+        public const string GetDatabaseFingerprint = "894b8b3dcdcdd2f8aa24ddca106d75c284a4e895b8f3b4bd682439f13413b958";
+        public const string PcGetDatabaseFingerprint = GetDatabaseFingerprint;
+
+        /// <summary>
+        /// Build 39: a changer with a table whose name contains this ends a batch before it is stored (the PC build's
+        /// <c>Database.ApplyCRMTableChanges</c> sets <c>GameApplication.IsDisableGamepadAimAssist</c> from such a table, a side effect
+        /// of every apply that the batch must not skip; Android has no such code, the check is the same on both).
+        /// </summary>
+        public const string AimAssistTableName = "GamepadAimAssist";
+
         public override string Id => "crmtables";
 
         public override string AssemblyFile => "Gameloft.Engine.dll";
 
-        public override string Description => "CRM tables: a database that gets the same CRM cells again keeps its tables instead of re-reading its file, and a file read before is restored from memory instead of parsed again (Database.Changer, Database.Load; Gameloft.Engine.dll)";
+        public override string Description => "CRM tables: a database that gets the same CRM cells again keeps its tables instead of re-reading its file, a file read before is restored from memory instead of parsed again, every CRM apply is timed, and two experimental settings (off by default) apply a new per-user database's CRM cells once and find their rows through an index (Database.Changer, Database.Load, Database.OnTableLoaded, Table.ApplyCRMTableChanges, PerUserDatabase.GetDatabase; Gameloft.Engine.dll)";
 
         public override void Apply(ModuleDefinition module, PatchContext context)
         {
@@ -114,6 +142,7 @@ namespace McvsOffline.Patcher.Patches
             FieldDefinition changer = RequireField(database, "changer", ChangerType);
             FieldDefinition tablesLoaded = RequireField(database, "TablesLoaded", "System.EventHandler");
             if (changer.IsStatic || tablesLoaded.IsStatic) throw new PatchException(TypeName + ": changer/TablesLoaded are static");
+            Build39Sites sites = LocateBuild39(module, context, database, setter, onTableLoaded);
 
             // ---- references
             TypeSystem ts = module.TypeSystem;
@@ -248,6 +277,532 @@ namespace McvsOffline.Patcher.Patches
             context.Notes.Add(load.FullName + ": a file whose freshly parsed rows are kept (from its second parse by a new database) is " +
                               "restored from memory, then OnTableLoaded(null) as after the parse (every reload, and every new per-user " +
                               "database of a bot, read and parsed the file before); " + dataChanged.Name + " forgets the kept rows");
+            ApplyBuild39(module, context, helper, hooksMissing, database, setter, changer, onTableLoaded, sites);
+        }
+
+        // ------------------------------------------------------------------------------------------------ build 39
+
+        /// <summary>The build-39 sites, found and checked before anything changes.</summary>
+        private sealed class Build39Sites
+        {
+            public MethodDefinition GetDatabase, TableApply;
+            public TypeDefinition Table, ChangerTableType;
+            public FieldDefinition Fields, Rows;
+            public Instruction Invoke;                 // GetDatabase: callvirt Action<DatabaseLoadedArgs>::Invoke(!0)
+            public MethodReference GetArgsDatabase;    // DatabaseLoadedArgs::get_Database()
+            public Instruction ApplyCall;              // OnTableLoaded: call Database::ApplyCRMTableChanges(CRMDatabaseChanger)
+            public Instruction ApplyFirst;             // its "ldarg.0" (the first of "ldarg.0; ldarg.0; call get_Changer")
+            public Instruction Lookup;                 // Table.ApplyCRMTableChanges: call GetRowByFieldValue<string>(string, !!0)
+            public VariableDefinition FieldIndex;      // the local GetFieldIndex(FieldToChange) is stored in
+            public MethodReference GetTableChangers, TableChangersCount, GetTableName, GetChanger;
+        }
+
+        /// <summary>
+        /// Build 39: finds and checks <c>PerUserDatabase.GetDatabase(string, Credential, bool)</c>'s raise of <c>DatabaseLoaded</c> (the
+        /// new-database branch), <c>Database.OnTableLoaded</c>'s full CRM apply and <c>Table.ApplyCRMTableChanges</c>'s row lookup
+        /// (fingerprints of both builds, the sites by operand and in order).
+        /// </summary>
+        private Build39Sites LocateBuild39(ModuleDefinition module, PatchContext context, TypeDefinition database, MethodDefinition setter,
+                                           MethodDefinition onTableLoaded)
+        {
+            var sites = new Build39Sites();
+            RequireFingerprint(onTableLoaded, ForBuild(context, OnTableLoadedFingerprint, PcOnTableLoadedFingerprint), "Database.OnTableLoaded");
+            sites.Table = database.NestedTypes.SingleOrDefault(t => t.Name == "Table");
+            if (sites.Table == null) throw new PatchException(TypeName + ": nested type Table not found");
+            sites.TableApply = RequireMethod(sites.Table, "ApplyCRMTableChanges",
+                m => !m.IsStatic && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.FullName == "Gameloft.Engine.CRMTableChanger" &&
+                     m.ReturnType.MetadataType == MetadataType.Void,
+                "instance void ApplyCRMTableChanges(CRMTableChanger)");
+            RequireFingerprint(sites.TableApply, ForBuild(context, TableApplyFingerprint, PcTableApplyFingerprint), "Database.Table.ApplyCRMTableChanges");
+            sites.Fields = RequireField(sites.Table, "Fields", "System.String[]");
+            sites.Rows = RequireField(sites.Table, "Rows", "System.Object[][]");
+            if (sites.Fields.IsStatic || sites.Rows.IsStatic || !sites.Fields.IsPublic || !sites.Rows.IsPublic)
+                throw new PatchException(sites.Table.FullName + ": Fields/Rows are not public instance fields");
+            TypeDefinition perUser = RequireType(module, PerUserType);
+            sites.GetDatabase = RequireMethod(perUser, "GetDatabase",
+                m => m.IsStatic && m.Parameters.Count == 3 && m.Parameters[0].ParameterType.MetadataType == MetadataType.String &&
+                     m.Parameters[1].ParameterType.FullName == "Gameloft.OnlinePlatform.Credential" &&
+                     m.Parameters[2].ParameterType.MetadataType == MetadataType.Boolean && m.ReturnType.FullName == TypeName,
+                "static Database GetDatabase(string, Credential, bool)");
+            RequireFingerprint(sites.GetDatabase, ForBuild(context, GetDatabaseFingerprint, PcGetDatabaseFingerprint), "PerUserDatabase.GetDatabase");
+
+            // GetDatabase: "DatabaseLoaded?.Invoke(new DatabaseLoadedArgs(database, credential))", once, after "databases[key] = database".
+            var gc = sites.GetDatabase.Body.Instructions;
+            var invokes = gc.Where(i => i.OpCode == OpCodes.Callvirt && i.Operand is MethodReference m && m.Name == "Invoke" &&
+                                        m.DeclaringType is GenericInstanceType g && g.ElementType.FullName == "System.Action`1" &&
+                                        g.GenericArguments.Count == 1 && g.GenericArguments[0].FullName == PerUserType + "/DatabaseLoadedArgs").ToList();
+            if (invokes.Count != 1) throw new PatchException(sites.GetDatabase.FullName + ": expected one DatabaseLoaded.Invoke, found " + invokes.Count + ":\n" + Dump(sites.GetDatabase));
+            sites.Invoke = invokes[0];
+            Instruction argsNew = sites.Invoke.Previous;
+            if (argsNew == null || argsNew.OpCode != OpCodes.Newobj || !(argsNew.Operand is MethodReference ctor) ||
+                ctor.DeclaringType.FullName != PerUserType + "/DatabaseLoadedArgs" || ctor.Parameters.Count != 2)
+                throw new PatchException(sites.GetDatabase.FullName + ": the Invoke is not fed by new DatabaseLoadedArgs(database, credential):\n" + Dump(sites.GetDatabase));
+            int setItem = gc.ToList().FindIndex(i => i.OpCode == OpCodes.Callvirt && i.Operand is MethodReference m && m.Name == "set_Item");
+            int newDatabase = gc.ToList().FindIndex(i => i.OpCode == OpCodes.Newobj && i.Operand is MethodReference m && m.DeclaringType.FullName == TypeName);
+            if (newDatabase < 0 || setItem < newDatabase || gc.IndexOf(sites.Invoke) < setItem)
+                throw new PatchException(sites.GetDatabase.FullName + ": new Database(), databases[key] = ... and the Invoke are not in this order:\n" + Dump(sites.GetDatabase));
+            TypeDefinition args = ctor.DeclaringType.Resolve();
+            MethodDefinition getArgsDatabase = args?.Methods.SingleOrDefault(m => m.Name == "get_Database" && !m.IsStatic && m.Parameters.Count == 0 && m.ReturnType.FullName == TypeName);
+            if (getArgsDatabase == null) throw new PatchException(PerUserType + "/DatabaseLoadedArgs has no Database getter");
+            sites.GetArgsDatabase = module.ImportReference(getArgsDatabase);
+
+            // OnTableLoaded: "if (Changer != null) ApplyCRMTableChanges(Changer);" once, as "ldarg.0; ldarg.0; call get_Changer; call Apply".
+            var oc = onTableLoaded.Body.Instructions;
+            var applies = oc.Where(i => i.OpCode == OpCodes.Call && i.Operand is MethodReference m && m.Name == "ApplyCRMTableChanges" &&
+                                        m.DeclaringType.FullName == TypeName && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.FullName == ChangerType).ToList();
+            if (applies.Count != 1) throw new PatchException(onTableLoaded.FullName + ": expected one ApplyCRMTableChanges(Changer), found " + applies.Count);
+            sites.ApplyCall = applies[0];
+            Instruction getChanger = sites.ApplyCall.Previous;
+            Instruction second = getChanger?.Previous, first = second?.Previous;
+            if (getChanger == null || getChanger.OpCode != OpCodes.Call || !(getChanger.Operand is MethodReference gcm) || gcm.Name != "get_Changer" ||
+                second.OpCode != OpCodes.Ldarg_0 || first == null || first.OpCode != OpCodes.Ldarg_0 || sites.ApplyCall.Next == null)
+                throw new PatchException(onTableLoaded.FullName + ": the apply is not \"ldarg.0; ldarg.0; call get_Changer; call ApplyCRMTableChanges\":\n" + Dump(onTableLoaded));
+            if (onTableLoaded.Body.Instructions.Any(i => i.Operand == first || i.Operand == second || i.Operand == getChanger || i.Operand == sites.ApplyCall))
+                throw new PatchException(onTableLoaded.FullName + ": a branch targets the apply's instructions");
+            sites.ApplyFirst = first;
+            sites.GetChanger = (MethodReference)getChanger.Operand;
+
+            // Table.ApplyCRMTableChanges: "int fieldIndex = GetFieldIndex(FieldToChange.Replace('#', '.'))" once, then the row lookup
+            // "GetRowByFieldValue(fieldChanger.IndexField, tableCell.CellRefValue)" once.
+            var tc = sites.TableApply.Body.Instructions;
+            var fieldIndexCalls = tc.Where(i => i.OpCode == OpCodes.Call && i.Operand is MethodReference m && m.Name == "GetFieldIndex" &&
+                                                m.DeclaringType.FullName == sites.Table.FullName).ToList();
+            var lookups = tc.Where(i => i.OpCode == OpCodes.Call && i.Operand is GenericInstanceMethod m && m.Name == "GetRowByFieldValue" &&
+                                        m.DeclaringType.FullName == sites.Table.FullName && m.GenericArguments.Count == 1 &&
+                                        m.GenericArguments[0].MetadataType == MetadataType.String && m.Parameters.Count == 2 &&
+                                        m.Parameters[0].ParameterType.MetadataType == MetadataType.String).ToList();
+            if (fieldIndexCalls.Count != 1 || lookups.Count != 1)
+                throw new PatchException(sites.TableApply.FullName + ": expected one GetFieldIndex and one GetRowByFieldValue<string>(string, string), found " +
+                                         fieldIndexCalls.Count + " and " + lookups.Count + ":\n" + Dump(sites.TableApply));
+            sites.Lookup = lookups[0];
+            if (tc.IndexOf(fieldIndexCalls[0]) > tc.IndexOf(sites.Lookup))
+                throw new PatchException(sites.TableApply.FullName + ": the row lookup comes before GetFieldIndex");
+            sites.FieldIndex = StoredLocal(fieldIndexCalls[0].Next, sites.TableApply.Body);
+            if (sites.FieldIndex == null || sites.FieldIndex.VariableType.MetadataType != MetadataType.Int32)
+                throw new PatchException(sites.TableApply.FullName + ": GetFieldIndex's result is not stored in an int local");
+            Instruction cellRef = sites.Lookup.Previous, cellLocal = cellRef?.Previous, indexField = cellLocal?.Previous, changerLocal = indexField?.Previous,
+                        self = changerLocal?.Previous;
+            if (!(cellRef != null && IsCall(cellRef, "Gameloft.Engine.CRMTableCell", "get_CellRefValue") && IsLdloc(cellLocal) &&
+                  IsCall(indexField, "Gameloft.Engine.CRMTableFieldChanger", "get_IndexField") && IsLdloc(changerLocal) && self != null && self.OpCode == OpCodes.Ldarg_0))
+                throw new PatchException(sites.TableApply.FullName + ": the lookup is not GetRowByFieldValue(fieldChanger.IndexField, tableCell.CellRefValue):\n" + Dump(sites.TableApply));
+            if (tc.Any(i => i.Operand == sites.Lookup)) throw new PatchException(sites.TableApply.FullName + ": a branch targets the lookup");
+            if (sites.TableApply.Body.ExceptionHandlers.Any(h => h.TryStart == tc[0] || h.HandlerStart == tc[0]))
+                throw new PatchException(sites.TableApply.FullName + ": its first instruction starts a protected region");
+
+            // The setter's own "changer?.TableChangers.Count" calls (the batch counts the same way).
+            var sc = setter.Body.Instructions;
+            var getters = sc.Where(i => i.OpCode == OpCodes.Call && i.Operand is MethodReference m && m.Name == "get_TableChangers" && m.DeclaringType.FullName == ChangerType).ToList();
+            var counts = sc.Where(i => i.OpCode == OpCodes.Callvirt && i.Operand is MethodReference m && m.Name == "get_Count" &&
+                                       m.DeclaringType is GenericInstanceType g && g.ElementType.FullName == "System.Collections.Generic.List`1").ToList();
+            if (getters.Count != 2 || counts.Count != 2) throw new PatchException(setter.FullName + ": expected two TableChangers.Count reads:\n" + Dump(setter));
+            sites.GetTableChangers = (MethodReference)getters[0].Operand;
+            sites.TableChangersCount = (MethodReference)counts[0].Operand;
+            sites.ChangerTableType = RequireType(module, "Gameloft.Engine.CRMTableChanger");
+            MethodDefinition tableName = sites.ChangerTableType.Methods.SingleOrDefault(m => m.Name == "get_TableName" && !m.IsStatic && m.Parameters.Count == 0 &&
+                                                                                                m.ReturnType.MetadataType == MetadataType.String);
+            if (tableName == null) throw new PatchException("Gameloft.Engine.CRMTableChanger has no TableName getter");
+            sites.GetTableName = tableName;
+            foreach (string name in new[] { "mcvsBatch", "mcvsBatchReload", "mcvsBatchStopped", "mcvsBatchSets", "McvsFlushBatch" })
+            {
+                if (database.Fields.Any(f => f.Name == name) || database.Methods.Any(m => m.Name == name))
+                    throw new PatchException("Gameloft.Engine.dll is already patched: run the patcher on your original game files");
+            }
+            return sites;
+        }
+
+        private static bool IsLdloc(Instruction i)
+        {
+            if (i == null) return false;
+            switch (i.OpCode.Code)
+            {
+                case Code.Ldloc: case Code.Ldloc_S: case Code.Ldloc_0: case Code.Ldloc_1: case Code.Ldloc_2: case Code.Ldloc_3: return true;
+                default: return false;
+            }
+        }
+
+        /// <summary>The local a stloc (any form) stores into, or null.</summary>
+        private static VariableDefinition StoredLocal(Instruction i, MethodBody body)
+        {
+            if (i == null) return null;
+            switch (i.OpCode.Code)
+            {
+                case Code.Stloc_0: return body.Variables[0];
+                case Code.Stloc_1: return body.Variables[1];
+                case Code.Stloc_2: return body.Variables[2];
+                case Code.Stloc_3: return body.Variables[3];
+                case Code.Stloc: case Code.Stloc_S: return i.Operand as VariableDefinition;
+                default: return null;
+            }
+        }
+
+        /// <summary>
+        /// Build 39: the changes. Every hook goes through the helper's <c>hooksMissing</c> latch (a missing server DLL: the game's
+        /// code); with both settings off (their default) the game's code runs, timed.
+        /// <list type="bullet">
+        /// <item><c>Database.OnTableLoaded</c>: <c>McvsCrmTables.ApplyBegin()</c> and <c>ApplyEnd()</c> around its
+        /// <c>ApplyCRMTableChanges(Changer)</c> (the full CRM apply, timed and counted).</item>
+        /// <item><c>Table.ApplyCRMTableChanges</c>: <c>McvsCrmTables.TableApplyBegin()</c> first; the row lookup becomes
+        /// <c>McvsCrmTables.RowFor(this, IndexField, CellRefValue, fieldIndex)</c>: the hook's row (embedded.crm.indexedApply), or the
+        /// game's <c>GetRowByFieldValue</c> and the rows it walked counted.</item>
+        /// <item><c>PerUserDatabase.GetDatabase(string, Credential, bool)</c>: the new database's <c>DatabaseLoaded?.Invoke(args)</c>
+        /// becomes <c>McvsCrmTables.RaiseLoaded(handlers, args)</c>: with the hook's yes (embedded.crm.batchNewDatabase and only the
+        /// game's changer handlers) the database's <c>mcvsBatch</c> is set while the handlers run and, in a finally, the last changer
+        /// is applied once (<c>Database.McvsFlushBatch</c>: <c>OnTableLoaded(null)</c> when a stored set would have reloaded);
+        /// otherwise the game's Invoke.</item>
+        /// <item><c>Database.Changer</c>'s setter, first: while <c>mcvsBatch</c> is set, the game's identity test, then store the
+        /// changer, count it and note whether the game would have reloaded (<c>changer?.TableChangers.Count &gt; 0 ||
+        /// value?.TableChangers.Count &gt; 0</c>), without the reload; a changer with a <c>GamepadAimAssist</c> table first applies what
+        /// is pending and ends the batch (the game's setter from then on).</item>
+        /// </list>
+        /// </summary>
+        private void ApplyBuild39(ModuleDefinition module, PatchContext context, TypeDefinition helper, FieldDefinition hooksMissing, TypeDefinition database,
+                                  MethodDefinition setter, FieldDefinition changer, MethodDefinition onTableLoaded, Build39Sites sites)
+        {
+            TypeSystem ts = module.TypeSystem;
+            var stringArray = new ArrayType(ts.String);
+            var objectArray = new ArrayType(ts.Object);
+            var rowsType = new ArrayType(objectArray);
+            MethodReference batchBeginHook = ImportServerMethod(module, context, HooksType, "CrmBatchBegin", "System.Boolean", "System.Object", "System.Object");
+            MethodReference batchEndHook = ImportServerMethod(module, context, HooksType, "CrmBatchEnd", "System.Void", "System.Object", "System.Int32", "System.Boolean", "System.Boolean");
+            MethodReference applyBeginHook = ImportServerMethod(module, context, HooksType, "CrmApplyBegin", "System.Void");
+            MethodReference applyEndHook = ImportServerMethod(module, context, HooksType, "CrmApplyEnd", "System.Void");
+            MethodReference tableBeginHook = ImportServerMethod(module, context, HooksType, "CrmTableApplyBegin", "System.Void");
+            MethodReference rowHook = ImportServerMethod(module, context, HooksType, "CrmRowFor", "System.Int32", "System.String[]", "System.Object[][]",
+                                                         "System.String", "System.String", "System.Int32");
+            MethodReference scannedHook = ImportServerMethod(module, context, HooksType, "CrmRowScanned", "System.Void", "System.Object[][]", "System.Object[]");
+
+            MethodDefinition batchBegin = Latched(helper, hooksMissing, "BatchBegin", ts.Boolean,
+                PatchSites.Forwarder(helper, "ForwardBatchBegin", ts.Boolean, batchBeginHook, ts.Object, ts.Object), ts.Object, ts.Object);
+            MethodDefinition batchEnd = Latched(helper, hooksMissing, "BatchEnd", ts.Void,
+                PatchSites.Forwarder(helper, "ForwardBatchEnd", ts.Void, batchEndHook, ts.Object, ts.Int32, ts.Boolean, ts.Boolean), ts.Object, ts.Int32, ts.Boolean, ts.Boolean);
+            MethodDefinition applyBegin = Latched(helper, hooksMissing, "ApplyBegin", ts.Void, PatchSites.Forwarder(helper, "ForwardApplyBegin", ts.Void, applyBeginHook));
+            MethodDefinition applyEnd = Latched(helper, hooksMissing, "ApplyEnd", ts.Void, PatchSites.Forwarder(helper, "ForwardApplyEnd", ts.Void, applyEndHook));
+            MethodDefinition tableBegin = Latched(helper, hooksMissing, "TableApplyBegin", ts.Void, PatchSites.Forwarder(helper, "ForwardTableApplyBegin", ts.Void, tableBeginHook));
+            MethodDefinition scanned = Latched(helper, hooksMissing, "Scanned", ts.Void,
+                PatchSites.Forwarder(helper, "ForwardScanned", ts.Void, scannedHook, rowsType, objectArray), rowsType, objectArray);
+            // [NoInlining] private static int ForwardRow(string[], object[][], string, string, int) => CrmRowFor(...): five arguments (the
+            // shared Forwarder takes four).
+            var forwardRow = new MethodDefinition("ForwardRow", MethodAttributes.Private | MethodAttributes.Static | MethodAttributes.HideBySig, ts.Int32);
+            forwardRow.ImplAttributes |= MethodImplAttributes.NoInlining;
+            foreach (TypeReference t in new TypeReference[] { stringArray, rowsType, ts.String, ts.String, ts.Int32 })
+                forwardRow.Parameters.Add(new ParameterDefinition("a" + forwardRow.Parameters.Count, ParameterAttributes.None, t));
+            {
+                ILProcessor il = forwardRow.Body.GetILProcessor();
+                for (int p = 0; p < 4; p++) il.Append(PatchSites.LoadArgument(p));
+                il.Emit(OpCodes.Ldarg_S, forwardRow.Parameters[4]);
+                il.Emit(OpCodes.Call, rowHook);
+                il.Emit(OpCodes.Ret);
+            }
+            helper.Methods.Add(forwardRow);
+
+            // ---- Database: the batch's state and its end
+            var fBatch = new FieldDefinition("mcvsBatch", FieldAttributes.Assembly, ts.Boolean);
+            var fReload = new FieldDefinition("mcvsBatchReload", FieldAttributes.Assembly, ts.Boolean);
+            var fStopped = new FieldDefinition("mcvsBatchStopped", FieldAttributes.Assembly, ts.Boolean);
+            var fSets = new FieldDefinition("mcvsBatchSets", FieldAttributes.Assembly, ts.Int32);
+            database.Fields.Add(fBatch);
+            database.Fields.Add(fReload);
+            database.Fields.Add(fStopped);
+            database.Fields.Add(fSets);
+
+            // internal void McvsFlushBatch() { bool reload = mcvsBatchReload; mcvsBatch = false; mcvsBatchReload = false; if (reload) OnTableLoaded(null); }
+            var flush = new MethodDefinition("McvsFlushBatch", MethodAttributes.Assembly | MethodAttributes.HideBySig, ts.Void);
+            flush.Body.Variables.Add(new VariableDefinition(ts.Boolean));
+            flush.Body.InitLocals = true;
+            {
+                ILProcessor il = flush.Body.GetILProcessor();
+                Instruction ret = il.Create(OpCodes.Ret);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldfld, fReload);
+                il.Emit(OpCodes.Stloc_0);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldc_I4_0);
+                il.Emit(OpCodes.Stfld, fBatch);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldc_I4_0);
+                il.Emit(OpCodes.Stfld, fReload);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Brfalse, ret);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldnull);
+                il.Emit(OpCodes.Call, onTableLoaded);
+                il.Append(ret);
+            }
+            database.Methods.Add(flush);
+
+            // ---- helper: internal static bool SideEffects(CRMDatabaseChanger c): a table named like GamepadAimAssist, a null entry or
+            // name, or any exception: true (the batch ends, the game's setter decides).
+            MethodDefinition sideEffects = SideEffectsMethod(module, helper, sites);
+
+            // ---- helper: internal static void RaiseLoaded(Action<DatabaseLoadedArgs> handlers, DatabaseLoadedArgs args)
+            var invokeRef = (MethodReference)sites.Invoke.Operand;
+            var raise = new MethodDefinition("RaiseLoaded", MethodAttributes.Assembly | MethodAttributes.Static | MethodAttributes.HideBySig, ts.Void);
+            raise.Parameters.Add(new ParameterDefinition("handlers", ParameterAttributes.None, invokeRef.DeclaringType));
+            raise.Parameters.Add(new ParameterDefinition("args", ParameterAttributes.None, ((MethodReference)sites.Invoke.Previous.Operand).DeclaringType));
+            raise.Body.Variables.Add(new VariableDefinition(database));
+            raise.Body.InitLocals = true;
+            {
+                ILProcessor il = raise.Body.GetILProcessor();
+                Instruction plain = il.Create(OpCodes.Ldarg_0);
+                Instruction end = il.Create(OpCodes.Ret);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Callvirt, sites.GetArgsDatabase);
+                il.Emit(OpCodes.Stloc_0);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Brfalse, plain);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Callvirt, sites.GetChanger);
+                il.Emit(OpCodes.Brtrue, plain);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Call, batchBegin);
+                il.Emit(OpCodes.Brfalse, plain);
+                foreach (var f in new[] { fReload, fStopped })
+                {
+                    il.Emit(OpCodes.Ldloc_0);
+                    il.Emit(OpCodes.Ldc_I4_0);
+                    il.Emit(OpCodes.Stfld, f);
+                }
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Ldc_I4_0);
+                il.Emit(OpCodes.Stfld, fSets);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Ldc_I4_1);
+                il.Emit(OpCodes.Stfld, fBatch);
+                Instruction tryStart = il.Create(OpCodes.Ldarg_0);
+                il.Append(tryStart);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Callvirt, invokeRef);
+                il.Emit(OpCodes.Leave, end);
+                Instruction finallyStart = il.Create(OpCodes.Ldloc_0);
+                il.Append(finallyStart);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Ldfld, fSets);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Ldfld, fReload);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Ldfld, fStopped);
+                il.Emit(OpCodes.Call, batchEnd);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Call, flush);
+                il.Emit(OpCodes.Endfinally);
+                il.Append(end);
+                il.Append(plain);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Callvirt, invokeRef);
+                il.Emit(OpCodes.Ret);
+                raise.Body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Finally)
+                {
+                    TryStart = tryStart, TryEnd = finallyStart, HandlerStart = finallyStart, HandlerEnd = end,
+                });
+            }
+            helper.Methods.Add(raise);
+
+            // ---- helper: internal static object[] RowFor(Table t, string field, string value, int write)
+            var rowFor = new MethodDefinition("RowFor", MethodAttributes.Assembly | MethodAttributes.Static | MethodAttributes.HideBySig, objectArray);
+            rowFor.Parameters.Add(new ParameterDefinition("table", ParameterAttributes.None, sites.Table));
+            rowFor.Parameters.Add(new ParameterDefinition("field", ParameterAttributes.None, ts.String));
+            rowFor.Parameters.Add(new ParameterDefinition("value", ParameterAttributes.None, ts.String));
+            rowFor.Parameters.Add(new ParameterDefinition("write", ParameterAttributes.None, ts.Int32));
+            rowFor.Body.Variables.Add(new VariableDefinition(ts.Int32));
+            rowFor.Body.Variables.Add(new VariableDefinition(objectArray));
+            rowFor.Body.InitLocals = true;
+            {
+                ILProcessor il = rowFor.Body.GetILProcessor();
+                Instruction after = il.Create(OpCodes.Ldloc_0);
+                Instruction notRow = il.Create(OpCodes.Ldloc_0);
+                Instruction scan = il.Create(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldc_I4, -2);
+                il.Emit(OpCodes.Stloc_0);
+                il.Emit(OpCodes.Ldsfld, hooksMissing);
+                il.Emit(OpCodes.Brtrue, after);
+                Instruction tryStart = il.Create(OpCodes.Ldarg_0);
+                il.Append(tryStart);
+                il.Emit(OpCodes.Ldfld, sites.Fields);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldfld, sites.Rows);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Ldarg_2);
+                il.Emit(OpCodes.Ldarg_3);
+                il.Emit(OpCodes.Call, forwardRow);
+                il.Emit(OpCodes.Stloc_0);
+                il.Emit(OpCodes.Leave, after);
+                Instruction handler = il.Create(OpCodes.Pop);
+                il.Append(handler);
+                il.Emit(OpCodes.Ldc_I4_1);
+                il.Emit(OpCodes.Stsfld, hooksMissing);
+                il.Emit(OpCodes.Leave, after);
+                il.Append(after);
+                il.Emit(OpCodes.Ldc_I4_0);
+                il.Emit(OpCodes.Blt, notRow);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldfld, sites.Rows);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Ldelem_Ref);
+                il.Emit(OpCodes.Ret);
+                il.Append(notRow);
+                il.Emit(OpCodes.Ldc_I4_M1);
+                il.Emit(OpCodes.Bne_Un, scan);
+                il.Emit(OpCodes.Ldnull);
+                il.Emit(OpCodes.Ret);
+                il.Append(scan);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Ldarg_2);
+                il.Emit(OpCodes.Call, (MethodReference)sites.Lookup.Operand);
+                il.Emit(OpCodes.Stloc_1);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldfld, sites.Rows);
+                il.Emit(OpCodes.Ldloc_1);
+                il.Emit(OpCodes.Call, scanned);
+                il.Emit(OpCodes.Ldloc_1);
+                il.Emit(OpCodes.Ret);
+                rowFor.Body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Catch)
+                {
+                    TryStart = tryStart, TryEnd = handler, HandlerStart = handler, HandlerEnd = after, CatchType = ts.Object,
+                });
+            }
+            helper.Methods.Add(rowFor);
+
+            // ---- change: the setter defers while a batch is open (before the build-30 "same cells" prefix)
+            {
+                MethodBody body = setter.Body;
+                ILProcessor il = body.GetILProcessor();
+                Instruction game = body.Instructions[0];
+                Instruction ret = il.Create(OpCodes.Ret);
+                Instruction defer = il.Create(OpCodes.Ldarg_0);
+                Instruction noOld = il.Create(OpCodes.Ldarg_1);
+                Instruction reload = il.Create(OpCodes.Ldarg_0);
+                Instruction store = il.Create(OpCodes.Ldarg_0);
+                var added = new List<Instruction>
+                {
+                    il.Create(OpCodes.Ldarg_0), il.Create(OpCodes.Ldfld, fBatch), il.Create(OpCodes.Brfalse, game),
+                    il.Create(OpCodes.Ldarg_0), il.Create(OpCodes.Ldfld, changer), il.Create(OpCodes.Ldarg_1), il.Create(OpCodes.Beq, ret),
+                    il.Create(OpCodes.Ldarg_1), il.Create(OpCodes.Brfalse, defer),
+                    il.Create(OpCodes.Ldarg_1), il.Create(OpCodes.Call, sideEffects), il.Create(OpCodes.Brfalse, defer),
+                    il.Create(OpCodes.Ldarg_0), il.Create(OpCodes.Ldc_I4_1), il.Create(OpCodes.Stfld, fStopped),
+                    il.Create(OpCodes.Ldarg_0), il.Create(OpCodes.Call, flush), il.Create(OpCodes.Br, game),
+                    defer, il.Create(OpCodes.Ldfld, changer), il.Create(OpCodes.Brfalse, noOld),
+                    il.Create(OpCodes.Ldarg_0), il.Create(OpCodes.Ldfld, changer), il.Create(OpCodes.Call, sites.GetTableChangers),
+                    il.Create(OpCodes.Callvirt, sites.TableChangersCount), il.Create(OpCodes.Brtrue, reload),
+                    noOld, il.Create(OpCodes.Brfalse, store),
+                    il.Create(OpCodes.Ldarg_1), il.Create(OpCodes.Call, sites.GetTableChangers), il.Create(OpCodes.Callvirt, sites.TableChangersCount),
+                    il.Create(OpCodes.Brfalse, store),
+                    reload, il.Create(OpCodes.Ldc_I4_1), il.Create(OpCodes.Stfld, fReload),
+                    store, il.Create(OpCodes.Ldarg_0), il.Create(OpCodes.Ldfld, fSets), il.Create(OpCodes.Ldc_I4_1), il.Create(OpCodes.Add),
+                    il.Create(OpCodes.Stfld, fSets),
+                    il.Create(OpCodes.Ldarg_0), il.Create(OpCodes.Ldarg_1), il.Create(OpCodes.Stfld, changer),
+                    ret,
+                };
+                foreach (Instruction i in added) il.InsertBefore(game, i);
+                PatchSites.FixShortBranches(setter);
+            }
+
+            // ---- change: GetDatabase raises DatabaseLoaded through RaiseLoaded (the same stack: the handlers and the args)
+            sites.Invoke.OpCode = OpCodes.Call;
+            sites.Invoke.Operand = raise;
+            PatchSites.FixShortBranches(sites.GetDatabase);
+
+            // ---- change: OnTableLoaded times its full CRM apply
+            {
+                ILProcessor il = onTableLoaded.Body.GetILProcessor();
+                il.InsertBefore(sites.ApplyFirst, il.Create(OpCodes.Call, applyBegin));
+                il.InsertAfter(sites.ApplyCall, il.Create(OpCodes.Call, applyEnd));
+                PatchSites.FixShortBranches(onTableLoaded);
+            }
+
+            // ---- change: Table.ApplyCRMTableChanges: TableApplyBegin() first, the row lookup through RowFor(this, field, value, fieldIndex)
+            {
+                MethodDefinition method = sites.TableApply;
+                ILProcessor il = method.Body.GetILProcessor();
+                il.InsertBefore(method.Body.Instructions[0], il.Create(OpCodes.Call, tableBegin));
+                il.InsertBefore(sites.Lookup, il.Create(OpCodes.Ldloc, sites.FieldIndex));
+                sites.Lookup.Operand = rowFor;
+                PatchSites.FixShortBranches(method);
+            }
+
+            context.Notes.Add(setter.FullName + " and " + sites.GetDatabase.FullName + ": with embedded.crm.batchNewDatabase (default false) a new per-user " +
+                              "database's DatabaseLoaded changer handlers are stored as one batch and the last changer applied once at its end " +
+                              "(a reload and a full CRM apply per handler before); off, or any other handler: the game's sequence");
+            context.Notes.Add(onTableLoaded.FullName + " and " + sites.TableApply.FullName + ": every full CRM apply is timed and its row lookups counted; with " +
+                              "embedded.crm.indexedApply (default false) a cell's row comes from a map of the index column built once per table apply " +
+                              "(the game's scan per cell before); off, or any doubt: the game's GetRowByFieldValue");
+        }
+
+        /// <summary>
+        /// <c>internal static bool SideEffects(CRMDatabaseChanger c) { try { IList t = c.TableChangers; if (t == null) return true;
+        /// for (int i = 0; i &lt; t.Count; i++) { var x = t[i] as CRMTableChanger; if (x == null || x.TableName == null ||
+        /// x.TableName.Contains("GamepadAimAssist")) return true; } return false; } catch { return true; } }</c>
+        /// </summary>
+        private static MethodDefinition SideEffectsMethod(ModuleDefinition module, TypeDefinition helper, Build39Sites sites)
+        {
+            TypeSystem ts = module.TypeSystem;
+            TypeReference ilist = PatchSites.CorlibType(module, "System.Collections", "IList");
+            TypeReference icollection = PatchSites.CorlibType(module, "System.Collections", "ICollection");
+            MethodReference getItem = CorlibMethod(module, ilist, "get_Item", true, ts.Object, ts.Int32);
+            MethodReference getCount = CorlibMethod(module, icollection, "get_Count", true, ts.Int32);
+            MethodReference contains = CorlibMethod(module, ts.String, "Contains", true, ts.Boolean, ts.String);
+            var method = new MethodDefinition("SideEffects", MethodAttributes.Assembly | MethodAttributes.Static | MethodAttributes.HideBySig, ts.Boolean);
+            method.Parameters.Add(new ParameterDefinition("changer", ParameterAttributes.None, module.GetType(ChangerType)));
+            method.Body.Variables.Add(new VariableDefinition(ilist));                      // 0
+            method.Body.Variables.Add(new VariableDefinition(ts.Int32));                   // 1
+            method.Body.Variables.Add(new VariableDefinition(sites.ChangerTableType));     // 2
+            method.Body.Variables.Add(new VariableDefinition(ts.String));                  // 3
+            method.Body.Variables.Add(new VariableDefinition(ts.Boolean));                 // 4
+            method.Body.InitLocals = true;
+            ILProcessor il = method.Body.GetILProcessor();
+            Instruction end = il.Create(OpCodes.Ldloc_S, method.Body.Variables[4]);
+            Instruction leave = il.Create(OpCodes.Leave, end);
+            Instruction loop = il.Create(OpCodes.Ldloc_0);
+            Instruction cond = il.Create(OpCodes.Ldloc_1);
+            il.Emit(OpCodes.Ldc_I4_1);
+            il.Emit(OpCodes.Stloc_S, method.Body.Variables[4]);
+            Instruction tryStart = il.Create(OpCodes.Ldarg_0);
+            il.Append(tryStart);
+            il.Emit(OpCodes.Call, sites.GetTableChangers);
+            il.Emit(OpCodes.Stloc_0);
+            il.Emit(OpCodes.Ldloc_0);
+            il.Emit(OpCodes.Brfalse, leave);
+            il.Emit(OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Stloc_1);
+            il.Emit(OpCodes.Br, cond);
+            il.Append(loop);
+            il.Emit(OpCodes.Ldloc_1);
+            il.Emit(OpCodes.Callvirt, getItem);
+            il.Emit(OpCodes.Isinst, sites.ChangerTableType);
+            il.Emit(OpCodes.Stloc_2);
+            il.Emit(OpCodes.Ldloc_2);
+            il.Emit(OpCodes.Brfalse, leave);
+            il.Emit(OpCodes.Ldloc_2);
+            il.Emit(OpCodes.Callvirt, sites.GetTableName);
+            il.Emit(OpCodes.Stloc_3);
+            il.Emit(OpCodes.Ldloc_3);
+            il.Emit(OpCodes.Brfalse, leave);
+            il.Emit(OpCodes.Ldloc_3);
+            il.Emit(OpCodes.Ldstr, AimAssistTableName);
+            il.Emit(OpCodes.Callvirt, contains);
+            il.Emit(OpCodes.Brtrue, leave);
+            il.Emit(OpCodes.Ldloc_1);
+            il.Emit(OpCodes.Ldc_I4_1);
+            il.Emit(OpCodes.Add);
+            il.Emit(OpCodes.Stloc_1);
+            il.Append(cond);
+            il.Emit(OpCodes.Ldloc_0);
+            il.Emit(OpCodes.Callvirt, getCount);
+            il.Emit(OpCodes.Blt, loop);
+            il.Emit(OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Stloc_S, method.Body.Variables[4]);
+            il.Append(leave);
+            Instruction handler = il.Create(OpCodes.Pop);
+            il.Append(handler);
+            il.Emit(OpCodes.Leave, end);
+            il.Append(end);
+            il.Emit(OpCodes.Ret);
+            method.Body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Catch)
+            {
+                TryStart = tryStart, TryEnd = handler, HandlerStart = handler, HandlerEnd = end, CatchType = ts.Object,
+            });
+            helper.Methods.Add(method);
+            return method;
         }
 
         /// <summary>

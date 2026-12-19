@@ -64,6 +64,12 @@ namespace McvsOffline
     /// <see cref="BotProfileKey"/> lets the bots of one room share one read of the human's profile text, each with its own copy.
     /// Settings <c>embedded.bots.fastSpawn</c> (<see cref="ConfigureBotSpawn"/>, default true); false is the game's read for every
     /// bot (the timing stays).</item>
+    /// <item>Patch 'crmtables', build 39 (Gameloft.Engine <c>Database.OnTableLoaded</c>, <c>Table.ApplyCRMTableChanges</c>,
+    /// <c>PerUserDatabase.GetDatabase</c>): <see cref="CrmApplyBegin"/>/<see cref="CrmApplyEnd"/> time every full CRM apply and
+    /// <see cref="CrmRowFor"/>/<see cref="CrmRowScanned"/> count its cells and the rows walked (all on the 'bots: CloseRoom' line);
+    /// two experimental settings, off by default for an A/B: <see cref="CrmBatchKey"/> (<see cref="CrmBatchBegin"/>: a new per-user
+    /// database's changer handlers as one batch, the last changer applied once) and <see cref="CrmIndexedKey"/> (<see cref="CrmRowFor"/>
+    /// answers from a map of the index column).</item>
     /// </list>
     /// </summary>
     public static class GameDataHooks
@@ -267,6 +273,10 @@ namespace McvsOffline
         {
             try
             {
+                // Build 39: every Changer set the patched setter sees (the batch's stored sets do not come here).
+                Interlocked.Increment(ref crmSets);
+                bool room = InRoomThread();
+                if (room) roomCrmSets++;
                 if (current == null || incoming == null || ReferenceEquals(current, incoming)) return false;
                 long started = Stopwatch.GetTimestamp();
                 IList a = Get(current, "TableChangers") as IList;
@@ -280,7 +290,16 @@ namespace McvsOffline
                 Interlocked.Add(ref crmCompareTicks, ticks);
                 if (difference == null) Interlocked.Increment(ref crmSkipped);
                 else Interlocked.Increment(ref crmChanged);
-                if (Interlocked.Increment(ref crmLines) <= CrmLineLimit)
+                if (room)
+                {
+                    if (difference == null) roomCrmSame++;
+                    else roomCrmOther++;
+                }
+                if (Interlocked.Increment(ref crmLines) > CrmLineLimit)
+                {
+                    if (room) roomCrmLinesDropped++;
+                }
+                else
                 {
                     Info("crm tables: " + file + (difference == null
                              ? " got the same CRM cells again (" + a.Count.ToString(CultureInfo.InvariantCulture) + " tables, " +
@@ -402,7 +421,11 @@ namespace McvsOffline
                 Interlocked.Increment(ref filesRestored);
                 Interlocked.Add(ref fileRestoreTicks, ticks);
                 BotRoomCrm(ticks, true);
-                if (Interlocked.Increment(ref fileLines) <= FileLineLimit)
+                if (Interlocked.Increment(ref fileLines) > FileLineLimit)
+                {
+                    if (InRoomThread()) roomCrmLinesDropped++;
+                }
+                else
                 {
                     Info("crm tables: " + path + " restored from memory (" + count.ToString(CultureInfo.InvariantCulture) + " tables, " +
                          kept.RowCount.ToString(CultureInfo.InvariantCulture) + " rows) in " + Ms(ticks) + ", no read from disk");
@@ -463,7 +486,11 @@ namespace McvsOffline
                         }
                     }
                 }
-                if (Interlocked.Increment(ref fileLines) <= FileLineLimit)
+                if (Interlocked.Increment(ref fileLines) > FileLineLimit)
+                {
+                    if (InRoomThread()) roomCrmLinesDropped++;
+                }
+                else
                 {
                     Info("crm tables: " + path + " read from disk and parsed in " + Ms(ticks) +
                          (fresh ? " (a new database)" : " (a reload)") + (kept == null ? "" : "; " + kept));
@@ -542,6 +569,383 @@ namespace McvsOffline
             if (cell == null || cell is string) return true;
             Type type = cell.GetType();
             return type.IsPrimitive || type.IsEnum || cell is decimal || cell is DateTime || cell is DateTimeOffset || cell is TimeSpan || cell is Guid;
+        }
+
+        // ------------------------------------------------------------------------------------------------ crmtables, build 39
+
+        /// <summary>
+        /// Build 39 (an experimental A/B setting, default false): a NEW per-user database's <c>PerUserDatabase.DatabaseLoaded</c>
+        /// handlers run as one batch (<see cref="CrmBatchBegin"/>): each handler's <c>Changer</c> is stored, and the CRM cells of
+        /// the last one are applied once at the end, instead of a reload and a full apply per handler. Off: the game's sequence.
+        /// </summary>
+        public const string CrmBatchKey = "embedded.crm.batchNewDatabase";
+
+        /// <summary>
+        /// Build 39 (an experimental A/B setting, default false): <c>Table.ApplyCRMTableChanges</c> finds a cell's row through a
+        /// map of the index column, built once per table apply (<see cref="CrmRowFor"/>), instead of the game's scan of the rows
+        /// for every cell. Off: the game's scan.
+        /// </summary>
+        public const string CrmIndexedKey = "embedded.crm.indexedApply";
+
+        /// <summary>Build 39: at most this many "crm tables: ... batch" lines per process (then the counters and the room lines).</summary>
+        public const int CrmBatchLineLimit = 20;
+
+        /// <summary>
+        /// Build 39: the names of the game's <c>DatabaseLoaded</c> handlers that only set the new database's <c>Changer</c> (they
+        /// read no table): <c>CRMComponent</c> (Gameloft.Engine) and <c>GameplayCRMComponent</c> (Game), both
+        /// <c>PerUserDatabase_DatabaseLoaded</c>.
+        /// </summary>
+        internal static readonly string[] CrmChangerHandlerTypes = { "Gameloft.Engine.CRMComponent", "Game.GameplayCRMComponent" };
+
+        /// <summary>Build 39: <c>ScheduleDataTableController&lt;T&gt;</c>, the one other DatabaseLoaded subscriber of the game's assemblies.</summary>
+        internal const string ScheduleControllerType = "Gameloft.Engine.Notifications.ScheduleDataTableController`1";
+
+        internal const string DatabaseLoadedHandlerName = "PerUserDatabase_DatabaseLoaded";
+
+        // The two A/B switches (volatile). Until the host configures them: off (the game's code).
+        private static volatile bool crmBatchOn, crmIndexedOn;
+        // Status counters (Interlocked).
+        private static int crmSets, crmNewDatabases, crmBatches, crmBatchRefused, crmBatchDeferred, crmBatchStopped, crmBatchLines;
+        private static int crmApplies, crmTableApplies;
+        private static long crmApplyTicks, crmApplyMaxTicks, crmCells, crmRowsWalked, crmIndexLookups, crmIndexBuilds;
+        private static string crmLastRefusal;
+        [ThreadStatic] private static long applyStarted;
+        // The indexed lookup of one table apply (this thread): the table's arrays, per column a state and a map of the first row per key.
+        private const byte ColumnNone = 0, ColumnSeen = 1, ColumnMapped = 2, ColumnScan = 3;
+        [ThreadStatic] private static object[][] ixRows;
+        [ThreadStatic] private static string[] ixFields;
+        [ThreadStatic] private static byte[] ixState;
+        [ThreadStatic] private static Dictionary<string, int>[] ixMaps;
+
+        /// <summary>
+        /// settings.json <see cref="CrmBatchKey"/> and <see cref="CrmIndexedKey"/> (patch 'crmtables', build 39; both default
+        /// false, an A/B of the next device logs; the diagnostics mode does not turn them on). Read at start.
+        /// </summary>
+        public static void ConfigureCrmSpeedups(bool batchNewDatabase, bool indexedApply)
+        {
+            crmBatchOn = batchNewDatabase;
+            crmIndexedOn = indexedApply;
+        }
+
+        /// <summary>The value of <see cref="CrmBatchKey"/> that <see cref="ConfigureCrmSpeedups"/> set (false until then).</summary>
+        public static bool CrmBatchOn { get { return crmBatchOn; } }
+
+        /// <summary>The value of <see cref="CrmIndexedKey"/> that <see cref="ConfigureCrmSpeedups"/> set (false until then).</summary>
+        public static bool CrmIndexedOn { get { return crmIndexedOn; } }
+
+        /// <summary>Build 39: full CRM applies timed (<c>Database.OnTableLoaded</c>'s <c>ApplyCRMTableChanges</c>).</summary>
+        public static int CrmApplyCount { get { return Interlocked.CompareExchange(ref crmApplies, 0, 0); } }
+
+        /// <summary>Build 39: new per-user databases seen by <see cref="CrmBatchBegin"/>.</summary>
+        public static int CrmNewDatabaseCount { get { return Interlocked.CompareExchange(ref crmNewDatabases, 0, 0); } }
+
+        /// <summary>Build 39: batches that ran (<see cref="CrmBatchEnd"/>), and new databases not batched with the switch on.</summary>
+        public static int CrmBatchCount { get { return Interlocked.CompareExchange(ref crmBatches, 0, 0); } }
+
+        public static int CrmBatchRefusedCount { get { return Interlocked.CompareExchange(ref crmBatchRefused, 0, 0); } }
+
+        /// <summary>Build 39: cells the indexed lookup answered from a map (<see cref="CrmRowFor"/>).</summary>
+        public static long CrmIndexLookupCount { get { return Interlocked.Read(ref crmIndexLookups); } }
+
+        /// <summary>Build 39: cells looked up (every <see cref="CrmRowFor"/> call) and the rows walked (scans and map builds).</summary>
+        public static long CrmCellCount { get { return Interlocked.Read(ref crmCells); } }
+
+        public static long CrmRowsWalkedCount { get { return Interlocked.Read(ref crmRowsWalked); } }
+
+        /// <summary>
+        /// Called by the patched <c>PerUserDatabase.GetDatabase(path, credential, acceptInvalid)</c> (<c>McvsCrmTables.RaiseLoaded</c>)
+        /// for a NEW per-user database, with the event's handlers, before they run; the database's <c>Changer</c> is still null.
+        /// Counts the new database (for the room line and the status). True only with <see cref="CrmBatchKey"/> on and when every
+        /// handler is one of the game's changer handlers (<see cref="CrmChangerHandlerTypes"/>) or a
+        /// <c>ScheduleDataTableController</c> that does not watch this file (its handler then does nothing): the patched IL then
+        /// stores each handler's changer without a reload and applies the last one once after the last handler (also when a
+        /// handler throws). A controller that watches this file (it would take the new database and read its table during the
+        /// event, so it must see every intermediate state), a handler of any other kind, or any failure: false, the game's
+        /// sequence. A reflection walk of the handler list per new database (a few per bot), never per frame. Never throws.
+        /// </summary>
+        public static bool CrmBatchBegin(object database, object handlers)
+        {
+            try
+            {
+                Interlocked.Increment(ref crmNewDatabases);
+                if (InRoomThread()) roomNewDatabases++;
+                if (!crmBatchOn || database == null) return false;
+                Delegate list = handlers as Delegate;
+                if (list == null) return false;
+                string file = Get(database, "File") as string;
+                string refusal = BatchRefusal(list, file);
+                if (refusal != null)
+                {
+                    Interlocked.Increment(ref crmBatchRefused);
+                    crmLastRefusal = refusal;
+                    if (InRoomThread()) roomBatchRefused++;
+                    if (Interlocked.Increment(ref crmBatchLines) <= CrmBatchLineLimit)
+                        Info("crm tables: " + file + ": a new per-user database's DatabaseLoaded handlers run one by one (not batched: " + refusal + ") (" + CrmBatchKey + ")");
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Null when every handler of <paramref name="list"/> may run in a batch on a new database of <paramref name="file"/>, else
+        /// why not. A changer handler (<see cref="CrmChangerHandlerTypes"/>) only sets the database's <c>Changer</c>; a
+        /// <c>ScheduleDataTableController</c>'s handler does something only when its own database has the same file (the game:
+        /// <c>Database != null &amp;&amp; database.File == Database.File</c>, then <c>SetDatabase</c> and a typed <c>GetTable</c> of
+        /// the new database during the event).
+        /// </summary>
+        internal static string BatchRefusal(Delegate list, string file)
+        {
+            if (string.IsNullOrEmpty(file)) return "the database has no file";
+            foreach (Delegate handler in list.GetInvocationList())
+            {
+                MethodInfo method = handler.Method;
+                Type declaring = method == null ? null : method.DeclaringType;
+                if (declaring == null || method.Name != DatabaseLoadedHandlerName || handler.Target == null)
+                    return "a DatabaseLoaded handler of an unknown kind (" + (declaring == null ? "?" : declaring.FullName) + "." + (method == null ? "?" : method.Name) + ")";
+                if (Array.IndexOf(CrmChangerHandlerTypes, declaring.FullName) >= 0) continue;
+                // The game's trimmed mscorlib has GetGenericTypeDefinition only as a throwing stub (EmbeddedDllResolutionTests): the
+                // closed type's namespace and name ("ScheduleDataTableController`1") say the same.
+                if (declaring.Namespace + "." + declaring.Name == ScheduleControllerType)
+                {
+                    object watched = Get(handler.Target, "Database");
+                    if (watched == null) continue;
+                    if (!string.Equals(Get(watched, "File") as string, file, StringComparison.Ordinal)) continue;
+                    return "a ScheduleDataTableController watches " + file + " and would read the new database's table during the event";
+                }
+                return "a DatabaseLoaded handler of an unknown kind (" + declaring.FullName + "." + method.Name + ")";
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Called by the patched IL after the batch's last handler (in its finally, before the one apply): how many changer sets were
+        /// deferred, whether any of them would have reloaded the tables (then the last changer is applied once now), and whether the
+        /// batch ended early (a changer with a table named like the PC build's GamepadAimAssist side effect: from that set on the
+        /// game's own setter ran). Counters and one line (at most <see cref="CrmBatchLineLimit"/> per process). Never throws.
+        /// </summary>
+        public static void CrmBatchEnd(object database, int sets, bool reload, bool stopped)
+        {
+            try
+            {
+                Interlocked.Increment(ref crmBatches);
+                Interlocked.Add(ref crmBatchDeferred, sets);
+                if (stopped) Interlocked.Increment(ref crmBatchStopped);
+                if (InRoomThread())
+                {
+                    roomBatches++;
+                    roomBatchDeferred += sets;
+                }
+                if (Interlocked.Increment(ref crmBatchLines) <= CrmBatchLineLimit)
+                {
+                    Info("crm tables: " + (Get(database, "File") as string) + ": a new per-user database's DatabaseLoaded handlers ran as one batch: " +
+                         sets.ToString(CultureInfo.InvariantCulture) + (sets == 1 ? " changer set" : " changer sets") + " stored, " +
+                         (stopped ? "ended early (a changer with a GamepadAimAssist table: the game's setter from there on)"
+                                  : reload ? "the last changer applied once" : "nothing to apply (no CRM cells)") + " (" + CrmBatchKey + ")");
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>The patched <c>Database.OnTableLoaded</c>: right before its <c>ApplyCRMTableChanges(Changer)</c> (a full CRM apply).</summary>
+        public static void CrmApplyBegin()
+        {
+            applyStarted = Stopwatch.GetTimestamp();
+        }
+
+        /// <summary>The patched <c>Database.OnTableLoaded</c>: right after its <c>ApplyCRMTableChanges(Changer)</c> (an apply that threw is not counted).</summary>
+        public static void CrmApplyEnd()
+        {
+            long started = applyStarted;
+            applyStarted = 0;
+            if (started == 0) return;
+            try
+            {
+                long ticks = Stopwatch.GetTimestamp() - started;
+                Interlocked.Increment(ref crmApplies);
+                Interlocked.Add(ref crmApplyTicks, ticks);
+                MaxLong(ref crmApplyMaxTicks, ticks);
+                if (InRoomThread())
+                {
+                    roomApplies++;
+                    roomApplyTicks += ticks;
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>The patched <c>Table.ApplyCRMTableChanges</c>: its first instruction (a table apply begins; the index maps of this thread start empty).</summary>
+        public static void CrmTableApplyBegin()
+        {
+            ixRows = null;
+            ixFields = null;
+            Interlocked.Increment(ref crmTableApplies);
+        }
+
+        /// <summary>
+        /// Called by the patched <c>Table.ApplyCRMTableChanges</c> for every cell, in place of the game's
+        /// <c>GetRowByFieldValue&lt;string&gt;(IndexField, CellRefValue)</c>, with the table's <c>Fields</c> and <c>Rows</c> and the
+        /// column the apply then writes into (<paramref name="writeColumn"/>). Returns the index of the row the game's scan finds
+        /// (the FIRST row whose index cell, converted as the game's <c>TryConvert&lt;string&gt;</c> does it (<c>Convert.ChangeType(cell,
+        /// typeof(string), InvariantCulture)</c>), equals the value ordinally), -1 for none (the field is not in the table, or no
+        /// row matches), or -2: run the game's scan (the switch off, the first lookup of a column in this apply (one scan is
+        /// cheaper than a map), a column the apply has written into (its keys may have changed), a row that is null or too short or a
+        /// key that converts to null (the game's scan would throw when it reaches it), or any failure). Every write of the game's
+        /// apply goes into the row this returned, at <paramref name="writeColumn"/>, so marking that column after each lookup keeps
+        /// every map equal to what a scan would see. No reflection; a map per column, reused (cleared) between applies on a thread.
+        /// Never throws.
+        /// </summary>
+        public static int CrmRowFor(string[] fields, object[][] rows, string field, string value, int writeColumn)
+        {
+            try
+            {
+                Interlocked.Increment(ref crmCells);
+                bool room = InRoomThread();
+                if (room) roomCells++;
+                if (!crmIndexedOn || fields == null || rows == null || value == null) return -2;
+                // Table.GetFieldIndex: Array.FindIndex(Fields, X => X == field).
+                int column = -1;
+                for (int i = 0; i < fields.Length; i++)
+                {
+                    if (string.Equals(fields[i], field))
+                    {
+                        column = i;
+                        break;
+                    }
+                }
+                if (column < 0) return -1;
+                if (!ReferenceEquals(ixRows, rows) || !ReferenceEquals(ixFields, fields))
+                {
+                    ixRows = rows;
+                    ixFields = fields;
+                    if (ixState == null || ixState.Length < fields.Length)
+                    {
+                        ixState = new byte[Math.Max(fields.Length, 16)];
+                        var maps = new Dictionary<string, int>[ixState.Length];
+                        if (ixMaps != null) Array.Copy(ixMaps, maps, Math.Min(ixMaps.Length, maps.Length));
+                        ixMaps = maps;
+                    }
+                    else
+                    {
+                        Array.Clear(ixState, 0, ixState.Length);
+                    }
+                }
+                int result;
+                switch (ixState[column])
+                {
+                    case ColumnMapped:
+                        if (!ixMaps[column].TryGetValue(value, out result)) result = -1;
+                        Interlocked.Increment(ref crmIndexLookups);
+                        if (room) roomIndexLookups++;
+                        break;
+                    case ColumnSeen:
+                        if (BuildIndex(rows, column, room))
+                        {
+                            ixState[column] = ColumnMapped;
+                            if (!ixMaps[column].TryGetValue(value, out result)) result = -1;
+                            Interlocked.Increment(ref crmIndexLookups);
+                            if (room) roomIndexLookups++;
+                        }
+                        else
+                        {
+                            ixState[column] = ColumnScan;
+                            result = -2;
+                        }
+                        break;
+                    case ColumnNone:
+                        ixState[column] = ColumnSeen;
+                        result = -2;
+                        break;
+                    default:
+                        result = -2;
+                        break;
+                }
+                if (writeColumn >= 0 && writeColumn < ixState.Length) ixState[writeColumn] = ColumnScan;
+                if (result >= rows.Length) return -2;
+                return result;
+            }
+            catch (Exception)
+            {
+                ixRows = null;
+                ixFields = null;
+                return -2;
+            }
+        }
+
+        /// <summary>The first row per key of <paramref name="column"/> (the game's comparison), or false when a scan could throw.</summary>
+        private static bool BuildIndex(object[][] rows, int column, bool room)
+        {
+            Dictionary<string, int> map = ixMaps[column];
+            if (map == null) ixMaps[column] = map = new Dictionary<string, int>(rows.Length, StringComparer.Ordinal);
+            else map.Clear();
+            Interlocked.Add(ref crmRowsWalked, rows.Length);
+            if (room) roomRowsWalked += rows.Length;
+            for (int r = 0; r < rows.Length; r++)
+            {
+                object[] row = rows[r];
+                if (row == null || column >= row.Length) return false;
+                string key;
+                try
+                {
+                    // Database.TryConvert(typeof(string), value, ref converted) for a string target: Convert.ChangeType, false on any exception.
+                    key = (string)Convert.ChangeType(row[column], typeof(string), CultureInfo.InvariantCulture);
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+                if (key == null) return false;   // EqualsAfterConvert: converted.Equals(b) on null throws in the game's scan
+                if (!map.ContainsKey(key)) map.Add(key, r);
+            }
+            Interlocked.Increment(ref crmIndexBuilds);
+            return true;
+        }
+
+        /// <summary>
+        /// Called by the patched <c>Table.ApplyCRMTableChanges</c> after a lookup the game's scan answered (<see cref="CrmRowFor"/>
+        /// returned -2): counts the rows that scan walked (up to the row it found, or all of them). Never throws.
+        /// </summary>
+        public static void CrmRowScanned(object[][] rows, object[] row)
+        {
+            try
+            {
+                if (rows == null) return;
+                int walked = row == null ? rows.Length : Array.IndexOf(rows, row) + 1;
+                if (walked <= 0) walked = rows.Length;
+                Interlocked.Add(ref crmRowsWalked, walked);
+                if (InRoomThread()) roomRowsWalked += walked;
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>"; crm applies: ..." for the status line.</summary>
+        private static string DescribeCrmApplies()
+        {
+            int applies = Interlocked.CompareExchange(ref crmApplies, 0, 0);
+            string refusal = crmLastRefusal;
+            return "; crm applies: " + applies.ToString(CultureInfo.InvariantCulture) + " full (" + Ms(Interlocked.Read(ref crmApplyTicks)) + ", longest " +
+                   Ms(Interlocked.Read(ref crmApplyMaxTicks)) + "), " + Interlocked.Read(ref crmCells).ToString(CultureInfo.InvariantCulture) + " cells looked up, " +
+                   Interlocked.Read(ref crmRowsWalked).ToString(CultureInfo.InvariantCulture) + " rows walked, " +
+                   Interlocked.Read(ref crmIndexLookups).ToString(CultureInfo.InvariantCulture) + " cells by index (" +
+                   Interlocked.Read(ref crmIndexBuilds).ToString(CultureInfo.InvariantCulture) + " index maps); changer sets " +
+                   Interlocked.CompareExchange(ref crmSets, 0, 0).ToString(CultureInfo.InvariantCulture) + "; new per-user databases " +
+                   Interlocked.CompareExchange(ref crmNewDatabases, 0, 0).ToString(CultureInfo.InvariantCulture) + ", batches " +
+                   Interlocked.CompareExchange(ref crmBatches, 0, 0).ToString(CultureInfo.InvariantCulture) + " (" +
+                   Interlocked.CompareExchange(ref crmBatchDeferred, 0, 0).ToString(CultureInfo.InvariantCulture) + " changer sets stored, " +
+                   Interlocked.CompareExchange(ref crmBatchStopped, 0, 0).ToString(CultureInfo.InvariantCulture) + " ended early), not batched " +
+                   Interlocked.CompareExchange(ref crmBatchRefused, 0, 0).ToString(CultureInfo.InvariantCulture) +
+                   (refusal == null ? "" : " (the last: " + refusal + ")") + "; " + CrmBatchKey + " " + (crmBatchOn ? "true" : "false") + ", " +
+                   CrmIndexedKey + " " + (crmIndexedOn ? "true" : "false");
         }
 
         // ------------------------------------------------------------------------------------------------ jsonnorm
@@ -1736,7 +2140,7 @@ namespace McvsOffline
                    " parsed (" + Ms(Interlocked.Read(ref fileParseTicks)) + "), " + filesRestored.ToString(CultureInfo.InvariantCulture) +
                    " restored from memory (" + Ms(Interlocked.Read(ref fileRestoreTicks)) + "), " + kept.ToString(CultureInfo.InvariantCulture) +
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
-                   "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
+                   DescribeCrmApplies() + "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
                    DescribeNormalizeSections() + DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns();
         }
@@ -1780,6 +2184,14 @@ namespace McvsOffline
             }
             crmSkipped = crmChanged = crmLines = 0;
             crmCompareTicks = 0;
+            crmBatchOn = crmIndexedOn = false;
+            crmSets = crmNewDatabases = crmBatches = crmBatchRefused = crmBatchDeferred = crmBatchStopped = crmBatchLines = 0;
+            crmApplies = crmTableApplies = 0;
+            crmApplyTicks = crmApplyMaxTicks = crmCells = crmRowsWalked = crmIndexLookups = crmIndexBuilds = 0;
+            crmLastRefusal = null;
+            applyStarted = 0;
+            ixRows = null;
+            ixFields = null;
             lock (fileGate)
             {
                 keptFiles.Clear();
@@ -1940,6 +2352,11 @@ namespace McvsOffline
         private static long roomStart, roomLast, roomBotStart, roomSlowestTicks;
         private static int roomSlowest, roomGc0, roomGcMax, roomCrmRestores, roomCrmParses, roomTextChars;
         private static long roomCrmRestoreTicks, roomCrmParseTicks;
+        // Build 39: the room's CRM work (the room's thread only): changer sets (same cells kept, other cells reloaded), new per-user
+        // databases, batches, full applies and their time, cells looked up, rows walked, cells found by index, lines not written.
+        private static int roomCrmSets, roomCrmSame, roomCrmOther, roomNewDatabases, roomBatches, roomBatchDeferred, roomBatchRefused,
+                           roomApplies, roomCrmLinesDropped;
+        private static long roomApplyTicks, roomCells, roomRowsWalked, roomIndexLookups;
         private static readonly long[] roomTicks = new long[PhaseCount];
         private static readonly int[] roomEntries = new int[PhaseCount];
         private static readonly long[] botTicks = new long[PhaseCount];
@@ -1979,9 +2396,15 @@ namespace McvsOffline
                 int number = roomNumber, bots = roomBots, phase = roomPhase;
                 string generated = "";
                 Func<int, bool> g = BotRoomGenerated;
-                if (g != null) generated = g(number) ? "; generated bot profiles (patch 'botloadout')" : "; no generated bot profile in this room so far (the player's full profile per bot)";
+                bool isGenerated = g != null && g(number);
+                if (g != null) generated = isGenerated ? "; generated bot profiles (patch 'botloadout')" : "; no generated bot profile in this room so far (the player's full profile per bot)";
+                // Build 39: the template phase by the name the room's line gives it (the build-38 log's context said "GetProfileTemplate's
+                // own work" for the generated profile).
+                string phaseName = phase == PhaseTemplateCall
+                    ? TemplatePhaseName(isGenerated, roomEntries[PhaseTemplateCall], roomEntries[PhaseTemplateRead], roomEntries[PhaseTemplateCopy])
+                    : phase >= 0 && phase < PhaseCount ? PhaseNames[phase] : "?";
                 return "inside CloseRoom " + number.ToString(CultureInfo.InvariantCulture) + "'s bot spawn (bot " + bots.ToString(CultureInfo.InvariantCulture) +
-                       " so far, now in: " + (phase >= 0 && phase < PhaseCount ? PhaseNames[phase] : "?") + "; " + FastSpawnKey + " " + (fastSpawn ? "true" : "false") +
+                       " so far, now in: " + phaseName + "; " + FastSpawnKey + " " + (fastSpawn ? "true" : "false") +
                        generated + "): the bots' spawn, timed on the room's 'bots: CloseRoom' line";
             }
             catch (Exception)
@@ -2132,6 +2555,8 @@ namespace McvsOffline
             roomSlowestTicks = 0;
             roomCrmRestores = roomCrmParses = 0;
             roomCrmRestoreTicks = roomCrmParseTicks = 0;
+            roomCrmSets = roomCrmSame = roomCrmOther = roomNewDatabases = roomBatches = roomBatchDeferred = roomBatchRefused = roomApplies = roomCrmLinesDropped = 0;
+            roomApplyTicks = roomCells = roomRowsWalked = roomIndexLookups = 0;
             roomTextChars = 0;
             roomLayersText = roomRefusedText = null;
             roomLayers = false;
@@ -2210,7 +2635,8 @@ namespace McvsOffline
               .Append(", ").Append(PhaseNames[PhaseBalance]).Append(' ').Append(Ms(roomTicks[PhaseBalance]));
             sb.Append("; inside these: CRM table restores ").Append(roomCrmRestores.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(Ms(roomCrmRestoreTicks))
               .Append("), CRM file parses ").Append(roomCrmParses.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(Ms(roomCrmParseTicks))
-              .Append("); GC gen0 +").Append(gc0.ToString(CultureInfo.InvariantCulture));
+              .Append("); ").Append(RoomCrmPart())
+              .Append("; GC gen0 +").Append(gc0.ToString(CultureInfo.InvariantCulture));
             if (max > 0) sb.Append(", gen").Append(max.ToString(CultureInfo.InvariantCulture)).Append(" +").Append(gcMax.ToString(CultureInfo.InvariantCulture));
             sb.Append(" during it");
             if (roomBots > 0)
@@ -2221,6 +2647,51 @@ namespace McvsOffline
             if (!string.IsNullOrEmpty(profilePart)) sb.Append("; ").Append(profilePart).Append(" (patch 'botloadout')");
             sb.Append(" (patch 'botspawn')");
             Info(sb.ToString());
+            // Build 39: the per-event crm lines stop at their per-start limits (room 3 of a start had none); a room that had some
+            // not written gets one summary of its CRM work instead.
+            if (roomCrmLinesDropped > 0)
+            {
+                Info("crm tables: CloseRoom " + roomNumber.ToString(CultureInfo.InvariantCulture) + ": " + roomCrmLinesDropped.ToString(CultureInfo.InvariantCulture) +
+                     (roomCrmLinesDropped == 1 ? " line" : " lines") + " not written (the per-start limits: " + CrmLineLimit.ToString(CultureInfo.InvariantCulture) +
+                     " changer lines, " + FileLineLimit.ToString(CultureInfo.InvariantCulture) + " file lines); this room: CRM table restores " +
+                     roomCrmRestores.ToString(CultureInfo.InvariantCulture) + " (" + Ms(roomCrmRestoreTicks) + "), CRM file parses " +
+                     roomCrmParses.ToString(CultureInfo.InvariantCulture) + " (" + Ms(roomCrmParseTicks) + "); " + RoomCrmPart());
+            }
+        }
+
+        /// <summary>
+        /// Build 39: the room's CRM work for its line, apart from the row copies ("CRM table restores") the line already has:
+        /// "CRM applies 21 full (35.2 ms; 4,410 cells, 1,234,567 rows walked, 0 cells by index), changer sets 28 (14 other cells:
+        /// the game reloads, 7 the same cells: kept), new per-user databases 21 (batched 0, not batched 0), per bot 3.0 applies
+        /// (5.0 ms), 630 cells, 176,366 rows walked, 6.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false".
+        /// </summary>
+        private static string RoomCrmPart()
+        {
+            var sb = new System.Text.StringBuilder(320);
+            sb.Append("CRM applies ").Append(roomApplies.ToString(CultureInfo.InvariantCulture)).Append(" full (").Append(Ms(roomApplyTicks)).Append("; ")
+              .Append(roomCells.ToString(CultureInfo.InvariantCulture)).Append(" cells, ").Append(roomRowsWalked.ToString(CultureInfo.InvariantCulture))
+              .Append(" rows walked, ").Append(roomIndexLookups.ToString(CultureInfo.InvariantCulture)).Append(" cells by index), changer sets ")
+              .Append(roomCrmSets.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(roomCrmOther.ToString(CultureInfo.InvariantCulture))
+              .Append(" other cells: the game reloads, ").Append(roomCrmSame.ToString(CultureInfo.InvariantCulture)).Append(" the same cells: kept), new per-user databases ")
+              .Append(roomNewDatabases.ToString(CultureInfo.InvariantCulture)).Append(" (batched ").Append(roomBatches.ToString(CultureInfo.InvariantCulture));
+            if (roomBatches > 0) sb.Append(", ").Append(roomBatchDeferred.ToString(CultureInfo.InvariantCulture)).Append(" changer sets stored");
+            sb.Append(", not batched ").Append(roomBatchRefused.ToString(CultureInfo.InvariantCulture)).Append(')');
+            if (roomBots > 0)
+            {
+                double bots = roomBots;
+                sb.Append(", per bot ").Append((roomApplies / bots).ToString("0.0", CultureInfo.InvariantCulture)).Append(" applies (")
+                  .Append(Ms((long)(roomApplyTicks / bots))).Append("), ").Append((roomCells / bots).ToString("0", CultureInfo.InvariantCulture)).Append(" cells, ")
+                  .Append((roomRowsWalked / bots).ToString("0", CultureInfo.InvariantCulture)).Append(" rows walked, ")
+                  .Append((roomCrmRestores / bots).ToString("0.0", CultureInfo.InvariantCulture)).Append(" restores");
+            }
+            sb.Append("; ").Append(CrmBatchKey).Append(crmBatchOn ? " true, " : " false, ").Append(CrmIndexedKey).Append(crmIndexedOn ? " true" : " false");
+            return sb.ToString();
+        }
+
+        /// <summary>Build 39: true on the thread whose room's bot spawns run (the room counters are that thread's only).</summary>
+        private static bool InRoomThread()
+        {
+            return roomActive && roomThread == Thread.CurrentThread.ManagedThreadId;
         }
 
         private static string RoomThreadLabel()
@@ -2255,8 +2726,13 @@ namespace McvsOffline
         /// </summary>
         private static string TemplatePhaseName()
         {
-            if (roomGenerated) return "the generated profile (patch 'botloadout': the player's summary and each bot's build)";
-            int reads = roomEntries[PhaseTemplateRead], copies = roomEntries[PhaseTemplateCopy], calls = roomEntries[PhaseTemplateCall];
+            return TemplatePhaseName(roomGenerated, roomEntries[PhaseTemplateCall], roomEntries[PhaseTemplateRead], roomEntries[PhaseTemplateCopy]);
+        }
+
+        /// <summary>Build 39: the template phase's name from the room's state (the room line and the watchdog's context share it).</summary>
+        internal static string TemplatePhaseName(bool generated, int calls, int reads, int copies)
+        {
+            if (generated) return "the generated profile (patch 'botloadout': the player's summary and each bot's build)";
             if (calls > 0 && reads == 0 && copies == 0) return "the profile template call (no read seen: the generated profile, or the hook's latch)";
             return PhaseNames[PhaseTemplateCall];
         }
@@ -2299,12 +2775,18 @@ namespace McvsOffline
             for (int p = from; p < PhaseCount; p++) order.Add(p);
             order.Sort((a, b) => ticks[b].CompareTo(ticks[a]));
             var parts = new List<string>();
+            var small = new List<string>();
             foreach (int p in order)
             {
-                if (ticks[p] * 1000.0 / Stopwatch.Frequency < minMs) continue;
-                parts.Add((p == PhaseTemplateCall ? TemplatePhaseName() : PhaseNames[p]) + " " + Ms(ticks[p]) + (entries == null ? "" : " (" + entries[p].ToString(CultureInfo.InvariantCulture) + ")"));
+                string name = p == PhaseTemplateCall ? TemplatePhaseName() : PhaseNames[p];
+                string count = entries == null ? "" : " (" + entries[p].ToString(CultureInfo.InvariantCulture) + ")";
+                if (ticks[p] * 1000.0 / Stopwatch.Frequency >= minMs) parts.Add(name + " " + Ms(ticks[p]) + count);
+                // Build 39: a phase that ran but took less than the threshold is named, not dropped (the FedId phase is about 0.01 ms).
+                else if (entries != null ? entries[p] > 0 : ticks[p] > 0) small.Add(name + count);
             }
-            return parts.Count == 0 ? "none measured" : string.Join(", ", parts.ToArray());
+            string text = parts.Count == 0 ? "none measured" : string.Join(", ", parts.ToArray());
+            if (small.Count > 0) text += ", under " + minMs.ToString("0.0#", CultureInfo.InvariantCulture) + " ms: " + string.Join(", ", small.ToArray());
+            return text;
         }
 
         /// <summary>Called by the crmtables hooks: a CRM table restore (true) or a file parse (false) on the room's thread counts for the room.</summary>

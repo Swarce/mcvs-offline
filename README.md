@@ -344,6 +344,14 @@ the game, after each Save on the page and when the game goes to the background (
 the status lines carry the CPU speed of their window, a match's closing line names its map, one line per match gives the
 time of any slow bot calculation, and the page sends one short report of how it ran (load time, layout, look, frame gaps;
 nothing personal) when it closes. Not tried on a phone or on Windows yet.
+Build 39 (in progress) follows a tester's build-38 logs (a Galaxy S26 Ultra at 120 Hz, issue 21). More than half of each
+bot spawn's pause was the game rebuilding each new bot's copy of its design tables several times: every part of the game in
+this app gives that copy its own server cells one after the other. Its first part times and counts that work on the
+`bots: CloseRoom` line, so the next log shows it, and adds two **experimental** settings, off by default, for a comparison
+in the next bug report (Settings › Bot behaviour › Match loading): **Apply a new bot's CRM cells once** and **Find server cell
+rows through an index**. Both give the same tables as the game in the tests; whether they shorten the pause on a phone is not
+known until someone sends logs with them off and then on. Faster match start and the diagnostics mode do not turn them on.
+Not tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).

@@ -3232,7 +3232,9 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     row.setAttribute('id', 'row-' + idFor(k.key).substring(4));
     if (opts.icon) add(add(row, el('span', 'ico tint-' + (opts.tint || 'slate'))), icon(opts.icon));
     var rm = add(row, el('div', 'rm'));
-    add(rm, el('span', 'rl', label || k.label || k.key));
+    var rl = add(rm, el('span', 'rl', label || k.label || k.key));
+    // Build 39: an experimental A/B setting (off by default, no master drives it) says so on its row.
+    if (k.experimental) add(rl, el('span', 'badge warn', 'Experimental'));
     var summary = k.summary || k.help || '';
     var rs = summary ? add(rm, el('div', 'rs', summary + ' ')) : null;
     if (rs && k.help && k.help !== summary) {
