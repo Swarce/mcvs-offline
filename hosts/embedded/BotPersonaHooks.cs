@@ -1547,7 +1547,8 @@ namespace McvsOffline
                 any = true;
             }
             sb.Append("; mood lives: cautious ").Append(m.Cautious.ToString(CultureInfo.InvariantCulture)).Append(", confident ")
-              .Append(m.Confident.ToString(CultureInfo.InvariantCulture)).Append(", push ").Append(m.Push.ToString(CultureInfo.InvariantCulture));
+              .Append(m.Confident.ToString(CultureInfo.InvariantCulture)).Append(", push ").Append(m.Push.ToString(CultureInfo.InvariantCulture))
+              .Append(" (a life can count in 0, 1 or several moods, so their sum is not the bot lives)");
             if (m.Late > 0) sb.Append("; joined late ").Append(m.Late.ToString(CultureInfo.InvariantCulture));
             // Build 37: "respawns" was the count of OnRespawn hook calls (69 for 28 bot deaths in the owner's build-36 log), not of
             // lives: it is named so now, next to the bot lives (build 38: the first lives plus the deaths the persona saw).
@@ -1593,7 +1594,7 @@ namespace McvsOffline
                 string settings = PersonalitiesKey + " " + (enabled ? "true" : "false") + ", " + JitterKey + " " + Jitter.ToString("0.##", CultureInfo.InvariantCulture) +
                                   ", " + BodyguardKey + " " + (bodyguard ? "true" : "false");
                 if (matchesDrawn == 0) return "bot personas: none drawn yet (or no 'botpersona' patch); " + settings;
-                return "bot personas: " + matchesDrawn.ToString(CultureInfo.InvariantCulture) + " matches drawn (" + botsDrawn.ToString(CultureInfo.InvariantCulture) +
+                return "bot personas: " + matchesDrawn.ToString(CultureInfo.InvariantCulture) + (matchesDrawn == 1 ? " match drawn (" : " matches drawn (") + botsDrawn.ToString(CultureInfo.InvariantCulture) +
                        " bots), applied after rows " + (totalRows + (current != null ? current.Rows : 0)).ToString(CultureInfo.InvariantCulture) + ", tables " +
                        (totalTables + (current != null ? current.Tables : 0)).ToString(CultureInfo.InvariantCulture) + ", OnRespawn hook calls " +
                        (totalSpawns + (current != null ? current.Spawns : 0)).ToString(CultureInfo.InvariantCulture) + ", bot lives " +

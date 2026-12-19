@@ -429,13 +429,22 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(host.AdminHost.FlushLogs(2000));
                 Assert.Contains("probe: the last line before the exit", File.ReadAllText(copy));
                 Assert.Equal(1, mirror.CopiesOnDemand);
+                // Build 39: the copy holds a line that says why it was made (written before the copy).
+                Assert.Contains("mirror: copying the logs to Download/MCVS-Offline now (the exit; copy request 1 of this start)", File.ReadAllText(copy));
 
                 // A settings save: the server calls IAdminLogCopy.LogsChanged; the copy is made off the calling thread.
                 IAdminLogCopy logCopy = host.Server.Context.Features.Get<IAdminHost>() as IAdminLogCopy;
                 Assert.NotNull(logCopy);
                 host.Log.Info("probe: a settings save");
+                // Build 39: the page's lines (a settings save, the session report) reach bootstrap.log too.
+                ((IAdminHostLog)logCopy).HostLine("admin: settings probe.key false -> true (live)");
                 logCopy.LogsChanged();
                 Assert.True(SpinWait.SpinUntil(() => File.Exists(copy) && Read(copy).Contains("probe: a settings save"), 10000));
+                Assert.Contains("admin: settings probe.key false -> true (live) (a copy of server.log's line)", Read(copy));
+                Assert.Contains("mirror: copying the logs to Download/MCVS-Offline now (a pause, a settings save or a page report; copy request 2 of this start)", Read(copy));
+                // The status line names the mirror's state.
+                host.MirrorStatus = mirror.Describe;
+                Assert.Contains("\nmirror: active, ", host.DescribeState());
 
                 // The start of a pause: the status line, then the copy.
                 host.StatusAtPause("the game went to the background");

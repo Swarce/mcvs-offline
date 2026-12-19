@@ -134,12 +134,45 @@ namespace McvsOffline.Server.Core
             {
                 if (firstRequestMs < 0) firstRequestMs = now;
                 lastRequestMs = now;
-                lastRequest = "#" + request.Id.ToString(CultureInfo.InvariantCulture) + " " + request.Method + " " +
-                              (request.Path.Length > 120 ? request.Path.Substring(0, 120) + "..." : request.Path);
+                lastRequest = "#" + request.Id.ToString(CultureInfo.InvariantCulture) + " " + request.Method + " " + SafePath(request.Path);
                 inFlight++;
                 requests++;
                 quietReports = 0;
             }
+        }
+
+        /// <summary>
+        /// Build 39 (the device report's §9: the boot and status lines are in logs testers post in public): a request path for a log
+        /// line: at most 120 characters, and every path segment that carries a date-like number or names a division (the
+        /// leaderboard bucket "mcvs_division_2026121800_d10_...": its date and the player's division) printed as its length only,
+        /// "(a name, 43 chars)".
+        /// </summary>
+        public static string SafePath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return path ?? "";
+            string[] parts = path.Split('/');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string p = parts[i];
+                int q = p.IndexOf('?');
+                string segment = q >= 0 ? p.Substring(0, q) : p;
+                if (Personal(segment)) parts[i] = "(a name, " + segment.Length.ToString(CultureInfo.InvariantCulture) + " chars)" + (q >= 0 ? p.Substring(q) : "");
+            }
+            string safe = string.Join("/", parts);
+            return safe.Length > 120 ? safe.Substring(0, 120) + "..." : safe;
+        }
+
+        /// <summary>A segment with a run of 6 or more digits (a date or an id) or "division" in it.</summary>
+        private static bool Personal(string segment)
+        {
+            if (segment.IndexOf("division", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            int run = 0;
+            foreach (char c in segment)
+            {
+                run = c >= '0' && c <= '9' ? run + 1 : 0;
+                if (run >= 6) return true;
+            }
+            return false;
         }
 
         /// <summary>Called with the response; recognises milestones. Never throws.</summary>
@@ -269,7 +302,7 @@ namespace McvsOffline.Server.Core
             if (status >= 400)
             {
                 // A failure on the boot path is always worth a line of its own (the request log has the details).
-                return Count("fail:" + route) <= 3 ? "request failed: " + request.Method + " " + path + " -> " + status.ToString(CultureInfo.InvariantCulture) : null;
+                return Count("fail:" + route) <= 3 ? "request failed: " + request.Method + " " + SafePath(path) + " -> " + status.ToString(CultureInfo.InvariantCulture) : null;
             }
             switch (route)
             {
@@ -332,7 +365,7 @@ namespace McvsOffline.Server.Core
                         lock (gate) since = tsSessionMs < 0 ? -1 : BootClock.ElapsedMs - tsSessionMs;
                         string when = since < 0 ? "" : " " + since.ToString(CultureInfo.InvariantCulture) + " ms after the TS session";
                         if (since > 1000) Warn("CRM config came " + since.ToString(CultureInfo.InvariantCulture) + " ms after the TS session (the TS reads IsDevelopment within 1 s, verify-C5)");
-                        return "first CRM config: " + path + when;
+                        return "first CRM config: " + SafePath(path) + when;
                     }
                 case "alerts.listen":
                     return Count("alerts") == 1 ? "alert stream open (the TS handshake reached the player's session)" : null;

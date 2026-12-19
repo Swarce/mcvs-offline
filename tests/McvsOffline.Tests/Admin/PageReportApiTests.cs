@@ -53,6 +53,8 @@ namespace McvsOffline.Tests.Admin
                          "motion auto; page errors 0; frames: 512 gaps sampled (requestAnimationFrame, for a few seconds after the first render and " +
                          "each screen, tab or scroll), mean 16.9 ms, over 20 ms 3.1% (16), over 50 ms 0.4% (2), longest 120 ms", line);
             Assert.Equal(LogLevel.Info, logs.Snapshot().Single(e => e.Message == line).Level);
+            // Build 39: the same line reaches the host's own log (bootstrap.log on the phone), which testers post.
+            Assert.Equal(new[] { line }, host.HostLines.ToArray());
         }
 
         [Fact]

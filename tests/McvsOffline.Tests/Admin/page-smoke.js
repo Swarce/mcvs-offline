@@ -1292,6 +1292,33 @@ async function windowsRun(fx) {
   fx.state.platform = 'android';
 }
 
+// Build 39 (the device report's item 6): a physics A/B left in settings.json shows on Home and in Advanced › Physics; one tap
+// stages the default, the normal Save writes it (fixtures).
+async function physicsRun(fx) {
+  fx.state.physicsServer = true;
+  const p = await new Page('run 4e (leftover physics)', fx.origin, new CookieJar()).load(fx.origin + '/_mcvs/ui/#t=' + fx.mintTicket() + '&s=settings');
+  await p.tap('nav-home');
+  check(/Physics settings left from a test/.test(p.text('home-attention')) && /serverMultithreaded true \(default false\)/.test(p.text('home-attention')),
+        'run 4e: Home has no note on the leftover physics setting (' + p.text('home-attention').slice(0, 200) + ')');
+  await p.tap('nav-settings');
+  await p.tap('tab-advanced');
+  check(/Left from a physics test: serverMultithreaded true \(default false\)/.test(p.text('sec-advanced-physics')),
+        'run 4e: Advanced › Physics has no note (' + p.text('sec-advanced-physics').slice(0, 200) + ')');
+  check(p.text('set-embedded-physics-serverMultithreaded') === 'On', 'run 4e: the physics row reads ' + p.text('set-embedded-physics-serverMultithreaded'));
+  await p.tap('physics-reset');
+  check(/^1 unsaved change/.test(p.text('settings-dirty')) && /after a restart/.test(p.text('settings-dirty')),
+        'run 4e: the reset staged ' + p.text('settings-dirty'));
+  check(/false \(unsaved\)/.test(p.text('set-embedded-physics-serverMultithreaded')), 'run 4e: the staged row reads ' + p.text('set-embedded-physics-serverMultithreaded'));
+  check(fx.state.physicsServer === true, 'run 4e: the reset wrote before Save');
+  await p.tap('settings-save');
+  if (p.isShown('dialog')) await p.tap('dialog-ok', 'confirm the save');
+  check(fx.state.physicsServer === false && /No changes/.test(p.text('settings-dirty')), 'run 4e: Save did not write the default (' + p.text('settings-dirty') + ')');
+  check(!p.el('physics-reset'), 'run 4e: the reset is still offered after the save');
+  check(p.pageErrorsShown() === null, 'run 4e: page errors: ' + p.pageErrorsShown());
+  p.close();
+  log('run 4e: the leftover physics note and its reset ok');
+}
+
 // Status "client": Android's missing 'inbox' patch (banner + "Game patches" row), PC's NOT ACTIVE (banner, no row) (fixtures).
 async function clientRuns(fx) {
   fx.state.client = { storePatch: true, inboxPatch: false, notActive: null };
@@ -1395,6 +1422,7 @@ async function main() {
       await repairRun(fx);
       await windowsRun(fx);
       await clientRuns(fx);
+      await physicsRun(fx);
       await edgeRuns(fx);
       for (const v of fx.state.violations) fail('contract: ' + v);
     } finally {
@@ -1485,6 +1513,7 @@ function schema() {
       { key: 'port', label: 'Port', type: 'int', editable: false, value: 51780 },
       { key: 'superPassword', label: 'Super password', type: 'string', editable: false, display: '•••• (default)' },
       { key: 'crm.overlay', label: 'CRM overlay', type: 'object', editable: false, display: 'not set' },
+      { key: 'embedded.physics.serverMultithreaded', label: 'Server physics threads', type: 'bool', editable: false, apply: 'restart', value: false },
     ] },
   ];
 }
@@ -1507,7 +1536,8 @@ function fixtureLayout() {
     T('menus', 'Menus & codes', 'finetune', [S('codes', 'Redeem codes', ['assets.couponsEnabled', 'crm.redeemCoupons']), S('openPage', 'Opening this page', ['admin.redeemCode']), S('region', 'Region', ['geo.country'])]),
     T('diagnostics', 'Diagnostics', 'finetune', [S('logFiles', 'Log files', ['logging.fileLevel', 'gameLog.file'])]),
     T('saves', 'Backups', 'screen', [S('backups', 'Backup settings', ['storage.backups.keep', 'storage.backups.intervalMinutes'])], { screen: 'saves' }),
-    T('advanced', 'Advanced', 'readonly', [S('network', 'Network', ['port']), S('login', 'Game server login', ['superPassword']), S('store', 'Store and CRM', ['crm.overlay'])]),
+    T('advanced', 'Advanced', 'readonly', [S('network', 'Network', ['port']), S('login', 'Game server login', ['superPassword']), S('physics', 'Physics', ['embedded.physics.serverMultithreaded']),
+      S('store', 'Store and CRM', ['crm.overlay'])]),
     T('developer', 'Developer', 'developer', [S('testing', null, ['devMenu', 'embedded.bots.emoteProbe', 'gameLog.levels', 'unlocks.batchSize'])]),
   ];
   const mem = (key, on, off, extra) => Object.assign({ key, on, off, counts: true }, extra || {});
@@ -1558,6 +1588,8 @@ function startFixtures(html) {
     exportTooLarge: null, exports: [], shareTextResult: null, clipboardFails: false,
     // status "client" (absent while null): notActive (PC) or a Game.dll known to lack the 'store'/'inbox' patch.
     client: null,
+    // Build 39: embedded.physics.serverMultithreaded left true by an A/B (GET settings → physicsReset; only false may be written).
+    physicsServer: false,
   };
   for (const k in keys) if (keys[k].editable) state.values[k] = keys[k].default;
   state.boot = Object.assign({}, state.values);
@@ -1573,7 +1605,8 @@ function startFixtures(html) {
   const settingsBody = () => ({
     file: '/data/McvsOffline/settings.json', fallback: state.fallback, error: state.fallback ? 'Unexpected character at line 4, column 3' : null,
     fingerprint: '512:638000000000000000', restartPending: restartPending(),
-    groups: groups.map((g) => ({ id: g.id, label: g.label, keys: g.keys.map((k) => Object.assign({}, k, k.editable ? { value: state.values[k.key] } : {})) })),
+    groups: groups.map((g) => ({ id: g.id, label: g.label, keys: g.keys.map((k) => Object.assign({}, k, k.editable ? { value: state.values[k.key] } : {},
+      k.key === 'embedded.physics.serverMultithreaded' ? { value: state.physicsServer } : {})) })),
     presets: [
       { id: 'standard', label: 'Standard', values: { 'economy.versusCoinsMultiplier': 1, 'economy.creditsMultiplier': 1, 'economy.xpMultiplier': 1, 'economy.priceMultiplier': 1, 'crm.dailyCapMultiplier': 1 } },
       { id: 'relaxed', label: 'Relaxed', values: { 'economy.versusCoinsMultiplier': 2, 'economy.creditsMultiplier': 1, 'economy.xpMultiplier': 1, 'economy.priceMultiplier': 0.5, 'crm.dailyCapMultiplier': 1 } },
@@ -1581,6 +1614,11 @@ function startFixtures(html) {
     ],
     layout: fixtureLayout(),
     diagnosticsModeStartsLeft: null,
+    physicsReset: state.physicsServer ? {
+      differs: [{ key: 'embedded.physics.serverMultithreaded', label: 'Server physics threads', value: 'true', default: 'false' }],
+      defaults: { 'embedded.physics.serverMultithreaded': false, 'embedded.physics.clientMultithreaded': true, 'embedded.physics.stepGate': true,
+        'embedded.physics.stepGateMode': 'always', 'embedded.physics.stepGateTimeoutMs': 2000 },
+    } : null,
   });
   const caps = { openPage: true, shareFile: true, saveToDownloads: true, shareText: true, clipboard: true, toast: true, save: true, exit: true };
   const statusBody = (storage) => ({
@@ -1653,6 +1691,8 @@ function startFixtures(html) {
       const problems = [];
       for (const key of Object.keys(body.changes || {})) {
         const k = keys[key];
+        // Build 39: a reset-only physics key passes with its default only (SettingsSchema.FindResetOnly).
+        if (key === 'embedded.physics.serverMultithreaded' && body.changes[key] === false) continue;
         if (!k || !k.editable) return error(res, 400, 'not_editable', key + ' cannot be changed here.');
         const v = body.changes[key];
         const t = k.type;
@@ -1663,7 +1703,8 @@ function startFixtures(html) {
       if (problems.length) return error(res, 400, 'invalid', 'Some values are not valid.', { problems });
       const applied = [];
       for (const key of Object.keys(body.changes || {})) {
-        state.values[key] = body.changes[key];
+        if (key === 'embedded.physics.serverMultithreaded') state.physicsServer = false;
+        else state.values[key] = body.changes[key];
         applied.push({ key, apply: keys[key].apply });
       }
       return json(res, 200, { ok: true, applied, restartRequired: applied.some((a) => a.apply === 'restart'), backup: null, warnings: [], overwrittenCopy: null, settings: settingsBody() });

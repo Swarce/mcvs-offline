@@ -18,6 +18,47 @@ namespace McvsOffline.Embed.Tests.Embedded
     [Collection("GameHooks")]
     public class EmbeddedHostTests
     {
+        /// <summary>
+        /// Build 39 (the device report's 3.5 item 3: after 10 minutes the status line came every 10 minutes, so a later match had none):
+        /// every interval during a match or in the diagnostics mode, otherwise every 10 minutes after the first 10.
+        /// </summary>
+        [Fact]
+        public void TheStatusLineComesEveryIntervalDuringAMatch()
+        {
+            const int minute = 60000;
+            Assert.True(EmbeddedHost.StatusDue(5 * minute, minute, minute, false, false));        // the first 10 minutes
+            Assert.False(EmbeddedHost.StatusDue(15 * minute, minute, minute, false, false));      // a quiet menu after them
+            Assert.True(EmbeddedHost.StatusDue(15 * minute, minute, minute, true, false));        // a match
+            Assert.True(EmbeddedHost.StatusDue(15 * minute, minute, minute, false, true));        // the diagnostics mode
+            Assert.True(EmbeddedHost.StatusDue(25 * minute, 10 * minute, minute, false, false));  // ten quiet minutes since the last
+            Assert.True(EmbeddedHost.StatusDue(25 * minute, 10 * minute - 1000, minute, false, false));   // a late sleep is not a skip
+        }
+
+        /// <summary>Build 39 (the device report's item 6): the physics warning names only the keys away from their defaults.</summary>
+        [Fact]
+        public void OnlyThePhysicsKeysAwayFromTheirDefaultsAreNamed()
+        {
+            Assert.Null(EmbeddedHost.PhysicsDifferences(false, true, true, GameHooks.StepGateAlways, GameHooks.DefaultStepGateTimeoutMs));
+            Assert.Equal("serverMultithreaded true (default false)",
+                         EmbeddedHost.PhysicsDifferences(true, true, true, GameHooks.StepGateAlways, GameHooks.DefaultStepGateTimeoutMs));
+            Assert.Equal("clientMultithreaded false (default true), stepGate false (default true), stepGateMode auto (default always), " +
+                         "stepGateTimeoutMs 500 (default 2000)",
+                         EmbeddedHost.PhysicsDifferences(false, false, false, GameHooks.StepGateAuto, 500));
+            string before = GameHooks.PhysicsNotDefaults;
+            try
+            {
+                GameHooks.PhysicsNotDefaults = "serverMultithreaded true (default false)";
+                Assert.StartsWith("physics: (not the defaults: serverMultithreaded true (default false); reset them on the page: Settings › Advanced) ",
+                                  GameHooks.DescribePhysics());
+                GameHooks.PhysicsNotDefaults = null;
+                Assert.DoesNotContain("not the defaults", GameHooks.DescribePhysics());
+            }
+            finally
+            {
+                GameHooks.PhysicsNotDefaults = before;
+            }
+        }
+
         [Fact]
         public void StartsTheServerAndWritesArgsNextToData()
         {

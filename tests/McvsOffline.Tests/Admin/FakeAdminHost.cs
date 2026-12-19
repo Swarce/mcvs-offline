@@ -18,7 +18,7 @@ namespace McvsOffline.Tests.Admin
     /// <c>OpenPage:&lt;trigger&gt;</c> (URL in <see cref="OpenedUrls"/>), <c>Exit:&lt;reason&gt;:&lt;relaunch&gt;</c>,
     /// <c>ShareFile:&lt;mime&gt;:&lt;displayName&gt;</c>, <c>ShareText:&lt;subject&gt;</c>, <c>CopyToClipboard:&lt;label&gt;</c>.
     /// </summary>
-    public sealed class FakeAdminHost : IAdminHost, IAdminLogCopy
+    public sealed class FakeAdminHost : IAdminHost, IAdminLogCopy, IAdminHostLog
     {
         private readonly object gate = new object();
         private readonly List<string> calls = new List<string>();
@@ -147,6 +147,19 @@ namespace McvsOffline.Tests.Admin
         public void LogsChanged()
         {
             lock (gate) logsChanged++;
+        }
+
+        private readonly List<string> hostLines = new List<string>();
+
+        /// <summary>Build 39: the lines given to <see cref="IAdminHostLog.HostLine"/> (bootstrap.log in the embedded host).</summary>
+        public List<string> HostLines
+        {
+            get { lock (gate) return new List<string>(hostLines); }
+        }
+
+        public void HostLine(string line)
+        {
+            lock (gate) hostLines.Add(line);
         }
 
         /// <summary>Appends an entry to <see cref="Calls"/> (also used by tests for their own recording fakes).</summary>

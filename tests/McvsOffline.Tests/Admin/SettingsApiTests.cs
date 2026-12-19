@@ -112,6 +112,53 @@ namespace McvsOffline.Tests.Admin
         /// with their keys and fields, presets) and adds the new page's layout, a summary per key and the diagnostics mode's
         /// remaining starts. A master's state follows the saved values; the appearance keys save like any other key.
         /// </summary>
+        /// <summary>
+        /// Build 39 (the device report's item 6: a physics A/B left in settings.json confounded a tester's two runs): GET settings names
+        /// the physics keys away from their defaults; the page may write each of them only with its default (the normal Save, or
+        /// settings/reset), and any other value stays "not editable".
+        /// </summary>
+        [Fact]
+        public void LeftoverPhysicsKeysCanOnlyBeResetToTheirDefaults()
+        {
+            using var rig = new Rig("{\"embedded\": {\"physics\": {\"serverMultithreaded\": true, \"stepGateMode\": \"Auto\", \"stepGate\": true}}}");
+            var body = AdminTestClient.Json(rig.Client.Get("settings"));
+            var reset = (Dictionary<string, object>)body["physicsReset"];
+            var differs = ((List<object>)reset["differs"]).Cast<Dictionary<string, object>>().ToList();
+            Assert.Equal(new[] { "embedded.physics.serverMultithreaded", "embedded.physics.stepGateMode" }, differs.Select(d => (string)d["key"]));
+            Assert.Equal("true", differs[0]["value"]);
+            Assert.Equal("false", differs[0]["default"]);
+            var defaults = (Dictionary<string, object>)reset["defaults"];
+            Assert.Equal(false, defaults["embedded.physics.serverMultithreaded"]);
+            Assert.Equal("always", defaults["embedded.physics.stepGateMode"]);
+            Assert.Equal(2000L, defaults["embedded.physics.stepGateTimeoutMs"]);
+            Assert.Equal("restart", Entry(body, "embedded.physics.serverMultithreaded")["apply"]);
+
+            // Any other value: not editable, nothing written.
+            var refused = rig.Save(new Dictionary<string, object> { ["embedded.physics.serverMultithreaded"] = true });
+            Assert.Equal(400, refused.StatusCode);
+            Assert.Equal("not_editable", AdminTestClient.At(refused, "error"));
+            Assert.Equal(400, rig.Save(new Dictionary<string, object> { ["embedded.physics.stepGateTimeoutMs"] = 5L }).StatusCode);
+            Assert.Equal(true, JsonPath.Get(rig.Disk(), "embedded.physics.serverMultithreaded"));
+
+            // The defaults, as the page stages them: saved, restart keys, logged; then nothing is left over.
+            var saved = rig.Save(new Dictionary<string, object> { ["embedded.physics.serverMultithreaded"] = false, ["embedded.physics.stepGateMode"] = "always" });
+            Assert.Equal(200, saved.StatusCode);
+            Assert.Equal(true, AdminTestClient.At(saved, "restartRequired"));
+            Assert.Equal(false, JsonPath.Get(rig.Disk(), "embedded.physics.serverMultithreaded"));
+            Assert.Equal("always", JsonPath.Get(rig.Disk(), "embedded.physics.stepGateMode"));
+            body = AdminTestClient.Json(rig.Client.Get("settings"));
+            Assert.Null(body["physicsReset"]);
+            Assert.Contains("embedded.physics.serverMultithreaded", ((List<object>)body["restartPending"]).Cast<string>());
+            Assert.True(rig.Server.Context.Logger.Flush(5000));
+            Assert.Contains(rig.Logs.Snapshot(), e => e.Message == "admin: settings embedded.physics.serverMultithreaded true -> false (restart)");
+
+            // settings/reset takes them too.
+            rig.Server.Context.Settings.Set("embedded.physics.clientMultithreaded", false);
+            var reply = rig.Client.Post("settings/reset", new Dictionary<string, object> { ["keys"] = new List<object> { "embedded.physics.clientMultithreaded" } });
+            Assert.Equal(200, reply.StatusCode);
+            Assert.Equal(true, JsonPath.Get(rig.Disk(), "embedded.physics.clientMultithreaded"));
+        }
+
         [Fact]
         public void TheOldFieldsStayAndTheLayoutIsAdded()
         {

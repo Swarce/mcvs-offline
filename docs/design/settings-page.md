@@ -362,6 +362,14 @@ page range. Schema fields per key: `key`, `label`, `help`, `type`, `min`, `max`,
 save before saving the change, §4.4), and since build 37 `summary` (one plain line for the row; `help` stays the full
 text, §3.4). Build 39: `experimental: true` (present only when true) marks an experimental A/B setting; the page shows an
 "Experimental" badge (`badge warn`) next to its row's label. Such a key is a member of no master.
+Build 39 part 2 (the device report's item 6: a physics A/B left in settings.json confounded a tester's two runs): GET
+settings has `physicsReset` (null when every `embedded.physics.*` key is its default, a missing key counting as the default):
+`differs` (key, label, the stored value and the default, as text) and `defaults` (the five keys' defaults). The physics keys
+stay read-only in Advanced, but `POST settings` and `POST settings/reset` accept each of them with its default value only
+(`SettingsSchema.FindResetOnly`; any other value is `not_editable`); they are restart keys and count in `restartPending`.
+The page shows a Home item ("Physics settings left from a test", to Settings › Advanced) and, in Advanced › Physics, a note
+with **Reset physics to defaults** (`#physics-reset`): it stages the defaults of the keys that differ as ordinary edits (the
+read-only rows show `<value> (unsaved)`), and the normal Save writes them.
 
 ### 3.1 Editable keys
 
@@ -1998,6 +2006,15 @@ Build 35: the start of a lease is also a pause for the host's status line: one `
 open): ...` line (INFO) and the log files flushed, once per lease however often it is renewed (the activity going to the
 background under it counts as the same pause); the game going to the background without a lease gives `[status] at a pause
 (the game went to the background): ...`.
+Build 39 (a tester's build-38 log: the lease outlived the page by about 30 s and hid a whole bot spawn and the first 31 s of a
+match): on Android a lease whose reason is the page's (`GameThreadWatchdog.PageLeaseReason`, `EndPageLeaseEarly` true; the
+share target's lease never) ends as soon as the game clearly runs again: a match period begins (its GS World was created),
+or `BrowserOpen` is false and the frame clock moved at every poll for `LeaseGraceMs` (3 s). A frozen clock (the game in the
+background) or an open browser keeps the pause. One line: `[watchdog] resumed: the page's pause ended early, <why>; the
+page's last request was N s ago (its lease would have run N s more)`. A page that is really open renews the lease with its
+next request. Windows is unchanged (the page is in the player's browser and the game keeps running). A `frames:` line
+whose period the watchdog was paused in says `; the watchdog was paused for N s of it (<reason>: no frame samples, hitches or
+stalls then)`.
 Build 38 review: the in-game browser pauses the game's activity (the build-37 logcat: `XamarinMainActivity` stopped and its
 surface destroyed when the page opened; `GameApplication.OnAppMinimized` sets `Interrupted`), so on Android the watchdog
 does not read the background flags under the lease while the browser is open, and after a lease a flag still set is a

@@ -262,6 +262,10 @@ namespace McvsOffline.Embedded
                 else sb.Append("watchdog: ").Append(watchdogOff ?? "not started yet").Append('\n');
                 sb.Append(DescribeDevice()).Append('\n');
                 sb.Append("diagnostics: ").Append(DescribeDiagnosticsMode()).Append('\n');
+                // Build 39: the Downloads mirror's state in the status line (it was only on the page).
+                Func<string> mirrorState = MirrorStatus;
+                string mirrorText = mirrorState == null ? null : mirrorState();
+                if (!isWindows && !string.IsNullOrEmpty(mirrorText)) sb.Append("mirror: ").Append(mirrorText).Append('\n');   // Windows: no mirror (and no path in the line)
                 if (bootstrapSink != null) sb.Append("log ").Append(bootstrapSink.File.Describe()).Append('\n');
                 McvsServer s = server;
                 if (s != null)
@@ -338,12 +342,46 @@ namespace McvsOffline.Embedded
             {
                 Func<int, bool> copy = MirrorCopyNow;
                 if (copy == null) return false;
+                MirrorLine("a pause, a settings save or a page report");
                 FlushLogs(budgetMs);
                 return copy(budgetMs);
             }
             catch (Exception)
             {
                 return false;
+            }
+        }
+
+        /// <summary>Build 39: at most this many "mirror:" lines per start (<see cref="MirrorLine"/>).</summary>
+        public const int MirrorLineLimit = 40;
+
+        private int mirrorLines;
+
+        /// <summary>
+        /// Build 39 (the device report's item 8: the Downloads mirror wrote no log line, its counts were only on the page): one line in
+        /// the host's log (bootstrap.log) before a copy on demand, so the copy holds it: "mirror: copying the logs to
+        /// Download/MCVS-Offline now (the exit; copy request 3 of this start; active, 4 files, last copy 12 s ago, ...)". At most
+        /// <see cref="MirrorLineLimit"/> per start. Never throws.
+        /// </summary>
+        internal void MirrorLine(string why)
+        {
+            try
+            {
+                int n = Interlocked.Increment(ref mirrorLines);
+                if (n > MirrorLineLimit + 1) return;
+                Log mirror = Logger.For("mirror");
+                if (n == MirrorLineLimit + 1)
+                {
+                    mirror.Info("mirror: more than " + MirrorLineLimit.ToString(CultureInfo.InvariantCulture) + " copies on demand this start: no more lines (the status line has the mirror's counts)");
+                    return;
+                }
+                Func<string> status = MirrorStatus;
+                string state = status == null ? null : status();
+                mirror.Info("mirror: copying the logs to Download/MCVS-Offline now (" + why + "; copy request " + n.ToString(CultureInfo.InvariantCulture) +
+                            " of this start" + (string.IsNullOrEmpty(state) ? "" : "; " + state) + ")");
+            }
+            catch (Exception)
+            {
             }
         }
 
@@ -690,12 +728,15 @@ namespace McvsOffline.Embedded
                     FlushLogs = ms =>
                     {
                         int start = Environment.TickCount;
-                        bool ok = this.FlushLogs(ms);
                         Func<int, bool> copy = this.MirrorCopyNow;
+                        if (copy != null) MirrorLine("the exit");
+                        bool ok = this.FlushLogs(ms);
                         if (copy != null) copy(Math.Max(0, ms - unchecked(Environment.TickCount - start)));
                         return ok;
                     },
                     CopyLogsSoon = this.CopyLogsSoon,
+                    // Build 39: the page's report line and settings save lines reach bootstrap.log too (testers post that file).
+                    BootstrapLine = s => Logger.For("admin").Info(s),
                 };
                 created.Context.Features.Set<IAdminHost>(admin);
                 adminHost = admin;
@@ -871,12 +912,34 @@ namespace McvsOffline.Embedded
             long timeout = Settings.GetLong("embedded.physics.stepGateTimeoutMs", GameHooks.DefaultStepGateTimeoutMs);
             if (timeout < 1 || timeout > 60000) timeout = GameHooks.DefaultStepGateTimeoutMs;
             GameHooks.ConfigurePhysics(server, client, gate, mode, (int)timeout);
-            if (server || !client || !gate || mode != GameHooks.StepGateAlways || timeout != GameHooks.DefaultStepGateTimeoutMs)
+            string differs = PhysicsDifferences(server, client, gate, mode, timeout);
+            GameHooks.PhysicsNotDefaults = differs;
+            if (differs != null)
             {
-                Log.Warn("settings embedded.physics differs from the defaults: serverMultithreaded " + server + ", clientMultithreaded " + client +
-                         ", stepGate " + gate + ", stepGateMode " + mode + ", stepGateTimeoutMs " + timeout +
-                         " (A/B run; the defaults are the device-test-2 fix; the gate in effect: " + GameHooks.StepGateMode + ")");
+                // Build 39 (the device report's item 6: a leftover serverMultithreaded true confounded the tester's two runs): only the
+                // keys that differ, in plain words, and how to get back. Once per start.
+                Log.Warn("settings embedded.physics are not the defaults: " + differs + ". This is left from a physics test (an A/B run); " +
+                         "it changes how the game runs (serverMultithreaded true made each physics step 12-19 times costlier in a tester's " +
+                         "log) and makes bug reports hard to compare. Reset: the MCVS Encore page, Settings › Advanced › Reset physics to " +
+                         "defaults, Save, restart (or remove the keys from settings.json). The step gate in effect: " + GameHooks.StepGateMode);
             }
+        }
+
+        /// <summary>
+        /// Build 39: "serverMultithreaded true (default false), stepGateMode auto (default always)": the physics keys away from their
+        /// defaults, lowercase, or null when all are the defaults.
+        /// </summary>
+        internal static string PhysicsDifferences(bool server, bool client, bool gate, string mode, long timeout)
+        {
+            var parts = new List<string>();
+            if (server) parts.Add("serverMultithreaded true (default false)");
+            if (!client) parts.Add("clientMultithreaded false (default true)");
+            if (!gate) parts.Add("stepGate false (default true)");
+            if (mode != GameHooks.StepGateAlways) parts.Add("stepGateMode " + mode + " (default " + GameHooks.StepGateAlways + ")");
+            if (timeout != GameHooks.DefaultStepGateTimeoutMs)
+                parts.Add("stepGateTimeoutMs " + timeout.ToString(CultureInfo.InvariantCulture) + " (default " +
+                          GameHooks.DefaultStepGateTimeoutMs.ToString(CultureInfo.InvariantCulture) + ")");
+            return parts.Count == 0 ? null : string.Join(", ", parts.ToArray());
         }
 
         /// <summary>
@@ -1309,6 +1372,17 @@ namespace McvsOffline.Embedded
                             IAdminPlatform admin = adminPlatform;
                             return admin != null && admin.IsInGameBrowserOpen();
                         },
+                        // Build 39 (the tester's build-38 log: the page's 45 s lease outlived the page and hid a whole bot spawn and the
+                        // first 31 s of a match): the page's lease ends once the game clearly runs again. Android only: on Windows the
+                        // page is in the player's browser, the game keeps running and each request of the page renews the lease.
+                        PageLeaseReason = AdminHost.PageLeaseReason,
+                        EndPageLeaseEarly = !isWindows,
+                        // Build 39: the FPS cap in the frame lines (Android; -1 on PC), and the frame samples split by the polls that
+                        // saw a game-thread gate wait of 1 ms or more (the device report's item 7: judge a stepGateMode auto A/B).
+                        FpsCap = PerformancePrefs.CurrentFpsCap,
+                        GateWaitMark = () => GameHooks.GameThreadLongWaits,
+                        // Build 39: at most one dump per start for a hitch inside a bot spawn room (the report's item 9).
+                        HitchInSpawnRoom = () => GameDataHooks.SpawnRoomActive,
                     };
                     if (extensions != null)
                     {
@@ -1428,17 +1502,28 @@ namespace McvsOffline.Embedded
             }
         }
 
-        /// <summary>The status line: during the first 10 minutes, then every 10 minutes.</summary>
+        /// <summary>Build 39: after the first 10 minutes, outside a match and the diagnostics mode, a status line this often.</summary>
+        public const int QuietStatusIntervalMs = 10 * 60 * 1000;
+
+        /// <summary>
+        /// The status line every <paramref name="intervalMs"/> during the first 10 minutes; after that every interval during a match
+        /// or in the diagnostics mode, otherwise every <see cref="QuietStatusIntervalMs"/>. Build 39 (the device report's 3.5 item 3:
+        /// a match that began after the first 10 minutes had no status line at all, and the one before it lost its last minute).
+        /// </summary>
         private void StatusLoop(int intervalMs)
         {
             Log status = Logger.For("status");
             int started = Environment.TickCount;
+            int last = started;
             while (true)
             {
                 try
                 {
-                    bool early = Environment.TickCount - started < 10 * 60 * 1000;
-                    Thread.Sleep(early ? intervalMs : 10 * 60 * 1000);
+                    Thread.Sleep(intervalMs);
+                    int now = Environment.TickCount;
+                    if (!StatusDue(unchecked(now - started), unchecked(now - last), intervalMs, MatchClock.IsMatch(MatchClock.Period), DiagnosticsModeStart > 0))
+                        continue;
+                    last = now;
                     ProbeLaterPatches();
                     status.Info(DescribeState(true).Replace("\n", "; "));
                 }
@@ -1447,6 +1532,16 @@ namespace McvsOffline.Embedded
                     try { Thread.Sleep(60000); } catch (Exception) { }
                 }
             }
+        }
+
+        /// <summary>
+        /// Build 39: whether the status loop writes a line now: always in the first 10 minutes, during a match and in the diagnostics
+        /// mode (every interval); otherwise once <see cref="QuietStatusIntervalMs"/> has passed since the last line.
+        /// </summary>
+        internal static bool StatusDue(int sinceStartMs, int sinceLastMs, int intervalMs, bool inMatch, bool diagnosticsMode)
+        {
+            if (sinceStartMs < QuietStatusIntervalMs || inMatch || diagnosticsMode) return true;
+            return sinceLastMs >= QuietStatusIntervalMs - intervalMs / 2;
         }
 
         /// <summary>

@@ -149,8 +149,11 @@ namespace McvsOffline.Embed.Tests.Embedded
         public void TheStatusLineCountsTheWaitsByLength()
         {
             GameHooks.ConfigurePhysics(false, true, true, 5000);
+            // Build 39: Stopwatch numbers, the per-thread totals, the 1 ms count and the histogram.
             System.Text.RegularExpressions.Match Parse() => System.Text.RegularExpressions.Regex.Match(GameHooks.DescribeGate(),
-                @"^(\d+) entries, (\d+) waited \(max (\d+) ms, total (\d+) ms; (\d+) of 4 ms or more, (\d+) of 16 ms or more\), (\d+) timeouts$");
+                @"^(\d+) entries, (\d+) waited \(Stopwatch: max \d+\.\d ms, total (\d+) ms, on the game thread \d+ ms, on other threads \d+ ms(?:, thread not known \d+ ms)?; " +
+                @"(\d+) of 1 ms or more, (\d+) of 4 ms or more, (\d+) of 16 ms or more; by length: under 0\.5 ms \d+, 0\.5-1 ms \d+, 1-2 ms \d+, 2-4 ms \d+, " +
+                @"4-8 ms \d+, 8-16 ms \d+, 16 ms or more \d+\), (\d+) timeouts$");
             System.Text.RegularExpressions.Match before = Parse();
             Assert.True(before.Success, GameHooks.DescribeGate());
             int Field(System.Text.RegularExpressions.Match m, int i) => int.Parse(m.Groups[i].Value);
@@ -176,9 +179,39 @@ namespace McvsOffline.Embed.Tests.Embedded
             System.Text.RegularExpressions.Match after = Parse();
             Assert.True(after.Success, GameHooks.DescribeGate());
             Assert.Equal(Field(before, 2) + 1, Field(after, 2));
-            Assert.InRange(Field(after, 4) - Field(before, 4), 60, 5000);
+            Assert.InRange(Field(after, 3) - Field(before, 3), 60, 5000);
+            Assert.Equal(Field(before, 4) + 1, Field(after, 4));
             Assert.Equal(Field(before, 5) + 1, Field(after, 5));
             Assert.Equal(Field(before, 6) + 1, Field(after, 6));
+        }
+
+        /// <summary>
+        /// Build 39 (the tester's build-38 log: the summary said "1314 of 4 ms or more" and 5264 ms in all, 4 ms times the count, against
+        /// 5845 ms in the per-thread Stopwatch totals): a wait of about 1 ms is not counted as 4 ms or more, and the summary's total equals
+        /// the per-thread totals of the steps line within a millisecond.
+        /// </summary>
+        [Fact]
+        public void AShortWaitIsMeasuredWithStopwatchAndMatchesThePerThreadTotal()
+        {
+            GameHooks.ResetPhysicsSteps();
+            GameHooks.ConfigurePhysics(false, true, true, 5000);
+            long marks = GameHooks.GameThreadLongWaits;
+            // 1.2 ms on the game thread (TickCount would have counted 0 or 4 ms), 0.3 ms and 17 ms on another thread.
+            GameHooks.CountGateWaitForTests(true, 1.2);
+            GameHooks.CountGateWaitForTests(false, 0.3);
+            GameHooks.CountGateWaitForTests(false, 17);
+            string gate = GameHooks.DescribeGate();
+            Assert.Contains("(Stopwatch: max 17.0 ms, total 19 ms, on the game thread 1 ms, on other threads 17 ms; 2 of 1 ms or more, 1 of 4 ms or more, " +
+                            "1 of 16 ms or more; by length: under 0.5 ms 1, 0.5-1 ms 0, 1-2 ms 1, 2-4 ms 0, 4-8 ms 0, 8-16 ms 0, 16 ms or more 1)", gate);
+            // Only the game thread's wait of 1 ms or more moves the watchdog's mark.
+            Assert.Equal(marks + 1, GameHooks.GameThreadLongWaits);
+            // The per-thread totals of the steps part agree with the summary's total (19 ms).
+            string status = GameHooks.DescribePhysics();
+            var steps = System.Text.RegularExpressions.Regex.Matches(status, @"(\d+) gate waits, ([\d.]+) ms in all");
+            Assert.True(steps.Count >= 2, status);
+            Assert.Contains("on the game thread 0 (held 0 ms in all, max 0.0 ms, 0 of 4 ms or more; 1 gate waits, 1 ms in all", status);
+            Assert.Contains("on other threads 0 (held 0 ms in all, max 0.0 ms, 0 of 4 ms or more; 2 gate waits, 17 ms in all", status);
+            GameHooks.ResetPhysicsSteps();
         }
 
         [Fact]

@@ -138,14 +138,62 @@ namespace McvsOffline
                 return sb.Append("no single timed bot hook call of ").Append(ThresholdMs.ToString("0", CultureInfo.InvariantCulture))
                          .Append(" ms or more (the persona tick, Sample, Apply and sites, the emote pump and handlers, the operators hooks)").ToString();
             }
-            sb.Append(count.ToString(CultureInfo.InvariantCulture)).Append(count == 1 ? " single call" : " single calls").Append(" of ")
-              .Append(ThresholdMs.ToString("0", CultureInfo.InvariantCulture)).Append(" ms or more (time from the creation of the match's GS World; nested timers count apart: a site's call holds its Apply, the tick its Sample and the emote pump)");
+            // Build 39 (the device report's 5.2 item 13: one moment read as "2 single calls"): the listed calls grouped into moments, a call
+            // inside another (a site's call holds its Apply, the tick its Sample and the emote pump) listed under it.
             int listed = count < Kept ? count : Kept;
+            var order = new int[listed];
+            for (int i = 0; i < listed; i++) order[i] = i;
+            // By start, the longer first at the same start (insertion sort: at most 8, no allocation of a comparer).
+            for (int i = 1; i < listed; i++)
+            {
+                int x = order[i], j = i - 1;
+                while (j >= 0 && (ats[order[j]] > ats[x] || (ats[order[j]] == ats[x] && spents[order[j]] < spents[x])))
+                {
+                    order[j + 1] = order[j];
+                    j--;
+                }
+                order[j + 1] = x;
+            }
+            int moments = 0;
+            long momentEnd = 0;   // Stopwatch times are positive (long.MinValue is not in the game's trimmed mscorlib)
             for (int i = 0; i < listed; i++)
             {
-                sb.Append(i == 0 ? ": " : "; ").Append('+').Append(Seconds(ats[i])).Append(" s ").Append(kinds[i]).Append(' ')
-                  .Append(Ms(spents[i], "0.0")).Append(" ms");
+                long end = ats[order[i]] + spents[order[i]];
+                if (ats[order[i]] >= momentEnd)
+                {
+                    moments++;
+                    momentEnd = end;
+                }
+                else if (end > momentEnd)
+                {
+                    momentEnd = end;
+                }
             }
+            sb.Append(count > Kept ? "at least " : "").Append(moments.ToString(CultureInfo.InvariantCulture)).Append(moments == 1 ? " slow moment (" : " slow moments (")
+              .Append(count.ToString(CultureInfo.InvariantCulture)).Append(count == 1 ? " timed call" : " timed calls").Append(" of ")
+              .Append(ThresholdMs.ToString("0", CultureInfo.InvariantCulture)).Append(" ms or more; time from the creation of the match's GS World; a call inside another is listed under it with \"of which\")");
+            momentEnd = 0;
+            bool open = false;
+            for (int i = 0; i < listed; i++)
+            {
+                int e = order[i];
+                if (ats[e] >= momentEnd)
+                {
+                    if (open) sb.Append(')');
+                    open = false;
+                    sb.Append(i == 0 ? ": " : "; ").Append('+').Append(Seconds(ats[e])).Append(" s ").Append(kinds[e]).Append(' ')
+                      .Append(Ms(spents[e], "0.0")).Append(" ms");
+                    momentEnd = ats[e] + spents[e];
+                }
+                else
+                {
+                    sb.Append(open ? ", " : " (of which ").Append(kinds[e]).Append(' ').Append(Ms(spents[e], "0.0")).Append(" ms");
+                    open = true;
+                    long end = ats[e] + spents[e];
+                    if (end > momentEnd) momentEnd = end;
+                }
+            }
+            if (open) sb.Append(')');
             if (count > Kept)
             {
                 sb.Append("; ").Append((count - Kept).ToString(CultureInfo.InvariantCulture)).Append(" more not listed; the longest: +")

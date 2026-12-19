@@ -368,6 +368,21 @@ namespace McvsOffline.Tests
             Assert.True(memory.Contains("[boot]") || memory.Snapshot().All(e => e.Category == "boot"));
         }
 
+        /// <summary>
+        /// Build 39 (the device report's §9: posted logs are public): a path segment with a date-like number or a division name prints as
+        /// its length only; other segments stay (synthetic paths).
+        /// </summary>
+        [Fact]
+        public void APathSegmentWithADateOrADivisionPrintsOnlyItsLength()
+        {
+            Assert.Equal("/leaderboards/desc/(a name, 41 chars)/me", BootTrace.SafePath("/leaderboards/desc/xx_division_1999010100_d07_Leaderboard_ZZ/me"));
+            Assert.Equal("/lobbyconfigs/c/gs", BootTrace.SafePath("/lobbyconfigs/c/gs"));
+            Assert.Equal("/a/(a name, 11 chars)?x=1", BootTrace.SafePath("/a/item_123456?x=1"));
+            Assert.Equal("/a/b12345", BootTrace.SafePath("/a/b12345"));
+            Assert.Equal("", BootTrace.SafePath(null));
+            Assert.EndsWith("...", BootTrace.SafePath("/" + new string('a', 200)));
+        }
+
         [Fact]
         public void TheSettingsPageIsNoBootMilestone()
         {

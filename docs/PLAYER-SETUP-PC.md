@@ -244,6 +244,11 @@ the current match, and each match ends with one `[game] physics: match N (...)` 
 the last one too; a match is the match server's World, from its creation until you leave it). The
 new `embedded.physics.stepGateMode` (`always` by default, unchanged) is for testing only; on PC every World's Havok is
 single-threaded, so `auto` never turns the gate on there.
+Since build 39 the gate's numbers are measured to the microsecond, split by thread, with a count of waits by length; a
+physics value left from such a test is named in one warning at each start and in every `[status]` line, and the MCVS Encore
+page (Home, and Settings › Advanced › Physics) offers **Reset physics to defaults** (tap it, Save, restart). The status line
+comes every minute during a match on PC too. The page's watchdog pause is unchanged on PC (the page is in your browser and
+the game keeps running); the early end of that pause and the FPS cap in the frame lines are Android only.
 
 **Device readings (build 34).** On Android the `[status]`, HITCH and `frames:` lines also show the phone's thermal status
 and CPU frequencies (since build 35 also each cluster's cap and the core the game thread ran on). The PC reads none of them:

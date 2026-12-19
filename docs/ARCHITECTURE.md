@@ -672,6 +672,23 @@ true under the page on Android), so the watchdog does not read the background fl
 open, and after the lease a flag still set counts as a background only after a 3 s grace; `page/report` does not renew the
 page lease; the exit copy waits for the mirror's lock only for what is left of the flush's 2000 ms; the mirror's first scan
 at a start covers the previous session's copies again.
+Build 39 part 2 (no IL change; a tester's build-38 logs): on Android the page's watchdog lease ends once the game clearly runs
+again (a match period begins, or the in-game browser is closed and the frame clock moved for 3 s; never a share lease; PC
+unchanged), and a `frames:` line says how long the watchdog was paused in its period. The step gate's summary is measured with
+Stopwatch ticks (`Environment.TickCount` moved in 4 ms steps on the tester's phone; it now only bounds the 2000 ms timeout
+loop), split by thread, with a wait histogram; `GameHooks.GameThreadLongWaits` (game-thread waits of 1 ms or more) lets the
+watchdog put each frame sample with the polls that saw such a wait or not, and the frame lines give the FPS cap
+(`PerformancePrefs.CurrentFpsCap`, Android) and the late share against it. The status line's frames part covers the time since
+the previous status line (`FrameStats` window, reset by `Describe(true)`), and status lines come every minute during a match and
+in the diagnostics mode (every 10 minutes otherwise after the first 10). `GameDataHooks.ShadowReuse` logs, per GS World
+gameProfile text that follows an earlier one of the same section, whether a reuse guard keyed on state (the earlier text a
+change not saved yet, under 1 s) would have reused the earlier text and whether that would have been right (shadow mode only;
+nothing is skipped). A leftover physics A/B is named in the WARN (only the differing keys), in every status line's physics
+part and on the page, which can stage the defaults (`SettingsSchema.FindResetOnly`). The mirror writes a `mirror:` line before
+each copy on demand and its state is in the status line; the page's report line and settings save lines reach bootstrap.log
+through `IAdminHostLog` (optional on the `IAdminHost`). At most one diagnostics dump per start for a hitch inside a bot spawn
+room (`HitchInSpawnRoom`). The boot trace prints a request path segment with a date-like number or a division name as its
+length only (`BootTrace.SafePath`), and the notification line no longer has the date of the ask.
 
 **Local access.** Every request passes `LocalAccessGate` first: while bound to loopback (and not in LAN mode) a foreign
 `Host` header gets 404 on every route (DNS rebinding; `security.hostCheck`), `/_mcvs/*` needs a loopback caller and

@@ -102,8 +102,8 @@ namespace McvsOffline.Embedded.Notifications
                 case NotificationDecision.NotDeclared:
                     return "not allowed; this build does not declare the permission (a build with the 'targetsdk' patch does)";
                 case NotificationDecision.AlreadyAsked:
-                    return "not allowed (asked once" + (string.IsNullOrEmpty(requestedAt) ? "" : " on " + requestedAt) +
-                           "); reminders stay off until you allow notifications in Android's app settings";
+                    // Build 39 (the device report's §9: the posted logs are public): no date of the ask (the page's Advanced shows it).
+                    return "not allowed (asked once); reminders stay off until you allow notifications in Android's app settings";
                 case NotificationDecision.Ask:
                     return "not allowed yet; the game asks once at the main menu";
                 default:

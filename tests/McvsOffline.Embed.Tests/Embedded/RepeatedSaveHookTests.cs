@@ -125,6 +125,105 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        private static void FromGameObjectOf(string serverType, string text, double fromObjectMs, double toJsonMs)
+        {
+            var go = new GameObject { World = new World { IsServer = true, Server = new Server { ServerType = serverType } } };
+            GameDataHooks.TemplateFromObject(go, Stopwatch.GetTimestamp() - (long)(fromObjectMs * Stopwatch.Frequency / 1000));
+            GameDataHooks.TemplateToJson(text, Stopwatch.GetTimestamp() - (long)(toJsonMs * Stopwatch.Frequency / 1000));
+        }
+
+        private static List<string> Reuses(List<string> lines)
+        {
+            return lines.Where(l => l.StartsWith("profile: match-end reuse (shadow mode: nothing is skipped): ", StringComparison.Ordinal)).ToList();
+        }
+
+        /// <summary>
+        /// Build 39 (the device report's item 5, shadow mode): the guard is keyed on state, not on which save came first (the tester's
+        /// log had CloseConnection first in 4 of 6 match ends, match-over first in 2): whichever GS save is second, while the first one's
+        /// text is a change not saved yet and its FromObject began within 1 s, the guard "would reuse"; the line says whether that was
+        /// right (the same text) or wrong (a change). Every answer stays the game's.
+        /// </summary>
+        [Fact]
+        public void TheShadowReuseGuardIsKeyedOnStateAndSaysRightOrWrong()
+        {
+            List<string> lines = Fresh();
+            try
+            {
+                // Order 1 (match-over, then CloseConnection) and order 2 (CloseConnection, then match-over) are the same shape here:
+                // the second GS save of a section while the first one's POST is unanswered.
+                foreach (string order in new[] { "match-over first", "CloseConnection first" })
+                {
+                    var section = new GameProfileSection();
+                    string saved = Profile(70000, "100");
+                    string first = Profile(70100, "250");
+                    FromGameObjectOf("gs", first, 150, 10);
+                    Assert.Equal(1, GameDataHooks.ProfileModified(section, saved, first));
+                    string second = new string(first.ToCharArray());
+                    FromGameObjectOf("gs", second, 150, 10);
+                    Assert.Equal(1, GameDataHooks.ProfileModified(section, saved, second));
+                    Assert.Equal(1, FreshAnswer(saved, second));
+                    string line = Reuses(lines).Last();
+                    Assert.StartsWith("profile: match-end reuse (shadow mode: nothing is skipped): the guard would reuse the previous text, and that would have been " +
+                                      "right: the texts are the same (", line);
+                    Assert.Contains("; guard: GS World, the same section; the previous text was a change not saved yet (its POST not answered); this FromObject began ", line);
+                    Assert.Contains(" ms after the previous text, under 1000 ms; compared: the whole new text with the previous save's, ordinally (70100 chars and 70100 chars)", line);
+                }
+                Assert.Equal(2, Reuses(lines).Count);
+
+                // A change between the two saves (a level-up, a reward): the guard would reuse, and that would have been wrong.
+                var changed = new GameProfileSection();
+                string before = Profile(70000, "100");
+                string a = Profile(70100, "250");
+                FromGameObjectOf("gs", a, 150, 10);
+                GameDataHooks.ProfileModified(changed, before, a);
+                string b = Profile(70100, "260");
+                FromGameObjectOf("gs", b, 150, 10);
+                Assert.Equal(1, GameDataHooks.ProfileModified(changed, before, b));   // the game's answer (other lengths than the saved text)
+                Assert.Contains("the guard would reuse the previous text, and that would have been WRONG: the new text differs at char 7 (a change would have been lost)",
+                                Reuses(lines).Last());
+
+                // The first save already answered (its text is the saved one): no reuse.
+                var answered = new GameProfileSection();
+                string s0 = Profile(70000, "100");
+                string s1 = Profile(70100, "250");
+                FromGameObjectOf("gs", s1, 150, 10);
+                GameDataHooks.ProfileModified(answered, s0, s1);
+                string s2 = new string(s1.ToCharArray());
+                FromGameObjectOf("gs", s2, 150, 10);
+                Assert.Equal(0, GameDataHooks.ProfileModified(answered, s1, s2));
+                Assert.StartsWith("profile: match-end reuse (shadow mode: nothing is skipped): the guard would not reuse (the texts are the same); guard: GS World, the same " +
+                                  "section; the previous text was already saved, or was no change", Reuses(lines).Last());
+
+                // More than a second between the two: no reuse.
+                var late = new GameProfileSection();
+                string l0 = Profile(70000, "100");
+                string l1 = Profile(70100, "250");
+                FromGameObjectOf("gs", l1, 1, 1);
+                GameDataHooks.ProfileModified(late, l0, l1);
+                System.Threading.Thread.Sleep(1150);
+                string l2 = new string(l1.ToCharArray());
+                FromGameObjectOf("gs", l2, 1, 1);
+                GameDataHooks.ProfileModified(late, l0, l2);
+                Assert.Contains("the guard would not reuse (the texts are the same)", Reuses(lines).Last());
+                Assert.Contains(" ms after the previous text, not under 1000 ms;", Reuses(lines).Last());
+
+                // The TS World's saves are no candidates.
+                int count = Reuses(lines).Count;
+                var ts = new GameProfileSection();
+                FromGameObjectOf("ts", l1, 150, 10);
+                GameDataHooks.ProfileModified(ts, l0, l1);
+                FromGameObjectOf("ts", l2, 150, 10);
+                GameDataHooks.ProfileModified(ts, l0, l2);
+                Assert.Equal(count, Reuses(lines).Count);
+                Assert.Contains("; match-end reuse (shadow mode, nothing skipped): 5 GS World candidates, the guard would reuse 3 (2 right, ", GameDataHooks.Describe());
+                Assert.Contains(" saved; 1 wrong), would not 2 (2 of them the same text)", GameDataHooks.Describe());
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+            }
+        }
+
         /// <summary>
         /// Review fix: a save's own check (SaveImplementation) can come after the next save's first check (A1, B1, A2, B2: the
         /// section's NonConcurrentTask queues A's while B's DoSaveProfile runs). A2 is a recheck of the text before the last, not a new

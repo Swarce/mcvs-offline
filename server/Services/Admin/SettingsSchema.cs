@@ -609,6 +609,84 @@ namespace McvsOffline.Server.Services.Admin
             }
         }
 
+        /// <summary>
+        /// Build 39 (the device report's item 6: a physics A/B left in settings.json confounded the tester's two runs): the
+        /// read-only physics keys of Advanced that the page may reset, and only to these defaults (the host's, EmbeddedHost and
+        /// GameHooks): <c>POST settings</c> and <c>settings/reset</c> accept each of them only with its default value; any other
+        /// value stays "not editable". Restart keys.
+        /// </summary>
+        private static readonly SettingDefinition[] PhysicsResetList =
+        {
+            ResetOnly("embedded.physics.serverMultithreaded", "Server physics threads", TypeBool, false),
+            ResetOnly("embedded.physics.clientMultithreaded", "Client physics threads", TypeBool, true),
+            ResetOnly("embedded.physics.stepGate", "Physics step gate", TypeBool, true),
+            ResetOnly("embedded.physics.stepGateMode", "Physics step gate mode", TypeString, "always"),
+            ResetOnly("embedded.physics.stepGateTimeoutMs", "Physics step gate timeout (ms)", TypeInt, 2000L),
+        };
+
+        private static SettingDefinition ResetOnly(string key, string label, string type, object defaultValue)
+        {
+            var def = new SettingDefinition
+            {
+                Group = "advanced", Key = key, Label = label, Type = type, Default = defaultValue, Apply = Restart, Help = "",
+                Editable = false,
+            };
+            if (type == TypeInt)
+            {
+                def.Min = 1;
+                def.Max = 60000;
+            }
+            return def;
+        }
+
+        /// <summary>Build 39: the physics keys the page may only reset (<see cref="PhysicsResetList"/>), in page order.</summary>
+        public static List<SettingDefinition> PhysicsResetKeys
+        {
+            get { return new List<SettingDefinition>(PhysicsResetList); }
+        }
+
+        /// <summary>
+        /// Build 39: the reset-only definition of <paramref name="key"/> (<see cref="PhysicsResetList"/>) when
+        /// <paramref name="value"/> is its default, else null. The definition is not editable: only its default can be written.
+        /// </summary>
+        public static SettingDefinition FindResetOnly(string key, object value)
+        {
+            if (string.IsNullOrEmpty(key) || IsDenied(key)) return null;
+            foreach (SettingDefinition def in PhysicsResetList)
+            {
+                if (!string.Equals(def.Key, key, StringComparison.Ordinal)) continue;
+                object normalized;
+                string problem;
+                return Validate(def, value, out normalized, out problem) && JsonValue.DeepEquals(normalized, def.Default) ? def : null;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Build 39: the reset-only physics keys whose stored value is not the default (a missing key is the default), as
+        /// (definition, stored value) pairs; empty when all are the defaults.
+        /// </summary>
+        public static List<KeyValuePair<SettingDefinition, object>> PhysicsNotDefault(Settings settings)
+        {
+            var list = new List<KeyValuePair<SettingDefinition, object>>();
+            if (settings == null) return list;
+            foreach (SettingDefinition def in PhysicsResetList)
+            {
+                object stored = settings.Get(def.Key);
+                if (stored == null) continue;
+                object normalized;
+                string problem;
+                if (Validate(def, stored, out normalized, out problem))
+                {
+                    // The host reads the mode trimmed and in any case (GameHooks.ParseStepGateMode).
+                    if (normalized is string) normalized = ((string)normalized).Trim().ToLowerInvariant();
+                    if (JsonValue.DeepEquals(normalized, def.Default)) continue;
+                }
+                list.Add(new KeyValuePair<SettingDefinition, object>(def, stored));
+            }
+            return list;
+        }
+
         /// <summary>The editable definition of <paramref name="key"/>, or null (not in the allowlist, or denied).</summary>
         public static SettingDefinition Find(string key)
         {

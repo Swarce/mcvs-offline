@@ -44,6 +44,11 @@ namespace McvsOffline.Server.Services.Admin
             {
                 if (def.Apply == SettingsSchema.Restart) bootValues[def.Key] = Serialize(Settings.Get(def.Key));
             }
+            // Build 39: the physics keys the page may reset are restart keys too.
+            foreach (SettingDefinition def in SettingsSchema.PhysicsResetKeys)
+            {
+                bootValues[def.Key] = Serialize(Settings.Get(def.Key));
+            }
             recordedStamp = DiskStamp();
         }
 
@@ -152,7 +157,35 @@ namespace McvsOffline.Server.Services.Admin
             // How many starts the diagnostics mode still runs (host-written, read-only): the page's "2 starts left".
             object startsLeft = Settings.Get(Settings.DiagnosticsModeStartsLeftKey);
             body["diagnosticsModeStartsLeft"] = startsLeft is long ? startsLeft : startsLeft is double ? (object)(long)(double)startsLeft : null;
+            body["physicsReset"] = DescribePhysicsReset();
             return body;
+        }
+
+        /// <summary>
+        /// Build 39 (the device report's item 6): the physics keys left away from their defaults (an earlier A/B), for the page's
+        /// note and its "Reset physics to defaults" (it stages <c>defaults</c> as edits; the normal Save writes them). Null when all
+        /// are the defaults.
+        /// </summary>
+        private Dictionary<string, object> DescribePhysicsReset()
+        {
+            List<KeyValuePair<SettingDefinition, object>> differs = SettingsSchema.PhysicsNotDefault(Settings);
+            if (differs.Count == 0) return null;
+            var list = new List<object>();
+            foreach (var kv in differs)
+            {
+                var d = new Dictionary<string, object>(StringComparer.Ordinal);
+                d["key"] = kv.Key.Key;
+                d["label"] = kv.Key.Label;
+                d["value"] = Show(kv.Value);
+                d["default"] = Show(kv.Key.Default);
+                list.Add(d);
+            }
+            var defaults = new Dictionary<string, object>(StringComparer.Ordinal);
+            foreach (SettingDefinition def in SettingsSchema.PhysicsResetKeys) defaults[def.Key] = JsonValue.DeepClone(def.Default);
+            var o = new Dictionary<string, object>(StringComparer.Ordinal);
+            o["differs"] = list;
+            o["defaults"] = defaults;
+            return o;
         }
 
         private Dictionary<string, object> DescribeAdvanced(string key, string label)
@@ -163,6 +196,8 @@ namespace McvsOffline.Server.Services.Admin
             o["label"] = label;
             o["type"] = TypeOf(value);
             o["editable"] = false;
+            // Build 39: a physics key the page may reset says when its reset applies (the Save bar counts it as a restart change).
+            if (ResetOnly(key) != null) o["apply"] = SettingsSchema.Restart;
             switch (key)
             {
                 case "superPassword":
@@ -219,7 +254,7 @@ namespace McvsOffline.Server.Services.Admin
             foreach (object k in keys)
             {
                 string key = k as string;
-                SettingDefinition def = key == null ? null : SettingsSchema.Find(key);
+                SettingDefinition def = key == null ? null : SettingsSchema.Find(key) ?? ResetOnly(key);
                 if (def == null) notEditable.Add(key);
                 else changes[key] = JsonValue.DeepClone(def.Default);
             }
@@ -237,18 +272,22 @@ namespace McvsOffline.Server.Services.Admin
                     return AdminJson.Error(HttpStatus.Conflict, "settings_fallback",
                                            "settings.json could not be read. Repair it first (Settings shows how).");
 
-                // 2. Allowlist and validation; nothing is written when anything is wrong.
+                // 2. Allowlist and validation; nothing is written when anything is wrong. Build 39: a reset-only physics key
+                // passes with its default value only (SettingsSchema.FindResetOnly).
                 var notEditable = new List<object>();
+                var defs = new Dictionary<string, SettingDefinition>(StringComparer.Ordinal);
                 foreach (var kv in changes)
                 {
-                    if (SettingsSchema.Find(kv.Key) == null) notEditable.Add(kv.Key);
+                    SettingDefinition found = SettingsSchema.Find(kv.Key) ?? SettingsSchema.FindResetOnly(kv.Key, kv.Value);
+                    if (found == null) notEditable.Add(kv.Key);
+                    else defs[kv.Key] = found;
                 }
                 if (notEditable.Count > 0) return NotEditable(notEditable);
                 var normalized = new Dictionary<string, object>(StringComparer.Ordinal);
                 var problems = new List<object>();
                 foreach (var kv in changes)
                 {
-                    SettingDefinition def = SettingsSchema.Find(kv.Key);
+                    SettingDefinition def = defs[kv.Key];
                     object value;
                     string problem;
                     if (SettingsSchema.Validate(def, kv.Value, out value, out problem))
@@ -300,7 +339,7 @@ namespace McvsOffline.Server.Services.Admin
                 bool backupWanted = false;
                 foreach (var kv in normalized)
                 {
-                    SettingDefinition def = SettingsSchema.Find(kv.Key);
+                    SettingDefinition def = defs[kv.Key];
                     string invalidNote;
                     object old = SettingsSchema.Read(def, Settings, out invalidNote);
                     oldValues[kv.Key] = old;
@@ -327,13 +366,17 @@ namespace McvsOffline.Server.Services.Admin
                 bool restartRequired = false;
                 foreach (var kv in normalized)
                 {
-                    SettingDefinition def = SettingsSchema.Find(kv.Key);
+                    SettingDefinition def = defs[kv.Key];
                     var a = new Dictionary<string, object>(StringComparer.Ordinal);
                     a["key"] = kv.Key;
                     a["apply"] = def.Apply;
                     applied.Add(a);
                     if (def.Apply == SettingsSchema.Restart) restartRequired = true;
-                    api.Log.Info("admin: settings " + kv.Key + " " + Show(oldValues[kv.Key]) + " -> " + Show(kv.Value) + " (" + def.Apply + ")");
+                    string line = "admin: settings " + kv.Key + " " + Show(oldValues[kv.Key]) + " -> " + Show(kv.Value) + " (" + def.Apply + ")";
+                    api.Log.Info(line);
+                    // Build 39: the save's lines in the host's log too (bootstrap.log on the phone).
+                    var hostLog = api.Host as IAdminHostLog;
+                    if (hostLog != null) hostLog.HostLine(line);
                 }
                 // Build 38: the save's lines reach the player's copy of the logs now, not at the next 30 s cycle (the build-37 log's
                 // last save was missing from Download/: the game went to the background 3 s after it).
@@ -416,6 +459,16 @@ namespace McvsOffline.Server.Services.Admin
                 warnings.Add("The backup failed (" + ex.Message + "); the change was saved anyway.");
                 return null;
             }
+        }
+
+        /// <summary>Build 39: a reset-only physics key's definition (its default is what a reset writes), or null.</summary>
+        private static SettingDefinition ResetOnly(string key)
+        {
+            foreach (SettingDefinition def in SettingsSchema.PhysicsResetKeys)
+            {
+                if (string.Equals(def.Key, key, StringComparison.Ordinal)) return SettingsSchema.FindResetOnly(key, def.Default);
+            }
+            return null;
         }
 
         private static HttpResponse NotEditable(List<object> keys)

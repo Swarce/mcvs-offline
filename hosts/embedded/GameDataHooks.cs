@@ -1296,6 +1296,15 @@ namespace McvsOffline
         private static readonly ConditionalWeakTable<object, SaveTrack>.CreateValueCallback NewTrack = key => new SaveTrack();
         private static int repeatNew, repeatSame, repeatStale, repeatStaleSaved, repeatStaleOld, repeatLines;
         private static long repeatSameTicks;
+        // Build 39 (the device report's item 5, shadow mode only): GS World candidates of a match-end reuse, under repeatGate.
+        private static int reuseCandidates, reuseWould, reuseRight, reuseWrong, reuseNot, reuseNotSame, reuseLines;
+        private static long reuseRightTicks;
+
+        /// <summary>Build 39: the match-end reuse guard's longest gap from the previous save's text to this save's FromObject.</summary>
+        public const double ReuseGapMs = 1000;
+
+        /// <summary>Build 39: at most this many "profile: match-end reuse (shadow ...)" lines per process.</summary>
+        public const int ReuseLineLimit = 40;
         // The last profile save's FromObject and ToString("j") on this thread, and its World (ProfileSave, TemplateToJson).
         [ThreadStatic] private static long threadSaveFromObject;
         [ThreadStatic] private static long threadSaveToJson;
@@ -1364,6 +1373,7 @@ namespace McvsOffline
                 threadSaveWorld = null;
                 if (previous == null) return;
                 bool same = SameText(previous, current);
+                ShadowReuse(world, stale, now - fromObject - toJson - previousStamp, fromObject + toJson, same, previous, current);
                 lock (repeatGate)
                 {
                     repeatNew++;
@@ -1395,6 +1405,55 @@ namespace McvsOffline
             }
         }
 
+        /// <summary>
+        /// Build 39 (the device report's item 5: shadow mode only, nothing is skipped and no answer changes). For a new gameProfile text
+        /// of the GS World that follows an earlier one of the same section: would a guard keyed on STATE (not on which save came first:
+        /// the tester's log had the CloseConnection save first in 4 of 6 match ends) have reused the earlier save's text instead of a
+        /// new FromObject, and would that have been right? The guard says yes when the previous text was a change that is not the saved
+        /// text yet (its POST not answered: the saved text is still the object it was compared with) and this save's FromObject began
+        /// less than <see cref="ReuseGapMs"/> after the previous text's check. Right means the new text is the same characters (an
+        /// ordinal compare of the two whole texts). One line per candidate (at most <see cref="ReuseLineLimit"/>), counts in the status.
+        /// Not checked: a fingerprint of the player's state (XP, currencies, play time) before FromObject, which a real reuse would need.
+        /// </summary>
+        private static void ShadowReuse(string world, bool stale, long gapTicks, long savedTicks, bool same, string previous, string current)
+        {
+            if (!string.Equals(world, "GS", StringComparison.Ordinal)) return;
+            double gapMs = gapTicks <= 0 ? 0 : gapTicks * 1000.0 / Stopwatch.Frequency;
+            bool would = stale && gapMs < ReuseGapMs;
+            int line;
+            lock (repeatGate)
+            {
+                reuseCandidates++;
+                if (would)
+                {
+                    reuseWould++;
+                    if (same)
+                    {
+                        reuseRight++;
+                        reuseRightTicks += savedTicks;
+                    }
+                    else reuseWrong++;
+                }
+                else
+                {
+                    reuseNot++;
+                    if (same) reuseNotSame++;
+                }
+                line = ++reuseLines;
+            }
+            if (line > ReuseLineLimit) return;
+            string guard = "GS World, the same section; the previous text " + (stale ? "was a change not saved yet (its POST not answered)" : "was already saved, or was no change") +
+                           "; this FromObject began " + gapMs.ToString("0", CultureInfo.InvariantCulture) + " ms after the previous text, " +
+                           (gapMs < ReuseGapMs ? "under " : "not under ") + ReuseGapMs.ToString("0", CultureInfo.InvariantCulture) + " ms";
+            string compared = "compared: the whole new text with the previous save's, ordinally (" + Chars(current.Length) + " and " + Chars(previous.Length) + ")";
+            string verdict = would
+                ? same ? "the guard would reuse the previous text, and that would have been right: the texts are the same (" + Ms(savedTicks) + " of FromObject and ToString saved)"
+                       : "the guard would reuse the previous text, and that would have been WRONG: the new text differs at char " +
+                         FirstDifference(previous, current).ToString(CultureInfo.InvariantCulture) + " (a change would have been lost)"
+                : "the guard would not reuse" + (same ? " (the texts are the same)" : " (the texts differ)");
+            Info("profile: match-end reuse (shadow mode: nothing is skipped): " + verdict + "; guard: " + guard + "; " + compared);
+        }
+
         /// <summary>The same object, or the same characters (ordinal); both null is the same.</summary>
         private static bool SameText(string a, string b)
         {
@@ -1422,12 +1481,17 @@ namespace McvsOffline
             lock (repeatGate)
             {
                 if (repeatNew == 0) return "; repeated saves: none yet (no second large gameProfile text of a section, or no 'fastsave' patch)";
+                string shadow = reuseCandidates == 0 ? "" :
+                    "; match-end reuse (shadow mode, nothing skipped): " + reuseCandidates.ToString(CultureInfo.InvariantCulture) + " GS World candidates, the guard would reuse " +
+                    reuseWould.ToString(CultureInfo.InvariantCulture) + " (" + reuseRight.ToString(CultureInfo.InvariantCulture) + " right, " +
+                    Ms(reuseRightTicks) + " saved; " + reuseWrong.ToString(CultureInfo.InvariantCulture) + " wrong), would not " +
+                    reuseNot.ToString(CultureInfo.InvariantCulture) + " (" + reuseNotSame.ToString(CultureInfo.InvariantCulture) + " of them the same text)";
                 return "; repeated saves: " + repeatNew.ToString(CultureInfo.InvariantCulture) + " new gameProfile text" + (repeatNew == 1 ? "" : "s") +
                        " after an earlier one of the same section: " + repeatSame.ToString(CultureInfo.InvariantCulture) + " the same as the previous (" +
                        Ms(repeatSameTicks) + " of FromObject and ToString), " + (repeatNew - repeatSame).ToString(CultureInfo.InvariantCulture) + " other; " +
                        repeatStale.ToString(CultureInfo.InvariantCulture) + " checked before the previous save's text was the saved one (then " +
                        repeatStaleSaved.ToString(CultureInfo.InvariantCulture) + " found it saved, " + repeatStaleOld.ToString(CultureInfo.InvariantCulture) +
-                       " sent again)";
+                       " sent again)" + shadow;
             }
         }
 
@@ -2236,6 +2300,8 @@ namespace McvsOffline
                 saveTracks = new ConditionalWeakTable<object, SaveTrack>();
                 repeatNew = repeatSame = repeatStale = repeatStaleSaved = repeatStaleOld = 0;
                 repeatSameTicks = 0;
+                reuseCandidates = reuseWould = reuseRight = reuseWrong = reuseNot = reuseNotSame = reuseLines = 0;
+                reuseRightTicks = 0;
             }
             repeatLines = 0;
             threadSaveFromObject = threadSaveToJson = 0;
@@ -2418,6 +2484,12 @@ namespace McvsOffline
         /// once-per-start data line of patch 'botmercs' waits for a call outside it. False without the 'botspawn' patch.
         /// </summary>
         public static bool InBotSpawnRoom { get { return roomActive && roomThread == Thread.CurrentThread.ManagedThreadId; } }
+
+        /// <summary>
+        /// Build 39: true while a room's bot spawns run (on any thread); for the watchdog's dump budget (at most one dump per start for
+        /// a hitch inside a room). A volatile read, any thread.
+        /// </summary>
+        public static bool SpawnRoomActive { get { return roomActive; } }
 
         /// <summary>
         /// Build 36 part 4: the number of the room whose bot spawns run on this thread, 0 outside one (patch 'botloadout' checks

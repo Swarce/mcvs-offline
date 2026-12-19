@@ -116,12 +116,18 @@ namespace McvsOffline.Embedded.Diagnostics
         // its frames as late (dt jitters around 8.33 ms).
         private static readonly double[] FrameLimitsMs = { 1.2 * 1000.0 / 120, 1.2 * 1000.0 / 90, 1.2 * 1000.0 / 60, 1.2 * 1000.0 / 30 };
         private static readonly string[] FrameLimitNames = { "10.0", "13.3", "20.0", "40.0" };
-        private readonly int[] frameOver = new int[4];   // samples over FrameLimitsMs[i]
-        private int frameSamples;
-        private double frameSumMs;
-        private double frameMaxMs;
+        private readonly FrameStats periodFrames = new FrameStats();   // the current match period's histogram (watchdog thread)
+        private readonly FrameStats windowFrames = new FrameStats();   // build 39: since the last status line (under frameWindowGate)
+        private readonly object frameWindowGate = new object();
         private int frameMatch = -1;                     // MatchPeriod of the current histogram (-1: not read yet)
         private int frameHitchBase;                      // hitches when the current histogram started
+        private int windowHitchBase;                     // hitches when the status window started (under frameWindowGate)
+        private int windowPausedMs;                      // paused time in the status window (under frameWindowGate)
+        private double capLimitMs;                       // build 39: 1.2 times the FPS cap's frame time (0: not known), watchdog thread
+        private string capText;                          // "fps cap 120" (null: not known), watchdog thread
+        private int capReadAt;                           // when the cap was last read (Environment.TickCount)
+        private bool capRead;
+        private long lastGateMark = -1;                  // build 39: GateWaitMark at the previous sample's poll
         private int frameLines;
         private int pauses;
         private bool inBackground;             // watchdog thread only: the last poll saw the game in the background
@@ -133,6 +139,15 @@ namespace McvsOffline.Embedded.Diagnostics
         private int leaseBackgrounds;          // watchdog thread only: times the game went to the background during the lease
         private bool afterLease;               // watchdog thread only (build 38 review): the lease ended less than LeaseGraceMs ago
         private int leaseEndedAt;              // watchdog thread only: when (Environment.TickCount)
+        private int pauseGrantedAt;            // under pauseGate (build 39): Environment.TickCount of the last PauseFor grant
+        private int leasePeriod = -1;          // watchdog thread only (build 39): the match period when the pause began
+        private double leaseTotal;             // watchdog thread only: totalTime at the last paused poll
+        private bool leaseRunning;             // watchdog thread only: the browser closed and the frame clock moving since leaseRunningSince
+        private int leaseRunningSince;         // watchdog thread only
+        private int earlyLeaseEnds;            // build 39: page pauses ended early
+        private int lastPausedPoll;            // watchdog thread only: the previous paused poll (Environment.TickCount)
+        private int framePausedMs;             // watchdog thread only: paused time in the current frame histogram
+        private string framePauseReason;       // watchdog thread only: the reason of the last pause counted there
 
         /// <summary>
         /// The loop's period while <see cref="HitchMs"/> is on (at most the beat interval): a block of <see cref="HitchMs"/> plus
@@ -177,6 +192,26 @@ namespace McvsOffline.Embedded.Diagnostics
 
         /// <summary>The default of <see cref="LeaseGraceMs"/>.</summary>
         public const int DefaultLeaseGraceMs = 3000;
+
+        /// <summary>
+        /// Build 39 (the tester's build-38 log: the page's 45 s lease outlived the page and hid a whole bot spawn and the first 31 s
+        /// of a match): the reason of the settings page's lease (the host: <c>AdminHost.PageLeaseReason</c>). With
+        /// <see cref="EndPageLeaseEarly"/>, a lease with exactly this reason ends as soon as the game is clearly running again: a
+        /// match period begins (its GS World was created), or the in-game browser is closed (<see cref="BrowserOpen"/> false) and the
+        /// frame clock has moved at every poll for <see cref="LeaseGraceMs"/>. A lease with another reason (the share target's) is
+        /// never ended early. Null: none is. Set before <see cref="Start"/>.
+        /// </summary>
+        public string PageLeaseReason { get; set; }
+
+        /// <summary>
+        /// Build 39: whether the page's lease may end early (see <see cref="PageLeaseReason"/>). The host sets it on Android only: on
+        /// Windows the page is in the player's own browser, the game keeps running and every request of the page renews the lease, so
+        /// ending it early would only pause and resume the watchdog again and again (PC unchanged). Set before <see cref="Start"/>.
+        /// </summary>
+        public bool EndPageLeaseEarly { get; set; }
+
+        /// <summary>Build 39: how many page leases ended early (<see cref="PageLeaseReason"/>).</summary>
+        public int EarlyLeaseEnds { get { return Interlocked.CompareExchange(ref earlyLeaseEnds, 0, 0); } }
 
         /// <summary>
         /// (game thread tid, its comm): the dump a hitch starts, on a thread of its own (null: the stall's thread dump). The host
@@ -233,6 +268,20 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         public Func<string> Context { get; set; }
 
+        /// <summary>
+        /// Build 39 (the device report's item 9: run 1 spent two of its three dumps on the same spawn stall, and a managed dump suspends
+        /// every managed thread, which lengthens the hitch it records): true while the game thread is inside a room's bot spawn (the
+        /// host: <c>GameDataHooks.SpawnRoomActive</c>). Only the first hitch inside one per start gets a dump; later ones say so and
+        /// leave the dump budget to other hitches. Null or a throw: false. Any thread. Set before <see cref="Start"/>.
+        /// </summary>
+        public Func<bool> HitchInSpawnRoom { get; set; }
+
+        /// <summary>Build 39: at most this many dumps per start for hitches inside a bot spawn room (see <see cref="HitchInSpawnRoom"/>).</summary>
+        public const int SpawnRoomDumpsPerStart = 1;
+
+        private int spawnRoomDumps;            // watchdog thread only
+        private int armedDumpSkips;            // watchdog thread only: armed hitches that took no dump slot (a repeated spawn room)
+
         /// <summary>At most this many "frames:" lines per process (one per match).</summary>
         public int FrameLineLimit { get; set; } = 200;
 
@@ -268,7 +317,22 @@ namespace McvsOffline.Embedded.Diagnostics
         }
 
         /// <summary>Frame-time samples in the current histogram (tests).</summary>
-        public int FrameSamples { get { return frameSamples; } }
+        public int FrameSamples { get { return periodFrames.Samples; } }
+
+        /// <summary>
+        /// Build 39: the FPS cap the frame lines name (the host: the game's <c>MaxFramerate</c> value on its FPS list; 0 for no limit,
+        /// a negative value or a throw when it cannot be read). Read by this thread at most every 5 s. Null: no cap in the lines (the
+        /// late share uses the fixed limits only). Set before <see cref="Start"/>.
+        /// </summary>
+        public Func<int> FpsCap { get; set; }
+
+        /// <summary>
+        /// Build 39 (the device report's item 7: judge a stepGateMode auto A/B per frame): a counter that goes up with every physics gate
+        /// wait of 1 ms or more on the game thread (the host: <c>GameHooks.GameThreadLongWaits</c>). Each frame sample is put with the
+        /// polls that saw it go up since the previous sample or with those that did not (a 100 ms poll, not an exact frame), and
+        /// the lines say how many of each were late against the cap. Null: no such part. Must not block. Set before <see cref="Start"/>.
+        /// </summary>
+        public Func<long> GateWaitMark { get; set; }
 
         /// <param name="serverState">e.g. the boot trace's Describe().</param>
         /// <param name="report">Where snapshots go (logcat + bootstrap.log).</param>
@@ -345,18 +409,21 @@ namespace McvsOffline.Embedded.Diagnostics
             }
             string reason;
             string paused = IsPaused(out reason) ? ", paused: " + reason : "";
-            int early = hitches - armedHitches;
+            int beforeArmed = hitches - armedHitches;
             string hitchText = HitchMs > 0
-                ? ", " + hitches.ToString(CultureInfo.InvariantCulture) + " hitches of " + HitchMs.ToString(CultureInfo.InvariantCulture) +
+                ? ", " + hitches.ToString(CultureInfo.InvariantCulture) + (hitches == 1 ? " hitch of " : " hitches of ") + HitchMs.ToString(CultureInfo.InvariantCulture) +
                   " ms or more (" + (hitchOpen ? "1 in progress, its length not counted yet; " : "") +
-                  (early > 0 ? early.ToString(CultureInfo.InvariantCulture) + " before the probe was armed; " : "") +
+                  (beforeArmed > 0 ? beforeArmed.ToString(CultureInfo.InvariantCulture) + " before the probe was armed; " : "") +
                   "longest " + longestHitchMs.ToString(CultureInfo.InvariantCulture) + " ms)"
                 : "";
-            string frames = frameSamples > 0 ? "; frames " + (frameMatch <= 0 ? "so far" : MatchClock.IsMatch(frameMatch) ? "in " + MatchClock.Name(frameMatch)
-                                                                : MatchClock.Name(frameMatch)) + ": " + DescribeFrames() : "";
+            string frames = statusLine ? TakeFrameWindow()
+                : periodFrames.Samples > 0 ? "; frames " + (frameMatch <= 0 ? "so far" : MatchClock.IsMatch(frameMatch) ? "in " + MatchClock.Name(frameMatch)
+                                                    : MatchClock.Name(frameMatch)) + ": " + DescribeFrames() : "";
+            int early = EarlyLeaseEnds;
+            string earlyText = early > 0 ? ", the page's pause ended early " + Times(early) + " (the game ran again)" : "";
             return "game thread tid " + gameTid.ToString(CultureInfo.InvariantCulture) + " " + ThreadLabel(gameThreadName) +
                    ", last work item " + (Environment.TickCount - lastBeat).ToString(CultureInfo.InvariantCulture) + " ms ago, " +
-                   beats.ToString(CultureInfo.InvariantCulture) + " beats" + hitchText + paused + frames + (window == null ? "" : "; " + window);
+                   beats.ToString(CultureInfo.InvariantCulture) + " beats" + hitchText + paused + earlyText + frames + (window == null ? "" : "; " + window);
         }
 
         /// <summary>Treat the game thread as paused (not stalled) until now + ms; the latest call wins; 0 ends it. Thread-safe.</summary>
@@ -370,8 +437,24 @@ namespace McvsOffline.Embedded.Diagnostics
                     return;
                 }
                 pausedUntil = Environment.TickCount + ms;
+                pauseGrantedAt = Environment.TickCount;
                 pauseActive = true;
                 pauseReason = string.IsNullOrEmpty(reason) ? "paused" : reason;
+            }
+        }
+
+        /// <summary>
+        /// Build 39: ends the running lease only when its reason is still <paramref name="reason"/> (a share lease granted meanwhile
+        /// stays); <paramref name="sinceGrantMs"/>: how long ago it was last granted or renewed. Thread-safe.
+        /// </summary>
+        private bool EndPauseIf(string reason, out int sinceGrantMs)
+        {
+            lock (pauseGate)
+            {
+                sinceGrantMs = unchecked(Environment.TickCount - pauseGrantedAt);
+                if (!pauseActive || !string.Equals(pauseReason, reason, StringComparison.Ordinal)) return false;
+                pauseActive = false;
+                return true;
             }
         }
 
@@ -479,8 +562,10 @@ namespace McvsOffline.Embedded.Diagnostics
 
                     // The settings page (§8.5): the game loop is paused on purpose; behave as in the background.
                     string pauseText;
+                    string resumedText = null;
                     if (IsPaused(out pauseText))
                     {
+                        int pausedNow = Environment.TickCount;
                         if (!pauseReported)
                         {
                             pauseReported = true;
@@ -488,25 +573,50 @@ namespace McvsOffline.Embedded.Diagnostics
                             leaseBackgroundMs = 0;
                             leaseBackgrounds = 0;
                             afterLease = false;
+                            leasePeriod = ReadPeriod();
+                            leaseTotal = ReadTotal(app);
+                            leaseRunning = false;
                             Note("[watchdog] paused: " + pauseText);
                             OnPaused("paused: " + pauseText);
                         }
-                        // Build 38 (the build-37 report's blind spot): the game can go to the background while the page is open; seen
-                        // here, so the end of the lease can still say so and the return gets its "back from the background" line.
-                        // Review fix: not while the in-game browser is open (it pauses the game's activity itself).
-                        if (!IsBrowserOpen()) TrackLeaseBackground(app, Environment.TickCount);
-                        lastBeat = Environment.TickCount;
-                        hitchFrom = lastBeat;   // the frame clock stands while paused: not a hitch, then or after
-                        stallReports = 0;
-                        hitchOpen = false;
-                        inBackground = true;    // build 35: the page pauses the activity too; one call for both
-                        continue;
+                        else
+                        {
+                            // Build 39: the paused time of the current frame histogram (its "frames:" line says so).
+                            int slice = unchecked(pausedNow - lastPausedPoll);
+                            framePausedMs += slice;
+                            framePauseReason = pauseText;
+                            lock (frameWindowGate) windowPausedMs += slice;
+                        }
+                        lastPausedPoll = pausedNow;
+                        // Build 39: the period goes on while paused (a match that begins under a lease is its own period).
+                        if (hitchProbe) SampleFrame(app, false);
+                        resumedText = EndPageLeaseEarly ? EarlyLeaseEnd(app, pauseText, pausedNow) : null;
+                        if (resumedText == null)
+                        {
+                            // Build 38 (the build-37 report's blind spot): the game can go to the background while the page is open; seen
+                            // here, so the end of the lease can still say so and the return gets its "back from the background" line.
+                            // Review fix: not while the in-game browser is open (it pauses the game's activity itself).
+                            if (!IsBrowserOpen()) TrackLeaseBackground(app, Environment.TickCount);
+                            lastBeat = Environment.TickCount;
+                            hitchFrom = lastBeat;   // the frame clock stands while paused: not a hitch, then or after
+                            stallReports = 0;
+                            hitchOpen = false;
+                            inBackground = true;    // build 35: the page pauses the activity too; one call for both
+                            continue;
+                        }
                     }
                     if (pauseReported)
                     {
                         pauseReported = false;
                         lastBeat = Environment.TickCount;   // the lease ended: the next stall is measured from here
-                        Note("[watchdog] resumed");
+                        if (resumedText != null)
+                        {
+                            // Build 39: the frame clock already runs; a hitch is measured from now (not from the lease's start).
+                            hitchFrom = lastBeat;
+                            lastTotal = ReadTotal(app);
+                            lastTotalChange = lastBeat;
+                        }
+                        Note(resumedText ?? "[watchdog] resumed");
                         EndLeaseBackground(app, Environment.TickCount);
                     }
 
@@ -620,19 +730,32 @@ namespace McvsOffline.Embedded.Diagnostics
                 Note(Snapshot(standing, standing, false, false, "HITCH: the game thread has not finished a frame for "));
             // Build 33 review: only the first hitches of a start get a dump, managed and native counted together (the spacing
             // alone let a later hitch take a managed dump that an earlier, closer hitch had left for it).
-            if (HitchManagedDump != null && n <= HitchManagedDumps && managedHitchDumps < HitchManagedDumps &&
+            bool inRoom = InSpawnRoom();
+            bool anyDump = HitchDumps > 0 || HitchManagedDumps > 0;
+            if (inRoom && anyDump && spawnRoomDumps >= SpawnRoomDumpsPerStart)
+            {
+                // Build 39: the same spawn stall again; it takes no dump slot, so the budget stays for other hitches.
+                armedDumpSkips++;
+                hitchDumped = "not dumped (at most " + SpawnRoomDumpsPerStart.ToString(CultureInfo.InvariantCulture) +
+                              " dump per start for a hitch inside a bot spawn room, and this start has had it)";
+                return;
+            }
+            int slot = n - armedDumpSkips;   // build 39: the dump budget counts the hitches that could take a dump
+            if (HitchManagedDump != null && slot <= HitchManagedDumps && managedHitchDumps < HitchManagedDumps &&
                 (managedHitchDumps == 0 || unchecked(now - lastManagedHitchDump) >= HitchManagedDumpSpacingMs))
             {
                 managedHitchDumps++;
                 lastManagedHitchDump = now;
+                if (inRoom) spawnRoomDumps++;
                 Note("[watchdog] hitch " + n.ToString(CultureInfo.InvariantCulture) + ": a managed thread dump (" +
                      managedHitchDumps.ToString(CultureInfo.InvariantCulture) + " of at most " + HitchManagedDumps.ToString(CultureInfo.InvariantCulture) +
                      " per start), off the game thread");
                 hitchDumped = StartThreadDump(HitchManagedDump) ? "dumped: a managed thread dump" : "not dumped (no game thread tid yet)";
             }
-            else if (n <= HitchDumps)
+            else if (slot <= HitchDumps)
             {
                 Action<int, string> dump = HitchDump ?? threadDump;
+                if (inRoom && dump != null) spawnRoomDumps++;
                 hitchDumped = dump == null ? "not dumped (no thread dump on this platform or with these settings)"
                     : StartThreadDump(dump) ? "dumped: a native thread dump" : "not dumped (no game thread tid yet)";
             }
@@ -641,6 +764,20 @@ namespace McvsOffline.Embedded.Diagnostics
                 int most = HitchDumps > HitchManagedDumps ? HitchDumps : HitchManagedDumps;
                 hitchDumped = most <= 0 ? "not dumped (hitch dumps are off)"
                     : "not dumped (only the first " + most.ToString(CultureInfo.InvariantCulture) + " of a start)";
+            }
+        }
+
+        /// <summary>Build 39: <see cref="HitchInSpawnRoom"/>, false when it is null or throws.</summary>
+        private bool InSpawnRoom()
+        {
+            try
+            {
+                Func<bool> room = HitchInSpawnRoom;
+                return room != null && room();
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
@@ -695,6 +832,95 @@ namespace McvsOffline.Embedded.Diagnostics
             Action<string> notice = Notice;
             if (notice != null) notice(line);
             else report(line);
+        }
+
+        /// <summary>
+        /// Build 39 (watchdog thread, every paused poll with <see cref="EndPageLeaseEarly"/>): the page's lease ends when the game is
+        /// clearly running again: a match period began since the pause began, or the in-game browser is closed and the frame clock
+        /// moved at every poll for <see cref="LeaseGraceMs"/> (a frozen clock, the game in the background or the browser open keep the
+        /// pause). Only a lease whose reason is <see cref="PageLeaseReason"/>. The one "resumed" line, or null (still paused).
+        /// </summary>
+        private string EarlyLeaseEnd(object app, string pauseText, int now)
+        {
+            string page = PageLeaseReason;
+            if (page == null || !string.Equals(pauseText, page, StringComparison.Ordinal)) return null;
+            string why = null;
+            int period = ReadPeriod();
+            if (period > leasePeriod && MatchClock.IsMatch(period))
+            {
+                why = MatchClock.Name(period) + " began (its GS World was created)";
+            }
+            else
+            {
+                double total = ReadTotal(app);
+                bool moved = totalTimeField != null && total != leaseTotal;
+                leaseTotal = total;
+                if (!moved || IsBrowserOpen())
+                {
+                    leaseRunning = false;
+                }
+                else if (!leaseRunning)
+                {
+                    leaseRunning = true;
+                    leaseRunningSince = now;
+                }
+                else if (unchecked(now - leaseRunningSince) >= LeaseGraceMs)
+                {
+                    why = "the in-game browser is closed and the game has run frames for " +
+                          (unchecked(now - leaseRunningSince) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
+                }
+            }
+            if (why == null) return null;
+            int sinceGrant;
+            if (!EndPauseIf(page, out sinceGrant)) return null;
+            Interlocked.Increment(ref earlyLeaseEnds);
+            leaseRunning = false;
+            return "[watchdog] resumed: the page's pause ended early, " + why + "; the page's last request was " +
+                   (sinceGrant / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s ago (its lease would have run " +
+                   (NotNegative(PageLeaseRemaining(sinceGrant)) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s more)";
+        }
+
+        /// <summary>The lease length the last grant gave, minus the time since it (the lease was <see cref="PauseFor"/>'s ms).</summary>
+        private int PageLeaseRemaining(int sinceGrantMs)
+        {
+            lock (pauseGate) return unchecked(pausedUntil - pauseGrantedAt) - sinceGrantMs;
+        }
+
+        /// <summary>The match period (<see cref="MatchPeriod"/>), or -1 when there is none or it failed.</summary>
+        private int ReadPeriod()
+        {
+            try
+            {
+                Func<int> match = MatchPeriod;
+                return match == null ? -1 : match();
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
+        /// <summary>The game's <c>totalTime</c>, or -2 when it cannot be read.</summary>
+        private double ReadTotal(object app)
+        {
+            try
+            {
+                return totalTimeField == null ? -2 : (double)totalTimeField.GetValue(app);
+            }
+            catch (Exception)
+            {
+                return -2;
+            }
+        }
+
+        private static int NotNegative(int value)
+        {
+            return value < 0 ? 0 : value;
+        }
+
+        private static string Times(int n)
+        {
+            return n.ToString(CultureInfo.InvariantCulture) + (n == 1 ? " time" : " times");
         }
 
         /// <summary>Build 38 review: <see cref="BrowserOpen"/>, false when it is null or throws.</summary>
@@ -867,58 +1093,228 @@ namespace McvsOffline.Embedded.Diagnostics
                     // Build 34: the device's part of the period that ended (thermal at its start and end, the highest, the CPU MHz).
                     DeviceMonitor device = Device;
                     string devicePart = device == null ? null : device.EndPeriod(Environment.TickCount, frameMatch < 0);
-                    if (frameMatch >= 0 && frameSamples > 0 && frameLines < FrameLineLimit)
+                    if (frameMatch >= 0 && (periodFrames.Samples > 0 || framePausedMs > 0) && frameLines < FrameLineLimit)
                     {
                         frameLines++;
-                        Note("[watchdog] frames: " + MatchClock.Span(frameMatch) + ": " + DescribeFrames() +
+                        Note("[watchdog] frames: " + MatchClock.Span(frameMatch) + ": " + DescribeFrames() + PausedPart(framePausedMs, framePauseReason) +
                              (devicePart == null ? "" : "; " + devicePart) + "; the next histogram starts now");
                     }
                     ResetFrames();
                     frameMatch = current;
+                    ReadCap(Environment.TickCount, true);
                 }
             }
             if (!sample || timeField == null) return;
             double dtMs = (double)timeField.GetValue(app) * 1000.0;
             if (dtMs <= 0 || double.IsNaN(dtMs) || double.IsInfinity(dtMs)) return;
-            frameSamples++;
-            frameSumMs += dtMs;
-            if (dtMs > frameMaxMs) frameMaxMs = dtMs;
-            for (int i = 0; i < FrameLimitsMs.Length; i++)
+            ReadCap(Environment.TickCount, false);
+            // Build 39: whether a game-thread gate wait of 1 ms or more came since the previous sample's poll.
+            int wait = -1;
+            Func<long> mark = GateWaitMark;
+            if (mark != null)
             {
-                if (dtMs > FrameLimitsMs[i]) frameOver[i]++;
+                try
+                {
+                    long m = mark();
+                    wait = lastGateMark < 0 ? -1 : m != lastGateMark ? 1 : 0;
+                    lastGateMark = m;
+                }
+                catch (Exception)
+                {
+                    wait = -1;
+                }
             }
+            periodFrames.Add(dtMs, capLimitMs, wait);
+            lock (frameWindowGate) windowFrames.Add(dtMs, capLimitMs, wait);
         }
 
         private void ResetFrames()
         {
-            frameSamples = 0;
-            frameSumMs = 0;
-            frameMaxMs = 0;
-            for (int i = 0; i < frameOver.Length; i++) frameOver[i] = 0;
+            periodFrames.Clear();
             frameHitchBase = hitches;
+            framePausedMs = 0;
+            framePauseReason = null;
+        }
+
+        /// <summary>
+        /// Build 39: the FPS cap (<see cref="FpsCap"/>), read on this thread at a period change and at most every 5 s: "fps cap 120" and
+        /// its late limit (1.2 times its frame time), "no fps cap", or nothing known.
+        /// </summary>
+        private void ReadCap(int now, bool force)
+        {
+            Func<int> cap = FpsCap;
+            if (cap == null || (!force && capRead && unchecked(now - capReadAt) < 5000)) return;
+            capRead = true;
+            capReadAt = now;
+            int fps;
+            try
+            {
+                fps = cap();
+            }
+            catch (Exception)
+            {
+                fps = -1;
+            }
+            if (fps > 0)
+            {
+                capText = "fps cap " + fps.ToString(CultureInfo.InvariantCulture);
+                capLimitMs = 1.2 * 1000.0 / fps;
+            }
+            else if (fps == 0)
+            {
+                capText = "no fps cap";
+                capLimitMs = 0;
+            }
+            else if (capText == null)
+            {
+                capLimitMs = 0;
+            }
+        }
+
+        /// <summary>
+        /// Build 39 (the device report's item 3: the page's lease covered the first 31 s of a match and its line did not say so):
+        /// "; the watchdog was paused for 31.2 s of it (MCVS Encore page open: no frame samples, hitches or stalls then)", or "".
+        /// </summary>
+        private static string PausedPart(int pausedMs, string reason)
+        {
+            if (pausedMs < 100) return "";
+            return "; the watchdog was paused for " + (pausedMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s of it (" +
+                   (string.IsNullOrEmpty(reason) ? "paused" : reason) + ": no frame samples, hitches or stalls then)";
+        }
+
+        /// <summary>
+        /// Build 39 (the device report's 5.2 item 8: the status line's frames part counted from the match start while its CPU part covered the
+        /// time since the last status line): the frames since the previous status line, then a new window. Status lines only.
+        /// </summary>
+        private string TakeFrameWindow()
+        {
+            FrameStats copy;
+            int hitchBase, paused;
+            lock (frameWindowGate)
+            {
+                copy = windowFrames.Copy();
+                windowFrames.Clear();
+                hitchBase = windowHitchBase;
+                windowHitchBase = hitches;
+                paused = windowPausedMs;
+                windowPausedMs = 0;
+            }
+            string where = frameMatch <= 0 ? "" : MatchClock.IsMatch(frameMatch) ? " (now in " + MatchClock.Name(frameMatch) + ")" : " (now " + MatchClock.Name(frameMatch) + ")";
+            if (copy.Samples <= 0) return paused >= 100 ? "; frames since the last status line" + where + ": none sampled" + PausedPart(paused, framePauseReason) : "";
+            return "; frames since the last status line" + where + ": " + copy.Describe(hitches - hitchBase, HitchMs, capText) + PausedPart(paused, framePauseReason);
         }
 
         /// <summary>"412 frame-time samples (...): mean 9.1 ms, longest 52.0 ms; over 10.0 ms 4.4% (18), ...; 1 hitch of 700 ms or more".</summary>
         internal string DescribeFrames()
         {
-            int n = frameSamples;
-            if (n <= 0) return "no frame-time samples";
-            var sb = new StringBuilder();
-            sb.Append(n.ToString(CultureInfo.InvariantCulture)).Append(" frame-time samples (the game's last frame, one per ")
-              .Append(HitchPollMs.ToString(CultureInfo.InvariantCulture)).Append(" ms poll): mean ")
-              .Append((frameSumMs / n).ToString("0.0", CultureInfo.InvariantCulture)).Append(" ms, longest ")
-              .Append(frameMaxMs.ToString("0.0", CultureInfo.InvariantCulture)).Append(" ms");
-            for (int i = 0; i < FrameLimitNames.Length; i++)
+            return periodFrames.Describe(hitches - frameHitchBase, HitchMs, capText);
+        }
+
+        /// <summary>
+        /// One frame-time histogram (build 33; build 39: a class, for the match period's line and the status window, with the late share
+        /// against the FPS cap and the gate-wait split of item 7).
+        /// </summary>
+        private sealed class FrameStats
+        {
+            public int Samples;
+            public double SumMs;
+            public double MaxMs;
+            public readonly int[] Over = new int[4];   // samples over FrameLimitsMs[i]
+            public int CapSamples, CapLate;            // samples with a known cap, and those over 1.2 times its frame time
+            public int WaitSamples, WaitLate;          // samples after a poll with a game-thread gate wait of 1 ms or more, late vs the cap
+            public int NoWaitSamples, NoWaitLate;      // samples after a poll without one
+
+            public void Add(double dtMs, double capLimitMs, int wait)
             {
-                int over = frameOver[i];
-                sb.Append(i == 0 ? "; over " : ", over ").Append(FrameLimitNames[i]).Append(" ms ")
-                  .Append((over * 100.0 / n).ToString("0.0", CultureInfo.InvariantCulture)).Append("% (")
-                  .Append(over.ToString(CultureInfo.InvariantCulture)).Append(')');
+                Samples++;
+                SumMs += dtMs;
+                if (dtMs > MaxMs) MaxMs = dtMs;
+                for (int i = 0; i < FrameLimitsMs.Length; i++)
+                {
+                    if (dtMs > FrameLimitsMs[i]) Over[i]++;
+                }
+                // Late against the cap; without a known cap against 13.3 ms (1.2 times 90 FPS).
+                bool late = dtMs > (capLimitMs > 0 ? capLimitMs : FrameLimitsMs[1]);
+                if (capLimitMs > 0)
+                {
+                    CapSamples++;
+                    if (late) CapLate++;
+                }
+                if (wait == 1)
+                {
+                    WaitSamples++;
+                    if (late) WaitLate++;
+                }
+                else if (wait == 0)
+                {
+                    NoWaitSamples++;
+                    if (late) NoWaitLate++;
+                }
             }
-            int matchHitches = hitches - frameHitchBase;
-            sb.Append("; ").Append(matchHitches.ToString(CultureInfo.InvariantCulture)).Append(matchHitches == 1 ? " hitch" : " hitches")
-              .Append(" of ").Append(HitchMs.ToString(CultureInfo.InvariantCulture)).Append(" ms or more");
-            return sb.ToString();
+
+            public void Clear()
+            {
+                Samples = CapSamples = CapLate = WaitSamples = WaitLate = NoWaitSamples = NoWaitLate = 0;
+                SumMs = MaxMs = 0;
+                for (int i = 0; i < Over.Length; i++) Over[i] = 0;
+            }
+
+            public FrameStats Copy()
+            {
+                var c = new FrameStats
+                {
+                    Samples = Samples, SumMs = SumMs, MaxMs = MaxMs, CapSamples = CapSamples, CapLate = CapLate,
+                    WaitSamples = WaitSamples, WaitLate = WaitLate, NoWaitSamples = NoWaitSamples, NoWaitLate = NoWaitLate,
+                };
+                Array.Copy(Over, c.Over, Over.Length);
+                return c;
+            }
+
+            public string Describe(int hitchCount, int hitchMs, string capText)
+            {
+                int n = Samples;
+                if (n <= 0) return "no frame-time samples";
+                var sb = new StringBuilder();
+                sb.Append(n.ToString(CultureInfo.InvariantCulture)).Append(" frame-time samples (the game's last frame, one per ")
+                  .Append(HitchPollMs.ToString(CultureInfo.InvariantCulture)).Append(" ms poll): mean ")
+                  .Append((SumMs / n).ToString("0.0", CultureInfo.InvariantCulture)).Append(" ms, longest ")
+                  .Append(MaxMs.ToString("0.0", CultureInfo.InvariantCulture)).Append(" ms");
+                // Build 39 (the device report's 3.4): 100.0 ms is the longest dt the engine reports (the frame clock is not the hitch).
+                if (MaxMs >= 99.95 && MaxMs <= 100.05) sb.Append(" (the engine caps a frame's time at 100 ms; see the hitch lines for longer ones)");
+                for (int i = 0; i < FrameLimitNames.Length; i++)
+                {
+                    int over = Over[i];
+                    sb.Append(i == 0 ? "; over " : ", over ").Append(FrameLimitNames[i]).Append(" ms ")
+                      .Append(Percent(over, n)).Append(" (")
+                      .Append(over.ToString(CultureInfo.InvariantCulture)).Append(')');
+                }
+                if (capText != null)
+                {
+                    sb.Append("; ").Append(capText);
+                    if (CapSamples > 0)
+                    {
+                        sb.Append(", late vs the cap (over 1.2 times its frame time) ").Append(Percent(CapLate, CapSamples)).Append(" (")
+                          .Append(CapLate.ToString(CultureInfo.InvariantCulture)).Append(" of ").Append(CapSamples.ToString(CultureInfo.InvariantCulture)).Append(')');
+                    }
+                }
+                if (WaitSamples + NoWaitSamples > 0)
+                {
+                    string limit = CapSamples > 0 ? "the cap" : "13.3 ms";
+                    sb.Append("; game-thread gate waits of 1 ms or more (per ").Append(HitchPollMs.ToString(CultureInfo.InvariantCulture))
+                      .Append(" ms poll, not per frame): ").Append(WaitSamples.ToString(CultureInfo.InvariantCulture))
+                      .Append(" samples after a poll with one, late vs ").Append(limit).Append(' ').Append(Percent(WaitLate, WaitSamples))
+                      .Append("; ").Append(NoWaitSamples.ToString(CultureInfo.InvariantCulture)).Append(" without, late ")
+                      .Append(Percent(NoWaitLate, NoWaitSamples));
+                }
+                sb.Append("; ").Append(hitchCount.ToString(CultureInfo.InvariantCulture)).Append(hitchCount == 1 ? " hitch" : " hitches")
+                  .Append(" of ").Append(hitchMs.ToString(CultureInfo.InvariantCulture)).Append(" ms or more");
+                return sb.ToString();
+            }
+
+            private static string Percent(int part, int whole)
+            {
+                return whole <= 0 ? "-" : (part * 100.0 / whole).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+            }
         }
 
         /// <summary>
