@@ -84,6 +84,7 @@ namespace McvsOffline.Embedded.Diagnostics
 
         private static readonly List<TsWorld> tsWorlds = new List<TsWorld>();   // under gate: the live TS Worlds (at most 8 kept)
         private static int tsCreated, tsClosed;   // under gate
+        private static int tsUnfollowed;          // under gate (build 40 review): TS Worlds dropped from tsWorlds (more than 8 alive): their close is not seen
         private static int tsLines;               // Interlocked: TS World lines asked for (written up to TsWorldLineLimit)
 
         private sealed class GsWorld
@@ -263,7 +264,11 @@ namespace McvsOffline.Embedded.Diagnostics
                     {
                         ts = new TsWorld { World = world, Number = ++tsCreated, CreatedAt = Environment.TickCount };
                         tsWorlds.Add(ts);
-                        if (tsWorlds.Count > 8) tsWorlds.RemoveAt(0);
+                        if (tsWorlds.Count > 8)
+                        {
+                            tsWorlds.RemoveAt(0);
+                            tsUnfollowed++;
+                        }
                         tsClosedNow = tsClosed;
                     }
                 }
@@ -461,14 +466,17 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         private static string TsPart()
         {
-            int created, closed;
+            int created, closed, unfollowed;
             lock (gate)
             {
                 created = tsCreated;
                 closed = tsClosed;
+                unfollowed = tsUnfollowed;
             }
             if (created <= 1 && closed == 0) return "";
             return ", TS Worlds " + created.ToString(CultureInfo.InvariantCulture) + " created, " + closed.ToString(CultureInfo.InvariantCulture) + " closed" +
+                   // Build 40 review: a TS World dropped from the list (more than 8 alive at once) is not seen when it closes.
+                   (unfollowed > 0 ? " (" + unfollowed.ToString(CultureInfo.InvariantCulture) + " not followed to their close: more than 8 alive at once)" : "") +
                    McvsOffline.Embedded.LogWords.NotWritten(Volatile.Read(ref tsLines) - TsWorldLineLimit, "TS World",
                                                             "at most " + TsWorldLineLimit.ToString(CultureInfo.InvariantCulture) + " per start");
         }
@@ -618,7 +626,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 for (int i = 0; i < endReasons.Length; i++) endReasons[i] = null;
                 lines = 0;
                 tsWorlds.Clear();
-                tsCreated = tsClosed = tsLines = 0;
+                tsCreated = tsClosed = tsLines = tsUnfollowed = 0;
             }
         }
     }

@@ -708,7 +708,7 @@ namespace McvsOffline.Embed.Tests.Embedded
         {
             GameDataHooks.CrmPrint print = GameDataHooks.CrmFingerprint(PrintDb());
             Assert.Equal(print.Hash, GameDataHooks.CrmFingerprint(PrintDb()).Hash);
-            Assert.Equal("1e2b87a3", print.Text);
+            Assert.Equal("f889a5ef", print.Text);
             Assert.Equal(2, print.CrmTables);
             Assert.Equal(3, print.Tables);
             Assert.Equal(5, print.Rows);
@@ -728,6 +728,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 db => db.Tables.Remove("Bots"),                                    // a named table missing
                 db => db.Tables["Extra"] = new Table { Fields = new string[0], Rows = new object[0][] },   // the table count
                 db => db.Changer = null,                                           // no CRM cells
+                // Build 40 review: two sign flips (a bare xor-multiply kept bit 63 in bit 63, and two flips cancelled).
+                db => { db.Tables["Weapons"].Rows[0][1] = -15.0; db.Tables["Weapons"].Rows[1][1] = -8.0; },
+                db => { db.Tables["Weapons"].Rows[0][1] = -15.0; db.Tables["Weapons"].Rows[2][1] = -12.0; },
             };
             for (int i = 0; i < changes.Count; i++)
             {
@@ -744,9 +747,16 @@ namespace McvsOffline.Embed.Tests.Embedded
             PrintDatabase none = PrintDb();
             none.Changer = null;
             Assert.Equal("no CRM cells: 3 tables", GameDataHooks.CrmFingerprint(none).Describe());
+            // Build 40 review: plurals.
+            PrintDatabase one = PrintDb();
+            one.Changer.TableChangers.RemoveAt(1);
+            one.Tables["Weapons"].Rows = one.Tables["Weapons"].Rows.Take(1).ToArray();
+            one.Tables["Weapons"].Fields = new[] { "Id" };
+            one.Tables["Weapons"].Rows[0] = new object[] { "rifle" };
+            Assert.Equal("1 CRM table of 3, 1 row, 1 cell hashed", GameDataHooks.CrmFingerprint(one).Describe());
             PrintDatabase missing = PrintDb();
             missing.Tables.Remove("Bots");
-            Assert.Equal("2 CRM tables of 2, 3 rows, 9 cells hashed, 1 named tables missing", GameDataHooks.CrmFingerprint(missing).Describe());
+            Assert.Equal("2 CRM tables of 2, 3 rows, 9 cells hashed, 1 named table missing", GameDataHooks.CrmFingerprint(missing).Describe());
             Assert.Equal("MCVS_Meta", GameDataHooks.KindOf("Design/MCVS_Meta.xlsx"));
             Assert.Equal("MCVS_AI", GameDataHooks.KindOf("C:\\data\\MCVS_AI.xlsx"));
             Assert.Equal("?", GameDataHooks.KindOf(null));
@@ -768,14 +778,16 @@ namespace McvsOffline.Embed.Tests.Embedded
                 GameDataHooks.CrmDatabaseLoaded(null);
                 GameDataHooks.CrmDatabaseLoaded(new object());   // no File, Tables or Changer: nothing, no exception
                 Assert.Single(lines);
-                Assert.Matches(new Regex(@"^crm tables: Design/MCVS_Meta\.xlsx: CRM fingerprint 1e2b87a3 after its load \(a new per-user database outside a bot room: " +
-                                         @"the player's; 2 CRM tables of 3, 5 rows, 11 cells hashed; \d+\.\d ms; embedded\.crm\.batchNewDatabase false, " +
+                Assert.Matches(new Regex(@"^crm tables: Design/MCVS_Meta\.xlsx: CRM fingerprint f889a5ef after its load \(a new per-user database outside a bot room, " +
+                                         @"before the first one: the player's at the start; 2 CRM tables of 3, 5 rows, 11 cells hashed; \d+\.\d ms; embedded\.crm\.batchNewDatabase false, " +
                                          @"embedded\.crm\.indexedApply false\)$"), lines[0]);
                 for (int i = 0; i < 20; i++) GameDataHooks.CrmDatabaseLoaded(PrintDb());
                 Assert.Equal(GameDataHooks.CrmFingerprintLineLimit, lines.Count);
-                Assert.Equal(21, GameDataHooks.CrmFingerprintCount);
-                Assert.Matches(new Regex(@"; crm fingerprints: 21 \(21 outside bot rooms, 0 in them\), \d+\.\d ms in all \(longest \d+\.\d ms, 231 cells\)"),
-                               GameDataHooks.Describe());
+                // Build 40 review: past the line limit nothing is hashed any more (the budget is checked first); counted.
+                Assert.Equal(GameDataHooks.CrmFingerprintLineLimit, GameDataHooks.CrmFingerprintCount);
+                Assert.Matches(new Regex(@"; crm fingerprints: 16 \(16 outside bot rooms, 0 in them, 5 outside bot rooms not hashed: past the 16-line limit\), " +
+                                         @"\d+\.\d ms in all \(longest \d+\.\d ms, 176 cells\)"), GameDataHooks.Describe());
+                Assert.Contains("crm fingerprint 5 (at most 16)", GameDataHooks.Describe());
             }
             finally
             {

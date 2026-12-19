@@ -135,6 +135,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                          (3 + 2 * MatchClock.TsWorldLineLimit - MatchClock.TsWorldLineLimit) + " more TS World lines not written (at most " +
                          MatchClock.TsWorldLineLimit + " per start)", MatchClock.Describe());
             Assert.NotNull(again);
+            // Build 40 review: more than 8 TS Worlds alive at once: the oldest is no longer followed, and the status line says so.
+            for (int i = 0; i < 8; i++) app.Add(true, "ts");   // with `again`: 9 alive
+            Assert.Contains(" closed (1 not followed to their close: more than 8 alive at once); ", MatchClock.Describe());
 
             // Without a caller reader: "for ?".
             MatchClock.Reset();

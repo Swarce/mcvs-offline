@@ -51,6 +51,16 @@ namespace McvsOffline.Embedded.Diagnostics
         public static void Capture(int gameTid, IList<int> scanTids, string managedDumpFile, int managedTimeoutMs, Action<string> emit,
                                    Func<string, bool> managedThreads)
         {
+            Capture(gameTid, scanTids, managedDumpFile, managedTimeoutMs, emit, managedThreads, null);
+        }
+
+        /// <summary>
+        /// Build 40 review: when Mono's dump ran, for the hitch dump's room line (<paramref name="times"/> is filled in before
+        /// the dump's text is emitted; <see cref="ManagedDumpTimes.Ran"/> stays false when the managed dump never ran).
+        /// </summary>
+        public static void Capture(int gameTid, IList<int> scanTids, string managedDumpFile, int managedTimeoutMs, Action<string> emit,
+                                   Func<string, bool> managedThreads, ManagedDumpTimes times)
+        {
             if (emit == null) return;
             if (Interlocked.CompareExchange(ref running, 1, 0) != 0)
             {
@@ -66,7 +76,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 if (gameTid > 0) scan.Add(gameTid);
                 if (scanTids != null) foreach (int t in scanTids) if (t > 0 && !scan.Contains(t)) scan.Add(t);
                 NativeView(scan, emit, clock);
-                if (managedDumpFile != null) ManagedDump(managedDumpFile, managedTimeoutMs, emit, managedThreads, clock);
+                if (managedDumpFile != null) ManagedDump(managedDumpFile, managedTimeoutMs, emit, managedThreads, clock, times);
             }
             catch (Exception ex)
             {
@@ -113,6 +123,23 @@ namespace McvsOffline.Embedded.Diagnostics
             {
             }
             return result;
+        }
+
+        /// <summary>
+        /// Build 40 review (the hitch dump's room line measured from before the native view to after the extract was written): the
+        /// window of Mono's own dump, as Stopwatch timestamps: from right before it was requested to the poll that saw it complete
+        /// (every 50 ms) or gave up.
+        /// </summary>
+        public sealed class ManagedDumpTimes
+        {
+            /// <summary>Mono's dump was requested (false: unavailable, the file could not be made, or fd 1 not redirected).</summary>
+            public bool Ran;
+            /// <summary>The poll saw it complete (false: it ran out of time).</summary>
+            public bool Finished;
+            /// <summary>Right before the request.</summary>
+            public long Started;
+            /// <summary>The poll that saw it complete, or the end of the poll.</summary>
+            public long Ended;
         }
 
         // ------------------------------------------------------------------------------------------------ native view
@@ -350,7 +377,8 @@ namespace McvsOffline.Embedded.Diagnostics
             return threadBlock != null && threadBlock.IndexOf("(wrapper native-to-managed)", StringComparison.Ordinal) >= 0;
         }
 
-        private static void ManagedDump(string path, int timeoutMs, Action<string> emit, Func<string, bool> managedThreads, CaptureClock clock)
+        private static void ManagedDump(string path, int timeoutMs, Action<string> emit, Func<string, bool> managedThreads, CaptureClock clock,
+                                        ManagedDumpTimes times)
         {
             string binding = MonoRuntime.Bind();
             if (binding == null)
@@ -380,6 +408,11 @@ namespace McvsOffline.Embedded.Diagnostics
                     Emit(emit, "[threaddump] managed dump: dup2 failed (errno " + Str(Marshal.GetLastWin32Error()) + ")");
                     return;
                 }
+                if (times != null)
+                {
+                    times.Ran = true;
+                    times.Started = System.Diagnostics.Stopwatch.GetTimestamp();
+                }
                 if (flagBefore != 1) MonoRuntime.RequestThreadDump();   // 1: a dump is already pending (e.g. SIGQUIT)
                 long lastSize = -1;
                 int lastChange = Environment.TickCount;
@@ -401,6 +434,11 @@ namespace McvsOffline.Embedded.Diagnostics
                 // Build 32 review: the loop's condition took the time before its last 50 ms sleep, so a dump that finished in
                 // that sleep said "after 4 ms" (the build-31 log); the time is taken again here, once the poll has ended.
                 elapsed = Environment.TickCount - started;
+                if (times != null && times.Ran)
+                {
+                    times.Ended = System.Diagnostics.Stopwatch.GetTimestamp();
+                    times.Finished = finished;
+                }
                 if (redirected)
                 {
                     if (saved >= 0) Libc.dup2(saved, 1);
@@ -430,7 +468,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 Emit(emit, "[threaddump] cannot read " + path + ": " + ex.Message);
             }
             if (string.IsNullOrEmpty(text)) return;
-            EmitDump(text, path, emit, managedThreads);
+            EmitDump(text, path, emit, managedThreads, finished);
         }
 
         /// <summary>
@@ -439,6 +477,12 @@ namespace McvsOffline.Embedded.Diagnostics
         /// one "n other thread blocks are only in &lt;path&gt;" line. Returns how many blocks were left out.
         /// </summary>
         internal static int EmitDump(string text, string path, Action<string> emit, Func<string, bool> managedThreads)
+        {
+            return EmitDump(text, path, emit, managedThreads, true);
+        }
+
+        /// <summary>As above; <paramref name="complete"/> false: Mono's dump did not complete (the closing line says so).</summary>
+        internal static int EmitDump(string text, string path, Action<string> emit, Func<string, bool> managedThreads, bool complete)
         {
             if (string.IsNullOrEmpty(text)) return 0;
             var thread = new List<string>();
@@ -480,7 +524,7 @@ namespace McvsOffline.Embedded.Diagnostics
             take();
             if (managedThreads != null)
                 Emit(emit, "[threaddump] " + Str(skipped) + (skipped == 1 ? " other thread block is" : " other thread blocks are") + " only in " + path +
-                           SkippedPart(skippedNames, order, gameThreadShown) + "\n");
+                           SkippedPart(skippedNames, order, gameThreadShown, complete) + "\n");
             return skipped;
         }
 
@@ -493,7 +537,7 @@ namespace McvsOffline.Embedded.Diagnostics
         /// frame), and says so when no emitted block is the game thread's (under <c>GameApplication._UpdateWorlds</c>). Mono's dump
         /// names its threads only (no managed or native ids), so an unnamed game thread cannot be picked out by id.
         /// </summary>
-        private static string SkippedPart(Dictionary<string, int[]> names, List<string> order, bool gameThreadShown)
+        private static string SkippedPart(Dictionary<string, int[]> names, List<string> order, bool gameThreadShown, bool complete)
         {
             var sb = new StringBuilder();
             if (order.Count > 0)
@@ -522,9 +566,14 @@ namespace McvsOffline.Embedded.Diagnostics
             }
             if (!gameThreadShown)
             {
-                sb.Append("; the game thread's block is not in this extract (no block under GameApplication._UpdateWorlds): it had no managed frame " +
-                          "entered from native code when Mono's dump reached it (Mono names threads only, not their ids; an unnamed one is among " +
-                          "the '<unnamed thread>' blocks of the file)");
+                // Build 40 review: the cause is inferred, not known: Mono's dump may not have completed or reached the thread, Mono may
+                // leave out a thread it could not suspend, or the game thread may be under another native entry (then its block is
+                // above, under another name).
+                sb.Append("; the game thread's block was not recognised in this extract (no block under GameApplication._UpdateWorlds): " +
+                          "probably it had no managed frame entered from native code then (inferred), or ")
+                  .Append(complete ? "Mono's dump left it out or the game thread was under another native entry (its block would then be above)"
+                                   : "Mono's dump did not reach it (the dump is NOT complete)")
+                  .Append(" (Mono names threads only, not their ids; an unnamed one is among the '<unnamed thread>' blocks of the file)");
             }
             return sb.ToString();
         }

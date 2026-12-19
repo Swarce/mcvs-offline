@@ -542,8 +542,8 @@ namespace Gameloft.Engine
                 List<string> printLines = other.Item2.Lines.Where(l => l.Contains(": CRM fingerprint ")).ToList();
                 foreach (string l in printLines) output.WriteLine(other.Item1 + ": " + l);
                 Assert.Equal(3, printLines.Count);
-                Assert.All(printLines, l => Assert.Contains(": CRM fingerprint " + shipped.Prints[0] + " after its load (a new per-user database outside a bot room: the player's; " +
-                                                            "3 CRM tables of 2, 7 rows, 19 cells hashed, 1 named tables missing; ", l));
+                Assert.All(printLines, l => Assert.Contains(": CRM fingerprint " + shipped.Prints[0] + " after its load (a new per-user database outside a bot room, " +
+                                                            "before the first one: the player's at the start; 3 CRM tables of 2, 7 rows, 19 cells hashed, 1 named table missing; ", l));
             }
             // Another final changer (B: one value differs), and one changed cell: other fingerprints.
             Func<Engine, Dictionary<string, object>, List<string>, List<object>> endsWithB = (e, c, seen) =>

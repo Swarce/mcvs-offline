@@ -140,6 +140,11 @@ namespace McvsOffline.Embedded.Diagnostics
         private int leaseBackgrounds;          // watchdog thread only: times the game went to the background during the lease
         private int leaseBackgroundBeforeMs = -1;  // watchdog thread only (build 40): the background the lease began in started this long before it (-1: none)
         private bool afterLease;               // watchdog thread only (build 38 review): the lease ended less than LeaseGraceMs ago
+        // Watchdog thread only (build 40 review): a background still set when a lease ended behind the open in-game browser, or the one
+        // carried into the lease and still set: its line waits for the grace (pendingSince: its start; pendingBeforeMs: how long before
+        // the lease it began, -1: during it).
+        private bool pendingBackground;
+        private int pendingSince, pendingBeforeMs = -1;
         private int leaseEndedAt;              // watchdog thread only: when (Environment.TickCount)
         private int pauseGrantedAt;            // under pauseGate (build 39): Environment.TickCount of the last PauseFor grant
         private int leasePeriod = -1;          // watchdog thread only (build 39): the match period when the pause began
@@ -583,7 +588,16 @@ namespace McvsOffline.Embedded.Diagnostics
                             leaseBackgroundMs = 0;
                             leaseBackgrounds = 0;
                             leaseBackgroundBeforeMs = -1;
-                            if (wentToBackground)
+                            if (pendingBackground)
+                            {
+                                // Build 40 review: a background whose line waited for the grace, and a new pause began first: carried on.
+                                pendingBackground = false;
+                                leaseBackground = true;
+                                leaseBackgroundSince = pendingSince;
+                                leaseBackgrounds = 1;
+                                leaseBackgroundBeforeMs = Math.Max(0, unchecked(pausedNow - pendingSince));
+                            }
+                            else if (wentToBackground)
                             {
                                 // Build 40 (the tester's build-39 report, 6.2: "background for 0.1 s … back before the pause ended" and
                                 // "back from the background after 25.1 s" in the same millisecond): a background that began before this
@@ -659,7 +673,20 @@ namespace McvsOffline.Embedded.Diagnostics
                     bool sinceLease = false;
                     if (afterLease)
                     {
-                        if (!background) afterLease = false;
+                        if (!background)
+                        {
+                            afterLease = false;
+                            if (pendingBackground)
+                            {
+                                // Build 40 review: back within the grace; when exactly is not known (the browser was open, or the
+                                // activity resumed just after the pause): one line, with the upper bound.
+                                pendingBackground = false;
+                                Note("[watchdog] the game was in the background from " +
+                                     (pendingBeforeMs >= 0 ? Seconds(pendingBeforeMs) + " s before the page's pause began" : "during the page's pause") +
+                                     " until at most " + Seconds(unchecked(now - leaseEndedAt)) + " s after it ended (at most " + Seconds(unchecked(now - pendingSince)) +
+                                     " s; the in-game browser was open or the game's activity resumed after the pause, so its return was not seen)");
+                            }
+                        }
                         else if (unchecked(now - leaseEndedAt) >= LeaseGraceMs)
                         {
                             afterLease = false;
@@ -674,7 +701,18 @@ namespace McvsOffline.Embedded.Diagnostics
                         {
                             wentToBackground = true;
                             backgroundSince = sinceLease ? leaseEndedAt : now;
-                            if (sinceLease)
+                            if (sinceLease && pendingBackground)
+                            {
+                                // Build 40 review: the background whose line waited for the grace is still there: one line from its
+                                // real start, then "back from the background after N s" at the return.
+                                pendingBackground = false;
+                                backgroundSince = pendingSince;
+                                Note("[watchdog] the game went to the background " +
+                                     (pendingBeforeMs >= 0 ? Seconds(pendingBeforeMs) + " s before the page's pause began" : "during the page's pause") +
+                                     " (" + Seconds(unchecked(now - pendingSince)) + " s ago) and is still there " + Seconds(unchecked(now - leaseEndedAt)) +
+                                     " s after the pause ended");
+                            }
+                            else if (sinceLease)
                             {
                                 Note("[watchdog] the game is still in the background " +
                                      (unchecked(now - leaseEndedAt) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) +
@@ -1011,8 +1049,21 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         private void EndLeaseBackground(object app, int now)
         {
-            if (!IsBrowserOpen()) TrackLeaseBackground(app, now);
-            if (leaseBackground)
+            bool browserOpen = IsBrowserOpen();
+            if (!browserOpen) TrackLeaseBackground(app, now);
+            pendingBackground = false;
+            if (leaseBackground && (browserOpen || (leaseBackgroundBeforeMs >= 0 && leaseBackgrounds == 1)))
+            {
+                // Build 40 review: behind the open in-game browser the flag is the browser's own pause, and a carried background still
+                // set may be the activity resuming a moment after the pause: the line waits for LeaseGraceMs (the build-38 grace), then
+                // says "still there" (from the background's real start) or "back … at most N s after it ended".
+                pendingBackground = true;
+                pendingSince = leaseBackgroundSince;
+                pendingBeforeMs = leaseBackgrounds == 1 ? leaseBackgroundBeforeMs : -1;
+                leaseBackground = false;
+                wentToBackground = false;
+            }
+            else if (leaseBackground)
             {
                 inBackground = true;
                 wentToBackground = true;

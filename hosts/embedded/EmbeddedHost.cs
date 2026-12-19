@@ -1283,22 +1283,48 @@ namespace McvsOffline.Embedded
         }
 
         /// <summary>
-        /// Build 40 (the tester's build-39 report, 6.3): after a hitch's managed dump that began inside a bot spawn room, whether it
-        /// completed inside that room; null for a dump that began outside one.
+        /// Build 40 (the tester's build-39 report, 6.3): after a hitch's managed dump that began inside a bot spawn room, whether
+        /// Mono's own dump ran inside that room. Build 40 review: measured against Mono's dump's own window (<paramref name="times"/>:
+        /// from its request to the poll that saw it complete), not from before the native view to after the extract was written;
+        /// null when the capture began outside a room or Mono's dump never ran. <paramref name="roomsEndedBefore"/> is read before
+        /// the room flag (a room clears its flag before it counts itself ended).
         /// </summary>
-        internal static string HitchDumpRoomLine(bool beganInRoom, int roomsEndedBefore, int roomsEndedAfter, long lastRoomEndedAt, long now)
+        internal static string HitchDumpRoomLine(bool beganInRoom, int roomsEndedBefore, int roomsEndedAfter, long lastRoomEndedAt, ThreadDump.ManagedDumpTimes times)
         {
-            if (!beganInRoom) return null;
+            if (!beganInRoom || times == null || !times.Ran) return null;
             int ended = roomsEndedAfter - roomsEndedBefore;
             if (ended <= 0)
             {
-                return "the managed dump above began and completed inside a bot spawn room (its CloseRoom was still running): the game thread's block " +
-                       "shows the room's code if it had managed frames then";
+                return "the managed dump above ran inside a bot spawn room: its CloseRoom was still running when Mono's dump " +
+                       (times.Finished ? "completed" : "was given up (NOT complete)") + "; the game thread's block shows the room's code if it had managed frames then";
             }
-            double ms = lastRoomEndedAt <= 0 ? 0 : Math.Max(0, (now - lastRoomEndedAt) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
-            return "the managed dump above began inside a bot spawn room and completed " + ms.ToString("0.0", CultureInfo.InvariantCulture) + " ms after " +
-                   (ended == 1 ? "that room ended" : ended.ToString(CultureInfo.InvariantCulture) + " rooms ended") +
+            if (ended > 1)
+            {
+                return "the managed dump above began in a bot spawn room, and " + ended.ToString(CultureInfo.InvariantCulture) + " rooms ended before its poll " +
+                       (times.Finished ? "saw it complete" : "gave up") + " (the last " + Rel(lastRoomEndedAt, times.Started) + " Mono's dump began): the game thread may " +
+                       "have left the room's code before Mono's dump reached it";
+            }
+            if (lastRoomEndedAt > 0 && lastRoomEndedAt < times.Started)
+            {
+                return "the managed dump above began in a bot spawn room, but the room ended " + Rel(lastRoomEndedAt, times.Started) + " Mono's dump began (during the " +
+                       "native view; its 'bots: CloseRoom' line is above): the game thread's block shows it after the room";
+            }
+            if (lastRoomEndedAt > times.Ended)
+            {
+                return "the managed dump above ran inside a bot spawn room: the room ended " + Rel(lastRoomEndedAt, times.Ended) + " Mono's dump's poll " +
+                       (times.Finished ? "saw it complete" : "gave up") + " (while the extract was written); the game thread's block shows the room's code if it had " +
+                       "managed frames then";
+            }
+            return "the managed dump above began in a bot spawn room, and the room ended " + Rel(lastRoomEndedAt, times.Started) + " Mono's dump began and " +
+                   Rel(lastRoomEndedAt, times.Ended) + " its poll " + (times.Finished ? "saw it complete" : "gave up") +
                    " (its 'bots: CloseRoom' line is above): the game thread may have left the room's code before Mono's dump reached it";
+        }
+
+        /// <summary>"3.0 ms after" or "2.5 ms before" (<paramref name="at"/> against <paramref name="mark"/>, Stopwatch timestamps).</summary>
+        private static string Rel(long at, long mark)
+        {
+            double ms = (at - mark) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            return Math.Abs(ms).ToString("0.0", CultureInfo.InvariantCulture) + (ms >= 0 ? " ms after" : " ms before");
         }
 
         /// <summary>"[watchdog] x" → "x": the logger's category says it already.</summary>
@@ -1360,13 +1386,15 @@ namespace McvsOffline.Embedded
                         // thread block); 6.7: the file's name in UTC, as every other time in the logs.
                         hitchManagedDump = (tid, comm) =>
                         {
-                            bool inRoom = GameDataHooks.SpawnRoomActive;
+                            // Build 40 review: the count before the flag (FinishRoom clears the flag, then counts), and the line measured
+                            // against Mono's dump's own window.
                             int roomsBefore = GameDataHooks.SpawnRoomsFinished;
+                            bool inRoom = GameDataHooks.SpawnRoomActive;
+                            var times = new ThreadDump.ManagedDumpTimes();
                             ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
                                 Path.Combine(logsDir, "threaddump-hitch-" + DumpFileStamp(DateTime.UtcNow) + ".txt"),
-                                3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative);
-                            string roomLine = HitchDumpRoomLine(inRoom, roomsBefore, GameDataHooks.SpawnRoomsFinished, GameDataHooks.SpawnRoomFinishedAt,
-                                                                System.Diagnostics.Stopwatch.GetTimestamp());
+                                3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative, times);
+                            string roomLine = HitchDumpRoomLine(inRoom, roomsBefore, GameDataHooks.SpawnRoomsFinished, GameDataHooks.SpawnRoomFinishedAt, times);
                             if (roomLine != null) dumpLog.Info(roomLine);
                         };
                     }

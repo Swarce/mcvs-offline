@@ -533,7 +533,7 @@ namespace McvsOffline.Server.Services.Admin
 
         private const string CrmEvidence =
             "In a tester's comparison on a phone (build 39, both settings together) a match's bot spawn took about 510 ms instead "
-            + "of 890 ms and its stutters were gone.";
+            + "of 890 ms, and none of its 3 spawns hitched (3 of 3 did with both off); one phone, three matches each.";
 
         private const string CrmBatchHelpOff =
             "Experimental, off by default: it is untested on PC (on Android it is on by default since build 40). " + CrmBatchWhat

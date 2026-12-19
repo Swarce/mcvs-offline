@@ -323,6 +323,8 @@ namespace McvsOffline.Server.Services.Admin
             {
                 foreach (string key in master.Values)
                 {
+                    // Build 40 review: the platform-less default; right while no key with a per-platform default is a master's value
+                    // (SettingsLayoutTests.NoKeyWithAPlatformDefaultIsAMastersMemberOrValue).
                     SettingDefinition def = SettingsSchema.Find(key);
                     if (def != null && !Same(valueOf(key), def.Default)) tuned = true;
                 }

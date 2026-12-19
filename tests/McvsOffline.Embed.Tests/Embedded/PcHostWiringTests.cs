@@ -655,7 +655,10 @@ namespace McvsOffline.Embed.Tests.Embedded
                 TypeDefinition dump = module.GetType("McvsOffline.Embedded.Diagnostics.ThreadDump");
                 Assert.NotNull(dump);   // the stub
                 Assert.DoesNotContain(dump.Methods, m => m.IsPInvokeImpl);
-                Assert.Equal(5, dump.Methods.Count(m => m.IsPublic && m.IsStatic));   // build 32: Capture with a thread filter, EnteredFromNative
+                // build 32: Capture with a thread filter, EnteredFromNative; build 40 review: Capture with the managed dump's times (and
+                // its ManagedDumpTimes type, never filled on PC).
+                Assert.Equal(6, dump.Methods.Count(m => m.IsPublic && m.IsStatic));
+                Assert.Contains(dump.NestedTypes, t => t.Name == "ManagedDumpTimes");
             }
         }
     }

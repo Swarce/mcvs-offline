@@ -192,7 +192,7 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   `[game] templates: DefaultProfile.tx read in X ms (JSON A ms, nodes B ms); N objects of 8+ names indexed, the largest M names`,
   `templates: TObject.FromObject(GameObject) took X ms` (the save's writer), `templates: TObject.ToString("j") wrote N chars in
   X ms` (its text), and per profile save `[game] profile: save in the TS|GS|client World, for <the game methods on the stack>;
-  FromObject X ms; N ms after the previous one (...)` (the read line of a profile text ends with `; for <callers>`);
+  FromObject X ms; N ms after the previous one, from its FromObject's end to this one's (...)` (build 40: it names its anchors; the read line of a profile text ends with `; for <callers>`);
   status `templates: N read (...)`; a template read inside another on the same thread (a base template) is
   left out of the outer read's time and counted once. Second part (build 32): the writer `DefaultConverter.ConvertToTemplate`
   (`McvsConvertBegin`/`McvsConvertAdd`), `TNode.Copy` (`McvsCopyAdd`) and `TNode.MergeWith` (`McvsMergeFrom`) no longer scan a

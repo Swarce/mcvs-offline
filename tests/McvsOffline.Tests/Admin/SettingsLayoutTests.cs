@@ -265,7 +265,7 @@ namespace McvsOffline.Tests.Admin
                 Assert.Equal("restart", android.Apply);
                 Assert.Equal(SettingsSchema.Find(key).Label, android.Label);
                 Assert.StartsWith("On by default (since build 40). ", android.Help);
-                Assert.Contains("a match's bot spawn took about 510 ms instead of 890 ms and its stutters were gone.", android.Help);
+                Assert.Contains("a match's bot spawn took about 510 ms instead of 890 ms, and none of its 3 spawns hitched (3 of 3 did with both off); one phone, three matches each.", android.Help);
                 Assert.Contains("To turn it off, switch it off and restart: the game's own " + (batch ? "order" : "search") + ".", android.Help);
                 Assert.Contains("Faster match start does not change it.", android.Help);
                 Assert.DoesNotContain("Experimental", android.Help);
@@ -315,6 +315,32 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(false, inPc.Default);
             Assert.True(inPc.Experimental);
             Assert.Throws<ArgumentException>(() => SettingsSchema.DefaultFor("port", "android"));
+        }
+
+        /// <summary>
+        /// Build 40 review: the masters' ApplyOf and StateOf read the platform-less definition (SettingsSchema.Find), which is right
+        /// only while no key with a per-platform default is a master's member or value: every key whose Android copy differs from the
+        /// definition is in none (a later per-platform key that joins a master must pass the platform there first).
+        /// </summary>
+        [Fact]
+        public void NoKeyWithAPlatformDefaultIsAMastersMemberOrValue()
+        {
+            int differing = 0;
+            foreach (SettingDefinition def in SettingsSchema.Keys)
+            {
+                foreach (string platform in new[] { "android", "windows", "directory" })
+                {
+                    SettingDefinition copy = SettingsSchema.ForPlatform(def, platform);
+                    if (Equals(copy.Default, def.Default) && copy.Experimental == def.Experimental) continue;
+                    differing++;
+                    Assert.All(SettingsLayout.Masters, m =>
+                    {
+                        Assert.DoesNotContain(m.Members, x => x.Key == def.Key);
+                        Assert.DoesNotContain(m.Values ?? new List<string>(), v => v == def.Key);
+                    });
+                }
+            }
+            Assert.Equal(2, differing);   // the two CRM settings on Android
         }
 
         [Fact]
