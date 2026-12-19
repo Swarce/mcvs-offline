@@ -440,7 +440,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 ((IAdminHostLog)logCopy).HostLine("admin: settings probe.key false -> true (live)");
                 logCopy.LogsChanged();
                 Assert.True(SpinWait.SpinUntil(() => File.Exists(copy) && Read(copy).Contains("probe: a settings save"), 10000));
-                Assert.Contains("admin: settings probe.key false -> true (live) (a copy of server.log's line)", Read(copy));
+                Assert.Contains("admin: settings probe.key false -> true (live) (also in server.log)", Read(copy));
                 Assert.Contains("mirror: copying the logs to Download/MCVS-Offline now (a pause, a settings save or a page report; copy request 2 of this start)", Read(copy));
                 // The status line names the mirror's state.
                 host.MirrorStatus = mirror.Describe;

@@ -1308,7 +1308,7 @@ async function physicsRun(fx) {
   await p.tap('physics-reset');
   check(/^1 unsaved change/.test(p.text('settings-dirty')) && /after a restart/.test(p.text('settings-dirty')),
         'run 4e: the reset staged ' + p.text('settings-dirty'));
-  check(/false \(unsaved\)/.test(p.text('set-embedded-physics-serverMultithreaded')), 'run 4e: the staged row reads ' + p.text('set-embedded-physics-serverMultithreaded'));
+  check(/^Off \(unsaved\)$/.test(p.text('set-embedded-physics-serverMultithreaded')), 'run 4e: the staged row reads ' + p.text('set-embedded-physics-serverMultithreaded'));
   check(fx.state.physicsServer === true, 'run 4e: the reset wrote before Save');
   await p.tap('settings-save');
   if (p.isShown('dialog')) await p.tap('dialog-ok', 'confirm the save');

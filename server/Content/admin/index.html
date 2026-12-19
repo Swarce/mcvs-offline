@@ -3256,7 +3256,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     // Build 39: a staged physics reset shows its value until saved.
     if (list) S.rows[list].push(function () {
       var staged = S.edits.hasOwnProperty(k.key);
-      span.textContent = staged ? String(S.edits[k.key]) + ' (unsaved)' : v;
+      span.textContent = staged ? fmtValue(k, S.edits[k.key]) + ' (unsaved)' : v;
     });
     return row;
   }

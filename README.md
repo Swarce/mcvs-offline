@@ -353,7 +353,7 @@ rows through an index**. Both give the same tables as the game in the tests; whe
 known until someone sends logs with them off and then on. Faster match start and the diagnostics mode do not turn them on.
 Its second part fixes the logs that report found wanting: the watchdog no longer stays paused for up to 45 s after the
 settings page closes (it missed a whole bot spawn and half a minute of a match), the physics step numbers are measured to the
-microsecond instead of in 4 ms steps, the frame lines name the FPS cap, the status line comes every minute during a match,
+microsecond instead of in 4 ms steps, the frame lines name the FPS cap, the status line comes every minute during a match (and once just after it),
 the log copies and the page's report reach bootstrap.log, and a physics setting left over from an earlier test is named
 plainly, with a one-tap **Reset physics to defaults** on the page (Settings › Advanced). A log line per match end says
 whether a cheaper second save would have been right (nothing is skipped). Two small items that were in the public logs are

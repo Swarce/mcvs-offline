@@ -364,12 +364,13 @@ text, §3.4). Build 39: `experimental: true` (present only when true) marks an e
 "Experimental" badge (`badge warn`) next to its row's label. Such a key is a member of no master.
 Build 39 part 2 (the device report's item 6: a physics A/B left in settings.json confounded a tester's two runs): GET
 settings has `physicsReset` (null when every `embedded.physics.*` key is its default, a missing key counting as the default):
-`differs` (key, label, the stored value and the default, as text) and `defaults` (the five keys' defaults). The physics keys
+`differs` (key, label, the stored value and the default, as text without JSON quotes: `auto`, not `"auto"`) and `defaults` (the five keys' defaults). The physics keys
 stay read-only in Advanced, but `POST settings` and `POST settings/reset` accept each of them with its default value only
 (`SettingsSchema.FindResetOnly`; any other value is `not_editable`); they are restart keys and count in `restartPending`.
 The page shows a Home item ("Physics settings left from a test", to Settings › Advanced) and, in Advanced › Physics, a note
 with **Reset physics to defaults** (`#physics-reset`): it stages the defaults of the keys that differ as ordinary edits (the
-read-only rows show `<value> (unsaved)`), and the normal Save writes them.
+read-only rows show `<value> (unsaved)` with the value in the row's own format, for example `Off (unsaved)`), and the normal
+Save writes them.
 
 ### 3.1 Editable keys
 

@@ -176,8 +176,8 @@ namespace McvsOffline.Server.Services.Admin
                 var d = new Dictionary<string, object>(StringComparer.Ordinal);
                 d["key"] = kv.Key.Key;
                 d["label"] = kv.Key.Label;
-                d["value"] = Show(kv.Value);
-                d["default"] = Show(kv.Key.Default);
+                d["value"] = ShowPlain(kv.Value);
+                d["default"] = ShowPlain(kv.Key.Default);
                 list.Add(d);
             }
             var defaults = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -374,9 +374,11 @@ namespace McvsOffline.Server.Services.Admin
                     if (def.Apply == SettingsSchema.Restart) restartRequired = true;
                     string line = "admin: settings " + kv.Key + " " + Show(oldValues[kv.Key]) + " -> " + Show(kv.Value) + " (" + def.Apply + ")";
                     api.Log.Info(line);
-                    // Build 39: the save's lines in the host's log too (bootstrap.log on the phone).
+                    // Build 39: the save's lines in the host's log too (bootstrap.log on the phone). Review fix: testers post that log,
+                    // so a free-text value (a country, a redeem code) prints there as its length only; server.log keeps the value.
                     var hostLog = api.Host as IAdminHostLog;
-                    if (hostLog != null) hostLog.HostLine(line);
+                    if (hostLog != null)
+                        hostLog.HostLine("admin: settings " + kv.Key + " " + ShowForHost(def, oldValues[kv.Key]) + " -> " + ShowForHost(def, kv.Value) + " (" + def.Apply + ")");
                 }
                 // Build 38: the save's lines reach the player's copy of the logs now, not at the next 30 s cycle (the build-37 log's
                 // last save was missing from Download/: the game went to the background 3 s after it).
@@ -698,6 +700,34 @@ namespace McvsOffline.Server.Services.Admin
         }
 
         /// <summary>A value for a log line: numbers without a trailing ".0", strings quoted.</summary>
+        /// <summary>
+        /// Build 39 review: a value as the host's copy of a save line shows it (bootstrap.log, which testers post): a bool, a number,
+        /// null or one of the key's fixed choices as <see cref="Show"/> writes it; any other text as "(text, N chars)"; a list or an
+        /// object as its size only.
+        /// </summary>
+        internal static string ShowForHost(SettingDefinition def, object value)
+        {
+            if (value == null || value is bool || value is double || value is long || value is int) return Show(value);
+            var text = value as string;
+            if (text != null)
+            {
+                if (def != null && def.Options != null && def.Options.Contains(text)) return Show(text);
+                return "(text, " + text.Length.ToString(CultureInfo.InvariantCulture) + (text.Length == 1 ? " char)" : " chars)");
+            }
+            var list = value as System.Collections.IList;
+            if (list != null) return "(a list of " + list.Count.ToString(CultureInfo.InvariantCulture) + ")";
+            var map = value as System.Collections.IDictionary;
+            if (map != null) return "(an object of " + map.Count.ToString(CultureInfo.InvariantCulture) + (map.Count == 1 ? " key)" : " keys)");
+            return "(a value)";
+        }
+
+        /// <summary>Build 39 review: a physics value for the page's note, a text without JSON quotes ("auto", not "\"auto\"").</summary>
+        private static string ShowPlain(object value)
+        {
+            var text = value as string;
+            return text ?? Show(value);
+        }
+
         private static string Show(object value)
         {
             if (value is double)

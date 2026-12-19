@@ -26,12 +26,18 @@ namespace McvsOffline.Embed.Tests.Embedded
         public void TheStatusLineComesEveryIntervalDuringAMatch()
         {
             const int minute = 60000;
-            Assert.True(EmbeddedHost.StatusDue(5 * minute, minute, minute, false, false));        // the first 10 minutes
-            Assert.False(EmbeddedHost.StatusDue(15 * minute, minute, minute, false, false));      // a quiet menu after them
-            Assert.True(EmbeddedHost.StatusDue(15 * minute, minute, minute, true, false));        // a match
-            Assert.True(EmbeddedHost.StatusDue(15 * minute, minute, minute, false, true));        // the diagnostics mode
-            Assert.True(EmbeddedHost.StatusDue(25 * minute, 10 * minute, minute, false, false));  // ten quiet minutes since the last
-            Assert.True(EmbeddedHost.StatusDue(25 * minute, 10 * minute - 1000, minute, false, false));   // a late sleep is not a skip
+            Assert.True(EmbeddedHost.StatusDue(5 * minute, minute, minute, false, false, false, false));        // the first 10 minutes
+            Assert.True(EmbeddedHost.StatusDue(5 * minute, minute, minute, false, false, false, true));         // ... in the background too
+            Assert.False(EmbeddedHost.StatusDue(15 * minute, minute, minute, false, false, false, false));      // a quiet menu after them
+            Assert.True(EmbeddedHost.StatusDue(15 * minute, minute, minute, true, false, false, false));        // a match
+            Assert.True(EmbeddedHost.StatusDue(15 * minute, minute, minute, true, false, false, true));         // a match, the game away
+            // Review fixes: the first tick after a match ended closes its window; the diagnostics mode only in the foreground.
+            Assert.True(EmbeddedHost.StatusDue(15 * minute, minute, minute, false, true, false, false));        // a match just ended
+            Assert.True(EmbeddedHost.StatusDue(15 * minute, minute, minute, false, false, true, false));        // the diagnostics mode
+            Assert.False(EmbeddedHost.StatusDue(15 * minute, minute, minute, false, false, true, true));        // ... in the background
+            Assert.True(EmbeddedHost.StatusDue(25 * minute, 10 * minute, minute, false, false, true, true));    // ... every 10 minutes
+            Assert.True(EmbeddedHost.StatusDue(25 * minute, 10 * minute, minute, false, false, false, false));  // ten quiet minutes since the last
+            Assert.True(EmbeddedHost.StatusDue(25 * minute, 10 * minute - 1000, minute, false, false, false, false));   // a late sleep is not a skip
         }
 
         /// <summary>Build 39 (the device report's item 6): the physics warning names only the keys away from their defaults.</summary>

@@ -210,6 +210,12 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         public bool EndPageLeaseEarly { get; set; }
 
+        /// <summary>
+        /// Build 39 review: whether the watchdog's last poll saw the game in the background or paused (the page, the in-game browser);
+        /// false before its first poll. Read from other threads (the status loop's cadence); a poll late at most.
+        /// </summary>
+        public bool InBackgroundOrPaused { get { return Volatile.Read(ref inBackground); } }
+
         /// <summary>Build 39: how many page leases ended early (<see cref="PageLeaseReason"/>).</summary>
         public int EarlyLeaseEnds { get { return Interlocked.CompareExchange(ref earlyLeaseEnds, 0, 0); } }
 
@@ -838,7 +844,8 @@ namespace McvsOffline.Embedded.Diagnostics
         /// Build 39 (watchdog thread, every paused poll with <see cref="EndPageLeaseEarly"/>): the page's lease ends when the game is
         /// clearly running again: a match period began since the pause began, or the in-game browser is closed and the frame clock
         /// moved at every poll for <see cref="LeaseGraceMs"/> (a frozen clock, the game in the background or the browser open keep the
-        /// pause). Only a lease whose reason is <see cref="PageLeaseReason"/>. The one "resumed" line, or null (still paused).
+        /// pause). Review fix: the match rule too waits while the browser is open and the frame clock stands (a match that begins
+        /// behind the browser). Only a lease whose reason is <see cref="PageLeaseReason"/>. The one "resumed" line, or null (still paused).
         /// </summary>
         private string EarlyLeaseEnd(object app, string pauseText, int now)
         {
@@ -846,16 +853,19 @@ namespace McvsOffline.Embedded.Diagnostics
             if (page == null || !string.Equals(pauseText, page, StringComparison.Ordinal)) return null;
             string why = null;
             int period = ReadPeriod();
-            if (period > leasePeriod && MatchClock.IsMatch(period))
+            double total = ReadTotal(app);
+            bool moved = totalTimeField != null && total != leaseTotal;
+            leaseTotal = total;
+            bool open = IsBrowserOpen();
+            // Review fix: a match that begins behind the open in-game browser (its activity paused: no frames) keeps the pause; the
+            // browser closed, or frames running (a browser flag left set would not stop it), end it.
+            if (period > leasePeriod && MatchClock.IsMatch(period) && (!open || moved))
             {
                 why = MatchClock.Name(period) + " began (its GS World was created)";
             }
             else
             {
-                double total = ReadTotal(app);
-                bool moved = totalTimeField != null && total != leaseTotal;
-                leaseTotal = total;
-                if (!moved || IsBrowserOpen())
+                if (!moved || open)
                 {
                     leaseRunning = false;
                 }
@@ -1280,7 +1290,7 @@ namespace McvsOffline.Embedded.Diagnostics
                   .Append((SumMs / n).ToString("0.0", CultureInfo.InvariantCulture)).Append(" ms, longest ")
                   .Append(MaxMs.ToString("0.0", CultureInfo.InvariantCulture)).Append(" ms");
                 // Build 39 (the device report's 3.4): 100.0 ms is the longest dt the engine reports (the frame clock is not the hitch).
-                if (MaxMs >= 99.95 && MaxMs <= 100.05) sb.Append(" (the engine caps a frame's time at 100 ms; see the hitch lines for longer ones)");
+                if (MaxMs >= 99.95 && MaxMs <= 100.05) sb.Append(" (100.0 ms looks like a cap on the engine's frame time (inferred, not checked); see the hitch lines for longer frames)");
                 for (int i = 0; i < FrameLimitNames.Length; i++)
                 {
                     int over = Over[i];

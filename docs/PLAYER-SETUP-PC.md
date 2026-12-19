@@ -247,7 +247,7 @@ single-threaded, so `auto` never turns the gate on there.
 Since build 39 the gate's numbers are measured to the microsecond, split by thread, with a count of waits by length; a
 physics value left from such a test is named in one warning at each start and in every `[status]` line, and the MCVS Encore
 page (Home, and Settings › Advanced › Physics) offers **Reset physics to defaults** (tap it, Save, restart). The status line
-comes every minute during a match on PC too. The page's watchdog pause is unchanged on PC (the page is in your browser and
+comes every minute during a match on PC too, and once just after it. The page's watchdog pause is unchanged on PC (the page is in your browser and
 the game keeps running); the early end of that pause and the FPS cap in the frame lines are Android only.
 
 **Device readings (build 34).** On Android the `[status]`, HITCH and `frames:` lines also show the phone's thermal status

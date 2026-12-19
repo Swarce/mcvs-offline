@@ -572,6 +572,62 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 39 review (CRM finding 4): after a full apply the index keeps no table's arrays (a bot's database can be dropped),
+        /// and a map that held a much larger table is made anew instead of cleared (Clear costs its whole capacity). Finding 3: a
+        /// scan the game answered counts the rows up to the found one, or all of them.
+        /// </summary>
+        [Fact]
+        public void TheIndexKeepsNoTableAfterTheApplyAndDropsAnOversizeMap()
+        {
+            GameDataHooks.Reset();
+            try
+            {
+                GameDataHooks.ConfigureCrmSpeedups(false, true);
+                string[] fields = { "Id", "Value" };
+                Func<int, object[][]> table = n =>
+                {
+                    var t = new object[n][];
+                    for (int i = 0; i < n; i++) t[i] = new object[] { "k" + i, (long)i };
+                    return t;
+                };
+                object[][] big = table(5000), small = table(10);
+                GameDataHooks.CrmApplyBegin();
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, big, "Id", "k7", 1));
+                Assert.Equal(4999, GameDataHooks.CrmRowFor(fields, big, "Id", "k4999", 1));
+                Assert.True(GameDataHooks.CrmIndexHoldsTable);
+                Assert.Equal(5000, GameDataHooks.CrmIndexMapRows(0));
+                GameDataHooks.CrmApplyEnd();
+                Assert.False(GameDataHooks.CrmIndexHoldsTable);
+                GameDataHooks.CrmApplyBegin();
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, small, "Id", "k3", 1));
+                Assert.Equal(3, GameDataHooks.CrmRowFor(fields, small, "Id", "k3", 1));
+                Assert.Equal(-1, GameDataHooks.CrmRowFor(fields, small, "Id", "k4999", 1));   // nothing of the big table is left
+                Assert.Equal(10, GameDataHooks.CrmIndexMapRows(0));                           // made anew for 10 rows
+                GameDataHooks.CrmApplyEnd();
+                // A map near the table's size is reused (cleared), and keeps the most rows it held.
+                object[][] mid = table(8);
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, mid, "Id", "k1", 1));
+                Assert.Equal(1, GameDataHooks.CrmRowFor(fields, mid, "Id", "k1", 1));
+                Assert.Equal(10, GameDataHooks.CrmIndexMapRows(0));
+                // The rows a scan walked: up to the found row, or all of them.
+                long before = GameDataHooks.CrmRowsWalkedCount;
+                GameDataHooks.CrmRowScanned(small, small[3]);
+                Assert.Equal(before + 4, GameDataHooks.CrmRowsWalkedCount);
+                GameDataHooks.CrmRowScanned(small, null);
+                Assert.Equal(before + 14, GameDataHooks.CrmRowsWalkedCount);
+                GameDataHooks.CrmRowScanned(small, new object[] { "k3", 3L });                // an equal row that is not one of them
+                Assert.Equal(before + 24, GameDataHooks.CrmRowsWalkedCount);
+            }
+            finally
+            {
+                GameDataHooks.Reset();
+            }
+        }
+
         /// <summary>Look-alikes of the game's DatabaseLoaded subscribers (the hook goes by the full name and the method name).</summary>
         public sealed class Args
         {

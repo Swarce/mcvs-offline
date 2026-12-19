@@ -127,6 +127,9 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(new[] { "embedded.physics.serverMultithreaded", "embedded.physics.stepGateMode" }, differs.Select(d => (string)d["key"]));
             Assert.Equal("true", differs[0]["value"]);
             Assert.Equal("false", differs[0]["default"]);
+            // Build 39 review: a text value without JSON quotes, as the host's WARN writes it.
+            Assert.Equal("Auto", differs[1]["value"]);
+            Assert.Equal("always", differs[1]["default"]);
             var defaults = (Dictionary<string, object>)reset["defaults"];
             Assert.Equal(false, defaults["embedded.physics.serverMultithreaded"]);
             Assert.Equal("always", defaults["embedded.physics.stepGateMode"]);
@@ -507,6 +510,29 @@ namespace McvsOffline.Tests.Admin
                 Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["economy.xpMultiplier"] = 1.0 + i }, force: true).StatusCode);
             }
             Assert.Equal(3, Directory.GetFiles(rig.DataDir, "settings.json.bak-*").Length);
+        }
+
+        /// <summary>
+        /// Build 39 review: the host's copy of a save line (bootstrap.log, which testers post) prints a free-text value as its length
+        /// only; a bool, a number and a key's fixed choice as they are. server.log keeps the value.
+        /// </summary>
+        [Fact]
+        public void TheHostCopyOfASaveLinePrintsFreeTextAsItsLength()
+        {
+            using var rig = new Rig();
+            var host = new FakeAdminHost();
+            rig.Server.Context.Features.Set<IAdminHost>(host);
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["geo.country"] = "DE" }).StatusCode);
+            Assert.Equal(200, rig.Save(new Dictionary<string, object> { ["embedded.bots.emotes"] = "lively", ["devMenu"] = true }).StatusCode);
+            List<string> lines = host.HostLines;
+            Assert.Contains("admin: settings geo.country (text, 2 chars) -> (text, 2 chars) (restart)", lines);
+            Assert.DoesNotContain(lines, l => l.Contains("DE"));
+            Assert.Contains(lines, l => l.StartsWith("admin: settings embedded.bots.emotes \"normal\" -> \"lively\" (", StringComparison.Ordinal));
+            Assert.Contains(lines, l => l.StartsWith("admin: settings devMenu false -> true (", StringComparison.Ordinal));
+            Assert.True(rig.Server.Context.Logger.Flush(5000));
+            Assert.Contains(rig.Logs.Snapshot(), e => e.Message.StartsWith("admin: settings geo.country \"US\" -> \"DE\"", StringComparison.Ordinal));
+            Assert.Equal("(a list of 2)", SettingsApi.ShowForHost(null, new List<object> { "a", "b" }));
+            Assert.Equal("(text, 1 char)", SettingsApi.ShowForHost(null, "x"));
         }
 
         [Fact]

@@ -616,6 +616,9 @@ namespace McvsOffline
         [ThreadStatic] private static string[] ixFields;
         [ThreadStatic] private static byte[] ixState;
         [ThreadStatic] private static Dictionary<string, int>[] ixMaps;
+        [ThreadStatic] private static int[] ixMapRows;   // per column: the most rows its map has held (about its capacity)
+        // Build 39 review: a map that held more than this many rows and over 4 times the current table's is made anew.
+        internal const int MapShrinkRows = 1024;
 
         /// <summary>
         /// settings.json <see cref="CrmBatchKey"/> and <see cref="CrmIndexedKey"/> (patch 'crmtables', build 39; both default
@@ -745,7 +748,7 @@ namespace McvsOffline
                     Info("crm tables: " + (Get(database, "File") as string) + ": a new per-user database's DatabaseLoaded handlers ran as one batch: " +
                          sets.ToString(CultureInfo.InvariantCulture) + (sets == 1 ? " changer set" : " changer sets") + " stored, " +
                          (stopped ? "ended early (a changer with a GamepadAimAssist table: the game's setter from there on)"
-                                  : reload ? "the last changer applied once" : "nothing to apply (no CRM cells)") + " (" + CrmBatchKey + ")");
+                                  : reload ? "the last changer is applied once now" : "nothing to apply (no CRM cells)") + " (" + CrmBatchKey + ")");
                 }
             }
             catch (Exception)
@@ -768,6 +771,10 @@ namespace McvsOffline
             try
             {
                 long ticks = Stopwatch.GetTimestamp() - started;
+                // Build 39 review: the index of the last table apply keeps no table alive after the full apply (a bot's database can
+                // be dropped); the maps keep only their keys until their column slot is built again.
+                ixRows = null;
+                ixFields = null;
                 Interlocked.Increment(ref crmApplies);
                 Interlocked.Add(ref crmApplyTicks, ticks);
                 MaxLong(ref crmApplyMaxTicks, ticks);
@@ -830,8 +837,11 @@ namespace McvsOffline
                     {
                         ixState = new byte[Math.Max(fields.Length, 16)];
                         var maps = new Dictionary<string, int>[ixState.Length];
+                        var sizes = new int[ixState.Length];
                         if (ixMaps != null) Array.Copy(ixMaps, maps, Math.Min(ixMaps.Length, maps.Length));
+                        if (ixMapRows != null) Array.Copy(ixMapRows, sizes, Math.Min(ixMapRows.Length, sizes.Length));
                         ixMaps = maps;
+                        ixMapRows = sizes;
                     }
                     else
                     {
@@ -884,8 +894,18 @@ namespace McvsOffline
         private static bool BuildIndex(object[][] rows, int column, bool room)
         {
             Dictionary<string, int> map = ixMaps[column];
-            if (map == null) ixMaps[column] = map = new Dictionary<string, int>(rows.Length, StringComparer.Ordinal);
-            else map.Clear();
+            // Build 39 review: a map sized for a much larger table is dropped (Clear costs its whole capacity at every rebuild).
+            if (map != null && ixMapRows[column] > MapShrinkRows && ixMapRows[column] > 4 * rows.Length) map = null;
+            if (map == null)
+            {
+                ixMaps[column] = map = new Dictionary<string, int>(rows.Length, StringComparer.Ordinal);
+                ixMapRows[column] = rows.Length;
+            }
+            else
+            {
+                map.Clear();
+                if (rows.Length > ixMapRows[column]) ixMapRows[column] = rows.Length;
+            }
             Interlocked.Add(ref crmRowsWalked, rows.Length);
             if (room) roomRowsWalked += rows.Length;
             for (int r = 0; r < rows.Length; r++)
@@ -918,14 +938,36 @@ namespace McvsOffline
             try
             {
                 if (rows == null) return;
-                int walked = row == null ? rows.Length : Array.IndexOf(rows, row) + 1;
-                if (walked <= 0) walked = rows.Length;
+                // Build 39 review: a plain reference loop (Array.IndexOf<T> calls Equals per row); it still walks the rows up to the
+                // found one again, a small cost inside the timed apply on the scan side (see STATUS, build 39 review fixes).
+                int walked = rows.Length;
+                if (row != null)
+                {
+                    for (int i = 0; i < rows.Length; i++)
+                    {
+                        if (ReferenceEquals(rows[i], row))
+                        {
+                            walked = i + 1;
+                            break;
+                        }
+                    }
+                }
                 Interlocked.Add(ref crmRowsWalked, walked);
                 if (InRoomThread()) roomRowsWalked += walked;
             }
             catch (Exception)
             {
             }
+        }
+
+        /// <summary>Tests (build 39 review): whether this thread's index still holds a table's arrays.</summary>
+        internal static bool CrmIndexHoldsTable { get { return ixRows != null || ixFields != null; } }
+
+        /// <summary>Tests (build 39 review): the most rows the map of <paramref name="column"/> has held on this thread (0: none).</summary>
+        internal static int CrmIndexMapRows(int column)
+        {
+            int[] sizes = ixMapRows;
+            return sizes == null || column >= sizes.Length ? 0 : sizes[column];
         }
 
         /// <summary>"; crm applies: ..." for the status line.</summary>

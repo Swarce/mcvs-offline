@@ -272,6 +272,7 @@ namespace Gameloft.Engine
             public List<string> Errors = new List<string>();
             public int Reads, Applies = -1, Batches = -1, Refused = -1, NewDatabases = -1;
             public List<string> Lines;
+            public Variant Variant;
         }
 
         /// <summary>
@@ -282,7 +283,7 @@ namespace Gameloft.Engine
         private BatchRun RunBatch(string refs, Images images, Variant variant, string file, int bots,
                                   Func<Engine, Dictionary<string, object>, List<string>, List<object>> make, Action<Engine, GameContext> before = null)
         {
-            var run = new BatchRun();
+            var run = new BatchRun { Variant = variant };
             using (GameContext game = Context(refs, images, variant))
             {
                 var e = new Engine(game, variant);
@@ -343,6 +344,8 @@ namespace Gameloft.Engine
 
         private void AssertSame(BatchRun shipped, BatchRun other, string what)
         {
+            // Build 39 review: the game's own sequence (the switch off, no server) also raises TablesLoaded as often as the shipped one.
+            if (other.Variant != Variant.On) Assert.Equal(shipped.Seen, other.Seen);
             for (int i = 0; i < shipped.Snapshots.Count; i++)
             {
                 Assert.True(shipped.Snapshots[i] == other.Snapshots[i], what + " database " + (i + 1) + ":\n" + shipped.Snapshots[i] + "\nvs\n" + other.Snapshots[i]);
@@ -395,7 +398,7 @@ namespace Gameloft.Engine
             Assert.Equal(7, on.Batches);
             Assert.Equal(0, off.Batches);
             Assert.Equal(7, off.NewDatabases);
-            Assert.Equal(7, on.Lines.Count(l => l.Contains(": a new per-user database's DatabaseLoaded handlers ran as one batch: 4 changer sets stored, the last changer applied once (embedded.crm.batchNewDatabase)")));
+            Assert.Equal(7, on.Lines.Count(l => l.Contains(": a new per-user database's DatabaseLoaded handlers ran as one batch: 4 changer sets stored, the last changer is applied once now (embedded.crm.batchNewDatabase)")));
             Assert.DoesNotContain(on.Lines, l => l.Contains("got other CRM cells"));
             Assert.Equal(14, off.Lines.Count(l => l.Contains("got other CRM cells")));
         }

@@ -78,6 +78,58 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 39 review (diagnostics finding 3): a match that begins behind the open in-game browser (its activity paused, no
+        /// frames) keeps the page's pause, so no false "still in the background" line follows; once frames run (a browser flag left
+        /// set does not stop it) the match rule ends it.
+        /// </summary>
+        [Fact]
+        public void AMatchThatBeginsBehindTheOpenBrowserKeepsThePauseUntilFramesRun()
+        {
+            var reports = new ConcurrentQueue<string>();
+            var notices = new ConcurrentQueue<string>();
+            var game = new LeaseEndGame7();
+            LeaseEndGame7.Instance = game;
+            int period = 0;
+            var watchdog = new GameThreadWatchdog(null, s => reports.Enqueue(s), null, 200, new[] { 5000 }, null)
+            {
+                Notice = s => notices.Enqueue(s),
+                HitchMs = 400,
+                MatchPeriod = () => Volatile.Read(ref period),
+                BrowserOpen = () => true,
+                LeaseGraceMs = 300,
+                PageLeaseReason = Page,
+                EndPageLeaseEarly = true,
+            };
+            Assert.True(watchdog.Bind(typeof(LeaseEndGame7)));
+            game.Start();
+            watchdog.Start();
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Beats >= 3, 10000));
+                game.Interrupted = true;   // the browser covers the game: no frame
+                watchdog.PauseFor(30000, Page);
+                Assert.True(SpinWait.SpinUntil(() => Has(notices, "[watchdog] paused: " + Page), 5000));
+                Volatile.Write(ref period, 1);   // matchmaking finished behind the browser
+                Thread.Sleep(1200);
+                string reason;
+                Assert.True(watchdog.IsPaused(out reason), All(notices, reports));
+                Assert.DoesNotContain(notices, n => n.StartsWith("[watchdog] resumed", StringComparison.Ordinal));
+                Assert.DoesNotContain(notices, n => n.Contains("still in the background"));
+                game.Interrupted = false;  // frames again, the browser flag still set
+                Assert.True(SpinWait.SpinUntil(() => Has(notices, "[watchdog] resumed: the page's pause ended early, match 1 began"), 5000), All(notices, reports));
+                Thread.Sleep(800);         // more than the grace: no background line after the lease
+                Assert.DoesNotContain(notices, n => n.Contains("still in the background"));
+                Assert.Equal(1, watchdog.EarlyLeaseEnds);
+            }
+            finally
+            {
+                watchdog.Stop();
+                game.Stop();
+                LeaseEndGame7.Instance = null;
+            }
+        }
+
         [Fact]
         public void AShareLeaseSurvivesAMatchStartAndPcKeepsThePageLease()
         {
@@ -235,8 +287,8 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(SpinWait.SpinUntil(() => watchdog.FrameSamples >= 8, 10000));
                 string status = watchdog.Describe(true);
                 Assert.Contains("; frames since the last status line: ", status);
-                Assert.Contains(" frame-time samples (the game's last frame, one per 100 ms poll): mean 100.0 ms, longest 100.0 ms (the engine caps a frame's time " +
-                                "at 100 ms; see the hitch lines for longer ones); ", status);
+                Assert.Contains(" frame-time samples (the game's last frame, one per 100 ms poll): mean 100.0 ms, longest 100.0 ms (100.0 ms looks like a cap on the engine's " +
+                                "frame time (inferred, not checked); see the hitch lines for longer frames); ", status);
                 Assert.Matches(@"; fps cap 90, late vs the cap \(over 1\.2 times its frame time\) 100\.0% \(\d+ of \d+\)", status);
                 Assert.Matches(@"; game-thread gate waits of 1 ms or more \(per 100 ms poll, not per frame\): \d+ samples after a poll with one, late vs the cap 100\.0%; \d+ without, late 100\.0%", status);
                 // The window started again: right after, it has (nearly) nothing; the period's own text is unchanged.
@@ -329,6 +381,11 @@ namespace McvsOffline.Embed.Tests.Embedded
         private sealed class LeaseEndGame6 : WatchdogHitchTests.GameLoop
         {
             public static LeaseEndGame6 Instance { get; set; }
+        }
+
+        private sealed class LeaseEndGame7 : WatchdogHitchTests.GameLoop
+        {
+            public static LeaseEndGame7 Instance { get; set; }
         }
     }
 }

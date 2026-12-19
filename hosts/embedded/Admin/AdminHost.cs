@@ -144,7 +144,7 @@ namespace McvsOffline.Embedded.Admin
                 Action<string> write = BootstrapLine;
                 if (write == null || string.IsNullOrEmpty(line)) return;
                 int n = Interlocked.Increment(ref hostLines);
-                if (n <= HostLineLimit) write(line + " (a copy of server.log's line)");
+                if (n <= HostLineLimit) write(line + " (also in server.log)");
                 else if (n == HostLineLimit + 1)
                     write("admin: more than " + HostLineLimit.ToString(CultureInfo.InvariantCulture) + " page lines this start: the rest are in server.log only");
             }

@@ -1515,13 +1515,19 @@ namespace McvsOffline.Embedded
             Log status = Logger.For("status");
             int started = Environment.TickCount;
             int last = started;
+            bool wasMatch = false;
             while (true)
             {
                 try
                 {
                     Thread.Sleep(intervalMs);
                     int now = Environment.TickCount;
-                    if (!StatusDue(unchecked(now - started), unchecked(now - last), intervalMs, MatchClock.IsMatch(MatchClock.Period), DiagnosticsModeStart > 0))
+                    bool inMatch = MatchClock.IsMatch(MatchClock.Period);
+                    bool matchEnded = wasMatch && !inMatch;
+                    wasMatch = inMatch;
+                    GameThreadWatchdog watchdog = Watchdog;
+                    bool background = watchdog != null && watchdog.InBackgroundOrPaused;
+                    if (!StatusDue(unchecked(now - started), unchecked(now - last), intervalMs, inMatch, matchEnded, DiagnosticsModeStart > 0, background))
                         continue;
                     last = now;
                     ProbeLaterPatches();
@@ -1535,12 +1541,15 @@ namespace McvsOffline.Embedded
         }
 
         /// <summary>
-        /// Build 39: whether the status loop writes a line now: always in the first 10 minutes, during a match and in the diagnostics
-        /// mode (every interval); otherwise once <see cref="QuietStatusIntervalMs"/> has passed since the last line.
+        /// Build 39: whether the status loop writes a line now: always in the first 10 minutes and during a match (every interval);
+        /// otherwise once <see cref="QuietStatusIntervalMs"/> has passed since the last line. Review fixes: also at the first tick after
+        /// a match ended (<paramref name="matchEnded"/>: the match's last part is not left in a window that closes up to 10 minutes
+        /// later), and the diagnostics mode's every interval only while the game is in the foreground (<paramref name="background"/>:
+        /// in the background or paused, the 10-minute cadence; the log stays small).
         /// </summary>
-        internal static bool StatusDue(int sinceStartMs, int sinceLastMs, int intervalMs, bool inMatch, bool diagnosticsMode)
+        internal static bool StatusDue(int sinceStartMs, int sinceLastMs, int intervalMs, bool inMatch, bool matchEnded, bool diagnosticsMode, bool background)
         {
-            if (sinceStartMs < QuietStatusIntervalMs || inMatch || diagnosticsMode) return true;
+            if (sinceStartMs < QuietStatusIntervalMs || inMatch || matchEnded || (diagnosticsMode && !background)) return true;
             return sinceLastMs >= QuietStatusIntervalMs - intervalMs / 2;
         }
 
