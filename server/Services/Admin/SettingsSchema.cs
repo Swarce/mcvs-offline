@@ -54,7 +54,7 @@ namespace McvsOffline.Server.Services.Admin
 
         /// <summary>
         /// Build 39: an experimental A/B setting (off by default; the page marks its row "Experimental"). Only for keys no master
-        /// switch drives.
+        /// switch drives. Build 40: a platform's copy (<see cref="SettingsSchema.ForPlatform"/>) may drop the mark with its own default.
         /// </summary>
         public bool Experimental { get; internal set; }
 
@@ -91,6 +91,25 @@ namespace McvsOffline.Server.Services.Admin
         {
             SettingDefinition copy = WithHelp(help, confirm);
             copy.Label = label ?? "";
+            return copy;
+        }
+
+        /// <summary>
+        /// Build 40: the page's one-line summary of this key when a platform words it differently (<see cref="SettingsSchema.ForPlatform"/>);
+        /// null: <c>SettingsLayout.SummaryOf</c>.
+        /// </summary>
+        internal string Summary { get; set; }
+
+        /// <summary>
+        /// Build 40: a copy with another default, help text, summary and experimental mark (a platform's default of the same key:
+        /// <see cref="SettingsSchema.ForPlatform"/>).
+        /// </summary>
+        internal SettingDefinition WithPlatformDefault(object defaultValue, string help, string summary, bool experimental)
+        {
+            SettingDefinition copy = WithHelp(help);
+            copy.Default = defaultValue;
+            copy.Summary = summary;
+            copy.Experimental = experimental;
             return copy;
         }
     }
@@ -261,17 +280,19 @@ namespace McvsOffline.Server.Services.Admin
         public const string BotCheapUnlockKey = "embedded.bots.cheapUnlock";
 
         /// <summary>
-        /// Build 39 (patch 'crmtables'), experimental, default false: a new per-user database's <c>DatabaseLoaded</c> CRM handlers
-        /// run as one batch (each changer stored, the last one applied once) instead of a reload and a full apply per handler. Not
-        /// a member of Faster match start and not turned on by the diagnostics mode (an A/B of the next device logs). Read by the
-        /// embedded host at start (McvsOffline.GameDataHooks). Both platforms.
+        /// Build 39 (patch 'crmtables'): a new per-user database's <c>DatabaseLoaded</c> CRM handlers run as one batch (each
+        /// changer stored, the last one applied once) instead of a reload and a full apply per handler (the player's databases at
+        /// the start and each bot's in a match). Not a member of Faster match start and not changed by the diagnostics mode. Build
+        /// 40 (the owner: "On for Android only"): default true on Android (<see cref="AndroidDefaults"/>), false and experimental on
+        /// PC; a stored false of build 39 is turned on once on Android (the embedded host). Read by the embedded host at start
+        /// (McvsOffline.GameDataHooks). Both platforms.
         /// </summary>
         public const string CrmBatchNewDatabaseKey = "embedded.crm.batchNewDatabase";
 
         /// <summary>
-        /// Build 39 (patch 'crmtables'), experimental, default false: <c>Table.ApplyCRMTableChanges</c> finds a cell's row through a
-        /// map of the index column built once per table apply instead of the game's scan per cell (any case the map cannot answer
-        /// as the scan does: the scan). Same rules as <see cref="CrmBatchNewDatabaseKey"/>. Both platforms.
+        /// Build 39 (patch 'crmtables'): <c>Table.ApplyCRMTableChanges</c> finds a cell's row through a map of the index column built
+        /// once per table apply instead of the game's scan per cell (any case the map cannot answer as the scan does: the scan).
+        /// Same rules and the same build-40 defaults as <see cref="CrmBatchNewDatabaseKey"/>. Both platforms.
         /// </summary>
         public const string CrmIndexedApplyKey = "embedded.crm.indexedApply";
 
@@ -415,6 +436,9 @@ namespace McvsOffline.Server.Services.Admin
         /// <summary><c>AdminHostInfo.Platform</c> of the PC (Steam) host.</summary>
         public const string PlatformWindows = "windows";
 
+        /// <summary><c>AdminHostInfo.Platform</c> of the Android host (build 40: the platform of <see cref="AndroidDefaults"/>).</summary>
+        public const string PlatformAndroid = "android";
+
         /// <summary>
         /// Keys the PC host neither writes nor uses (docs/design/pc-port.md §3.6): the Android installer and HD textures,
         /// notifications, the public log copy and the Mono thread dump; admin.accountMenu.hideDeadButtons, which
@@ -488,6 +512,89 @@ namespace McvsOffline.Server.Services.Admin
         private const string WindowsGameLogLevelsHelp =
             "The PC game logs every level itself; logs\\game.log keeps Fatal plus the levels chosen here.";
 
+        // Build 40: the two CRM settings of patch 'crmtables' (build 39), on by default on Android only (the owner: "On for Android
+        // only", after a tester's build-39 A/B on a phone); off and experimental on PC, which never ran them.
+        private const string CrmBatchLabel = "Apply new tables' CRM cells once";
+
+        private const string CrmIndexedLabel = "Find server cell rows through an index";
+
+        private const string CrmBatchWhat =
+            "When the game makes a new copy of its design tables (yours at the start, and each bot's when a match adds bots), every "
+            + "part of the game running in this app (the menus, the match server inside it) then gives that copy its own server "
+            + "cells one after the other: the tables are rebuilt and the cells applied up to three times, during the start pause. "
+            + "On: each part's cells are noted and only the last ones are applied, once, after the last part, which gives the same "
+            + "tables. It is used only when every part that listens is one this app knows (the log says when it is not).";
+
+        private const string CrmIndexedWhat =
+            "When the game applies the server's cells to its design tables (at the start, for each bot and at each match start), "
+            + "it looks for each cell's row by reading the table from the top. On: each table gets a lookup index once per apply, "
+            + "which finds the same rows; any case the index cannot answer exactly as the game would (a value that cannot be "
+            + "compared, a column the cells change) uses the game's own search.";
+
+        private const string CrmEvidence =
+            "In a tester's comparison on a phone (build 39, both settings together) a match's bot spawn took about 510 ms instead "
+            + "of 890 ms and its stutters were gone.";
+
+        private const string CrmBatchHelpOff =
+            "Experimental, off by default: it is untested on PC (on Android it is on by default since build 40). " + CrmBatchWhat
+            + " Off: the game's own order. Faster match start does not turn it on. Needs build 39 or later.";
+
+        private const string CrmIndexedHelpOff =
+            "Experimental, off by default: it is untested on PC (on Android it is on by default since build 40). " + CrmIndexedWhat
+            + " Off: the game's own search. The log times every apply either way. Faster match start does not turn it on. Needs "
+            + "build 39 or later.";
+
+        private const string CrmBatchHelpAndroid =
+            "On by default (since build 40). " + CrmBatchWhat + " " + CrmEvidence + " To turn it off, switch it off and restart: "
+            + "the game's own order. Faster match start does not change it.";
+
+        private const string CrmIndexedHelpAndroid =
+            "On by default (since build 40). " + CrmIndexedWhat + " " + CrmEvidence + " To turn it off, switch it off and restart: "
+            + "the game's own search. The log times every apply either way. Faster match start does not change it.";
+
+        /// <summary>
+        /// Build 40: the keys whose default differs on <see cref="PlatformAndroid"/>, as key, default, help, summary (no Experimental
+        /// mark there). Every other platform (the PC, the test hosts, the standalone server) uses the definition in <see cref="Keys"/>.
+        /// </summary>
+        private static readonly object[] AndroidDefaults =
+        {
+            CrmBatchNewDatabaseKey, true, CrmBatchHelpAndroid, "On by default: a new table copy gets its server cells once, not up to three times.",
+            CrmIndexedApplyKey, true, CrmIndexedHelpAndroid, "On by default: server cells find their table rows through an index.",
+        };
+
+        /// <summary>
+        /// Build 40: <paramref name="def"/> as <paramref name="platform"/> (<c>AdminHostInfo.Platform</c>, the embedded host's platform
+        /// name) has it: on <see cref="PlatformAndroid"/> a key of <see cref="AndroidDefaults"/> gets its Android default, help and
+        /// summary and loses the Experimental mark; anything else is <paramref name="def"/> itself (null stays null).
+        /// </summary>
+        public static SettingDefinition ForPlatform(SettingDefinition def, string platform)
+        {
+            if (def == null || !string.Equals(platform, PlatformAndroid, StringComparison.Ordinal)) return def;
+            for (int i = 0; i + 3 < AndroidDefaults.Length; i += 4)
+            {
+                if (string.Equals((string)AndroidDefaults[i], def.Key, StringComparison.Ordinal))
+                    return def.WithPlatformDefault(AndroidDefaults[i + 1], (string)AndroidDefaults[i + 2], (string)AndroidDefaults[i + 3], false);
+            }
+            return def;
+        }
+
+        /// <summary>Build 40: <see cref="Find"/> as <paramref name="platform"/> has the key (<see cref="ForPlatform"/>).</summary>
+        public static SettingDefinition FindFor(string key, string platform)
+        {
+            return ForPlatform(Find(key), platform);
+        }
+
+        /// <summary>
+        /// Build 40: the default of an editable key on <paramref name="platform"/> (what the embedded host writes into a settings.json
+        /// that lacks it and reads when it is missing): <see cref="ForPlatform"/>'s. Throws for a key that is not in <see cref="Keys"/>.
+        /// </summary>
+        public static object DefaultFor(string key, string platform)
+        {
+            SettingDefinition def = FindFor(key, platform);
+            if (def == null) throw new ArgumentException("not an editable settings key: " + key, "key");
+            return JsonValue.DeepClone(def.Default);
+        }
+
         public static List<SettingGroup> Groups
         {
             get { return new List<SettingGroup>(GroupList); }
@@ -500,7 +607,8 @@ namespace McvsOffline.Server.Services.Admin
         /// <c>admin.accountMenu.hideDeadButtons</c> entry (labels and settings), the PC wording of <c>graphics.profile</c>, <c>graphics.fullProfile</c>,
         /// <c>logging.keepStarts</c> and <c>gameLog.levels</c>, and <c>embedded.physics.keepPhysicsLayer</c> among the
         /// read-only keys. Any other platform (android, directory, none) gets exactly <see cref="Groups"/>,
-        /// <see cref="Keys"/> and <see cref="AdvancedKeys"/>.
+        /// <see cref="Keys"/> and <see cref="AdvancedKeys"/>, except that Android's keys come through <see cref="ForPlatform"/>
+        /// (build 40: its own defaults of the two CRM settings).
         /// </summary>
         public static List<SettingGroupView> GroupsFor(string platform)
         {
@@ -536,7 +644,8 @@ namespace McvsOffline.Server.Services.Admin
                         if (def.Group != group.Id) continue;
                         if (!windows)
                         {
-                            if (!IsWindowsOnly(def.Key)) view.Keys.Add(def);
+                            // Build 40: Android's own defaults (ForPlatform); the test hosts and the standalone server keep def.
+                            if (!IsWindowsOnly(def.Key)) view.Keys.Add(ForPlatform(def, platform));
                             continue;
                         }
                         if (HiddenOnWindows(def.Key)) continue;
@@ -926,7 +1035,7 @@ namespace McvsOffline.Server.Services.Admin
             o["label"] = def.Label;
             o["help"] = def.Help;
             // Build 37: one plain line for the row (SettingsLayout); the help stays the full text behind "More".
-            o["summary"] = SettingsLayout.SummaryOf(def.Key);
+            o["summary"] = def.Summary ?? SettingsLayout.SummaryOf(def.Key);
             o["type"] = def.Type;
             if (def.Type == TypeInt || def.Type == TypeNumber)
             {
@@ -1074,24 +1183,12 @@ namespace McvsOffline.Server.Services.Admin
                      "On (the default): when a match with bots starts, each bot's operators are unlocked without the game building "
                      + "every operator first, which saves time in the start pause. The result is the same. Off: the game's own unlock. "
                      + "Needs 'Lighter bot profiles' on."),
-                // Read by the embedded host at start (GameDataHooks.ConfigureCrmSpeedups; patch 'crmtables', build 39). Experimental:
-                // off by default, not members of Faster match start, not turned on by the diagnostics mode (the owner's A/B rule).
-                Experimental(Bool("gameplay", CrmBatchNewDatabaseKey, "Apply a new bot's CRM cells once", false, Restart,
-                     "Experimental, off by default, for a comparison in the next bug report. When a match adds a bot, the game makes "
-                     + "the bot new copies of its design tables, and every part of the game running in this app (the menus, the match "
-                     + "server inside it) then gives that copy its own server cells one after the other: the tables are rebuilt and the "
-                     + "cells applied three times per bot, during the start pause. On: each part's cells are noted and only the last "
-                     + "ones are applied, once, after the last part, which gives the same tables. It is used only when every part that "
-                     + "listens is one this app knows (the log says when it is not). Off: the game's own order. To compare, play 2 or 3 "
-                     + "matches with it off, then 2 or 3 with it on, and send both logs. Faster match start does not turn it on. Needs "
-                     + "build 39 or later.")),
-                Experimental(Bool("gameplay", CrmIndexedApplyKey, "Find server cell rows through an index", false, Restart,
-                     "Experimental, off by default, for a comparison in the next bug report. When the game applies the server's cells "
-                     + "to its design tables (for each bot and at each match start), it looks for each cell's row by reading the table "
-                     + "from the top. On: each table gets a lookup index once per apply, which finds the same rows; any case the index "
-                     + "cannot answer exactly as the game would (a value that cannot be compared, a column the cells change) uses the "
-                     + "game's own search. Off: the game's own search. The log times every apply either way. Faster match start does "
-                     + "not turn it on. Needs build 39 or later.")),
+                // Read by the embedded host at start (GameDataHooks.ConfigureCrmSpeedups; patch 'crmtables', build 39). Not members of
+                // Faster match start, not turned on by the diagnostics mode (the owner's build-39 rule). Build 40 (the owner: "On for
+                // Android only"): this is the PC's (and every other platform's) definition, experimental and off; Android's copy
+                // (AndroidDefaults, ForPlatform) is on by default, with its own help and no Experimental mark.
+                Experimental(Bool("gameplay", CrmBatchNewDatabaseKey, CrmBatchLabel, false, Restart, CrmBatchHelpOff)),
+                Experimental(Bool("gameplay", CrmIndexedApplyKey, CrmIndexedLabel, false, Restart, CrmIndexedHelpOff)),
                 // Read by the embedded host each time Settings opens (SettingsMenu/UiNatives; docs/design/settings-menu.md §3).
                 Bool("gameplay", SettingsMenuTrimKey, "Shorter Settings menu", true, Live,
                      "Hides SOCIAL MEDIA, FORUM and CUSTOMER CARE (and MORE GAMES on phones) in the game's Settings menu, which "

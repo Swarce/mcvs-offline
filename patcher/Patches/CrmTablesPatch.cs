@@ -64,7 +64,10 @@ namespace McvsOffline.Patcher.Patches
     /// map of the index column, and <c>PerUserDatabase.GetDatabase(string, Credential, bool)</c> with
     /// <c>embedded.crm.batchNewDatabase</c> runs a new database's changer handlers as one batch (the last changer applied once);
     /// both settings are off by default (an A/B of the next device logs) and then the game's code runs. See
-    /// <see cref="ApplyBuild39"/>. <c>Database.OnTableLoaded</c>, <c>Table.ApplyCRMTableChanges</c> and
+    /// <see cref="ApplyBuild39"/>. Build 40 (the owner: "On for Android only", after a tester's build-39 A/B on a phone): both are on
+    /// by default on Android (the host's default; the IL is the same on both builds), and the helper's <c>RaiseLoaded</c> ends both its
+    /// paths with <c>McvsCrmTables.Loaded(database)</c> (<c>GameDataHooks.CrmDatabaseLoaded</c>: the new database's CRM fingerprint,
+    /// after the batch's one apply or the game's last reload; no game method changes for it). <c>Database.OnTableLoaded</c>, <c>Table.ApplyCRMTableChanges</c> and
     /// <c>PerUserDatabase.GetDatabase</c> have the same fingerprints on Android 1.17.32 and Steam 1.17.30.
     /// </para>
     /// Every changed method is checked against the IL fingerprint of the verified build first.
@@ -103,7 +106,7 @@ namespace McvsOffline.Patcher.Patches
 
         public override string AssemblyFile => "Gameloft.Engine.dll";
 
-        public override string Description => "CRM tables: a database that gets the same CRM cells again keeps its tables instead of re-reading its file, a file read before is restored from memory instead of parsed again, every CRM apply is timed, and two experimental settings (off by default) apply a new per-user database's CRM cells once and find their rows through an index (Database.Changer, Database.Load, Database.OnTableLoaded, Table.ApplyCRMTableChanges, PerUserDatabase.GetDatabase; Gameloft.Engine.dll)";
+        public override string Description => "CRM tables: a database that gets the same CRM cells again keeps its tables instead of re-reading its file, a file read before is restored from memory instead of parsed again, every CRM apply is timed, two settings (on by default on Android since build 40, off on PC) apply a new per-user database's CRM cells once and find their rows through an index, and a new per-user database's CRM tables get a fingerprint after its load (Database.Changer, Database.Load, Database.OnTableLoaded, Table.ApplyCRMTableChanges, PerUserDatabase.GetDatabase; Gameloft.Engine.dll)";
 
         public override void Apply(ModuleDefinition module, PatchContext context)
         {
@@ -448,7 +451,8 @@ namespace McvsOffline.Patcher.Patches
         /// becomes <c>McvsCrmTables.RaiseLoaded(handlers, args)</c>: with the hook's yes (embedded.crm.batchNewDatabase and only the
         /// game's changer handlers) the database's <c>mcvsBatch</c> is set while the handlers run and, in a finally, the last changer
         /// is applied once (<c>Database.McvsFlushBatch</c>: <c>OnTableLoaded(null)</c> when a stored set would have reloaded);
-        /// otherwise the game's Invoke.</item>
+        /// otherwise the game's Invoke. Build 40: either way it then calls <c>McvsCrmTables.Loaded(database)</c> (a handler that threw:
+        /// no call).</item>
         /// <item><c>Database.Changer</c>'s setter, first: while <c>mcvsBatch</c> is set, the game's identity test, then store the
         /// changer, count it and note whether the game would have reloaded (<c>changer?.TableChangers.Count &gt; 0 ||
         /// value?.TableChangers.Count &gt; 0</c>), without the reload; a changer with a <c>GamepadAimAssist</c> table first applies what
@@ -470,6 +474,8 @@ namespace McvsOffline.Patcher.Patches
             MethodReference rowHook = ImportServerMethod(module, context, HooksType, "CrmRowFor", "System.Int32", "System.String[]", "System.Object[][]",
                                                          "System.String", "System.String", "System.Int32");
             MethodReference scannedHook = ImportServerMethod(module, context, HooksType, "CrmRowScanned", "System.Void", "System.Object[][]", "System.Object[]");
+            // Build 40: after a new database's handlers (both paths), for its CRM fingerprint.
+            MethodReference loadedHook = ImportServerMethod(module, context, HooksType, "CrmDatabaseLoaded", "System.Void", "System.Object");
 
             MethodDefinition batchBegin = Latched(helper, hooksMissing, "BatchBegin", ts.Boolean,
                 PatchSites.Forwarder(helper, "ForwardBatchBegin", ts.Boolean, batchBeginHook, ts.Object, ts.Object), ts.Object, ts.Object);
@@ -480,6 +486,8 @@ namespace McvsOffline.Patcher.Patches
             MethodDefinition tableBegin = Latched(helper, hooksMissing, "TableApplyBegin", ts.Void, PatchSites.Forwarder(helper, "ForwardTableApplyBegin", ts.Void, tableBeginHook));
             MethodDefinition scanned = Latched(helper, hooksMissing, "Scanned", ts.Void,
                 PatchSites.Forwarder(helper, "ForwardScanned", ts.Void, scannedHook, rowsType, objectArray), rowsType, objectArray);
+            MethodDefinition loadedDone = Latched(helper, hooksMissing, "Loaded", ts.Void,
+                PatchSites.Forwarder(helper, "ForwardLoaded", ts.Void, loadedHook, ts.Object), ts.Object);
             // [NoInlining] private static int ForwardRow(string[], object[][], string, string, int) => CrmRowFor(...): five arguments (the
             // shared Forwarder takes four).
             var forwardRow = new MethodDefinition("ForwardRow", MethodAttributes.Private | MethodAttributes.Static | MethodAttributes.HideBySig, ts.Int32);
@@ -544,7 +552,8 @@ namespace McvsOffline.Patcher.Patches
             {
                 ILProcessor il = raise.Body.GetILProcessor();
                 Instruction plain = il.Create(OpCodes.Ldarg_0);
-                Instruction end = il.Create(OpCodes.Ret);
+                // Build 40: both paths end with "ldloc.0; call Loaded; ret" (the database's final rows, for its CRM fingerprint).
+                Instruction end = il.Create(OpCodes.Ldloc_0);
                 il.Emit(OpCodes.Ldarg_1);
                 il.Emit(OpCodes.Callvirt, sites.GetArgsDatabase);
                 il.Emit(OpCodes.Stloc_0);
@@ -587,9 +596,13 @@ namespace McvsOffline.Patcher.Patches
                 il.Emit(OpCodes.Call, flush);
                 il.Emit(OpCodes.Endfinally);
                 il.Append(end);
+                il.Emit(OpCodes.Call, loadedDone);
+                il.Emit(OpCodes.Ret);
                 il.Append(plain);
                 il.Emit(OpCodes.Ldarg_1);
                 il.Emit(OpCodes.Callvirt, invokeRef);
+                il.Emit(OpCodes.Ldloc_0);
+                il.Emit(OpCodes.Call, loadedDone);
                 il.Emit(OpCodes.Ret);
                 raise.Body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Finally)
                 {
@@ -720,11 +733,12 @@ namespace McvsOffline.Patcher.Patches
                 PatchSites.FixShortBranches(method);
             }
 
-            context.Notes.Add(setter.FullName + " and " + sites.GetDatabase.FullName + ": with embedded.crm.batchNewDatabase (default false) a new per-user " +
-                              "database's DatabaseLoaded changer handlers are stored as one batch and the last changer applied once at its end " +
-                              "(a reload and a full CRM apply per handler before); off, or any other handler: the game's sequence");
+            context.Notes.Add(setter.FullName + " and " + sites.GetDatabase.FullName + ": with embedded.crm.batchNewDatabase (default true on Android, false on PC) a new " +
+                              "per-user database's DatabaseLoaded changer handlers are stored as one batch and the last changer applied once at its end " +
+                              "(a reload and a full CRM apply per handler before); off, or any other handler: the game's sequence; after the handlers, in " +
+                              "both cases, GameDataHooks.CrmDatabaseLoaded takes the database's CRM fingerprint (build 40)");
             context.Notes.Add(onTableLoaded.FullName + " and " + sites.TableApply.FullName + ": every full CRM apply is timed and its row lookups counted; with " +
-                              "embedded.crm.indexedApply (default false) a cell's row comes from a map of the index column built once per table apply " +
+                              "embedded.crm.indexedApply (default true on Android, false on PC) a cell's row comes from a map of the index column built once per table apply " +
                               "(the game's scan per cell before); off, or any doubt: the game's GetRowByFieldValue");
         }
 

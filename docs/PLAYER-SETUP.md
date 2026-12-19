@@ -126,14 +126,18 @@ What the patches do:
   31 the patch also keeps a copy of a database file the game has read twice and gives every later load that copy instead
   of reading the file again: during agent selection every bot the match adds made the game read and parse the same 1.6 MB
   file three times, a stutter about every 5 seconds. Since build 39 the patch times every application of the server's
-  cells to a design database and counts its work on the `bots: CloseRoom` line, and has two **experimental** settings, off
-  by default, for a comparison in a bug report (Settings › Bot behaviour › Match loading, marked "Experimental"): **Apply a
-  new bot's CRM cells once** (`embedded.crm.batchNewDatabase`: each new bot's copy of the tables gets the server's cells
-  once instead of three times; used only when every part of the game that listens is one the app knows, the log says when
-  not) and **Find server cell rows through an index** (`embedded.crm.indexedApply`). Both give the same tables as the game in
-  the tests; whether they shorten the start pause on a phone is not measured yet. To help: play 2 or 3 matches with both off,
-  then turn both on, Save and restart, wait a few minutes, play 2 or 3 matches on the same map, and send both logs. Faster
-  match start and the diagnostics mode do not turn them on.
+  cells to a design database and counts its work on the `bots: CloseRoom` line, and has two settings (Settings › Bot
+  behaviour › Match loading): **Apply new tables' CRM cells once** (`embedded.crm.batchNewDatabase`: each new copy of the
+  design tables, yours at the start and each bot's when a match adds bots, gets the server's cells once instead of up to
+  three times; used only when every part of the game that listens is one the app knows, the log says when not) and **Find
+  server cell rows through an index** (`embedded.crm.indexedApply`). Both give the same tables as the game in the tests.
+  **Since build 40 both are on by default** (the owner's decision after a tester's comparison on a phone with build 39: with
+  both on, a match's bot spawn took about 510 ms instead of 890 ms and its stutters were gone). If you had build 39, the
+  first start of build 40 turns them on once (the log says so); to keep them off, turn them off again in Match loading and
+  restart: that stays. Faster match start and the diagnostics mode do not change them. Since build 40 the log also gets a
+  short **CRM fingerprint** of each new design database at the start (and of each bot's, on the `bots: CloseRoom` line, in
+  the diagnostics mode): a tester willing to help can play one session with both settings off and one with both on, on the
+  same map, with the diagnostics mode on, and send both logs; the fingerprints of each kind should be the same.
 - **jsonnorm** (build 30): every save of a big profile (for example after `UNLOCKALL`) compared the old and the new profile
   four times in full on the game thread, which froze the game for a few seconds on the results screen, when you press Play
   and back in the menu. With the patch the game reuses what it already worked out for the same profile text.

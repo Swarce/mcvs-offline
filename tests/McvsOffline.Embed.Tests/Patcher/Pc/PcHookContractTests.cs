@@ -64,6 +64,8 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             "System.Void McvsOffline.GameDataHooks::CrmTableApplyBegin()",
             "System.Int32 McvsOffline.GameDataHooks::CrmRowFor(System.String[],System.Object[][],System.String,System.String,System.Int32)",
             "System.Void McvsOffline.GameDataHooks::CrmRowScanned(System.Object[][],System.Object[])",
+            // Build 40 ('crmtables'): a new per-user database's CRM fingerprint after its handlers.
+            "System.Void McvsOffline.GameDataHooks::CrmDatabaseLoaded(System.Object)",
             "System.String McvsOffline.GameDataHooks::CachedNormalizedJson(System.String)",
             "System.String McvsOffline.GameDataHooks::RememberNormalizedJson(System.String,System.String)",
             "System.Int64 McvsOffline.GameDataHooks::TemplateClock()",

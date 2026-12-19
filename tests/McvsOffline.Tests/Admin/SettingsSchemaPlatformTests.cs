@@ -9,7 +9,8 @@ namespace McvsOffline.Tests.Admin
 {
     /// <summary>
     /// The settings page's platform filter (docs/design/pc-port.md §3.6, §4.6): the PC host shows no Android-only key, its
-    /// own wording of graphics.profile and the keepPhysicsLayer key; every other platform sees today's schema.
+    /// own wording of graphics.profile and the keepPhysicsLayer key; every other platform sees today's schema (build 40: Android
+    /// with its own defaults of the two CRM settings).
     /// </summary>
     public class SettingsSchemaPlatformTests
     {
@@ -52,6 +53,15 @@ namespace McvsOffline.Tests.Admin
                 Assert.Equal(expected.Count, view.Keys.Count);
                 for (int i = 0; i < expected.Count; i++)
                 {
+                    // Build 40: Android's own default (on), help and summary of the two CRM settings (SettingsSchema.ForPlatform).
+                    if (platform == "android" && (expected[i].Key == SettingsSchema.CrmBatchNewDatabaseKey || expected[i].Key == SettingsSchema.CrmIndexedApplyKey))
+                    {
+                        Assert.Equal(expected[i].Key, view.Keys[i].Key);
+                        Assert.Equal(expected[i].Label, view.Keys[i].Label);
+                        Assert.Equal(true, view.Keys[i].Default);
+                        Assert.False(view.Keys[i].Experimental);
+                        continue;
+                    }
                     Assert.Same(expected[i], view.Keys[i]); // the same definitions, texts included
                 }
             }
@@ -458,6 +468,43 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal("Keep the levels' Physics layer", entry["label"]);
             Assert.Equal(false, entry["editable"]);
             Assert.Contains("Physics", (string)entry["help"]);
+        }
+
+        /// <summary>
+        /// Build 40: the served schema and a reset follow the host's platform default of the two CRM settings: on an Android host a
+        /// settings.json without them reads true (the page's value and default) and a reset writes true; on the PC host false; the
+        /// Experimental mark only on the PC.
+        /// </summary>
+        [Fact]
+        public void TheCrmSettingsDefaultsFollowTheHostsPlatform()
+        {
+            using var dir = new TempDir();
+            using var server = AdminTestClient.CreateServer(dir.Combine("data"));
+            var host = new FakeAdminHost();
+            server.Context.Features.Set<IAdminHost>(host);
+            var client = new AdminTestClient(server);
+            client.OpenSession();
+            foreach (string platform in new[] { "android", "windows" })
+            {
+                bool android = platform == "android";
+                host.Info.Platform = platform;
+                server.Context.Settings.Set(SettingsSchema.CrmBatchNewDatabaseKey, null);   // as missing: the default
+                server.Context.Settings.Set(SettingsSchema.CrmIndexedApplyKey, null);
+                var body = AdminTestClient.Json(client.Get("settings"));
+                var entries = ((List<object>)body["groups"]).Cast<Dictionary<string, object>>().SelectMany(g => ((List<object>)g["keys"]).Cast<Dictionary<string, object>>()).ToList();
+                foreach (string key in new[] { SettingsSchema.CrmBatchNewDatabaseKey, SettingsSchema.CrmIndexedApplyKey })
+                {
+                    Dictionary<string, object> entry = entries.Single(e => (string)e["key"] == key);
+                    Assert.Equal(android, entry["default"]);
+                    Assert.Equal(android, entry["value"]);
+                    Assert.Equal(!android, entry.ContainsKey("experimental"));
+                }
+                // A reset writes the platform's default.
+                server.Context.Settings.Set(SettingsSchema.CrmBatchNewDatabaseKey, !android);
+                var reply = client.Post("settings/reset", new Dictionary<string, object> { ["keys"] = new List<object> { SettingsSchema.CrmBatchNewDatabaseKey } });
+                Assert.Equal(200, reply.StatusCode);
+                Assert.Equal(android, server.Context.Settings.Get(SettingsSchema.CrmBatchNewDatabaseKey));
+            }
         }
     }
 }

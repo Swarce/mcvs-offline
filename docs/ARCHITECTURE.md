@@ -161,8 +161,14 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   notes whether the game would have reloaded, without the reload; in a finally `Database.McvsFlushBatch` (new) applies the
   last changer once (`OnTableLoaded(null)` on the new database's untouched file rows, which raises `TablesLoaded`). A
   changer with a table named like `GamepadAimAssist` (the PC build's `Database.ApplyCRMTableChanges` sets a global flag from
-  such a table) first applies what is pending and ends the batch. Settings both false by default (an A/B; not members of
-  Faster match start; the diagnostics mode does not touch them). Log: the `bots: CloseRoom` line's `CRM applies N full (…;
+  such a table) first applies what is pending and ends the batch. Settings both false by default in build 39 (an A/B; not
+  members of Faster match start; the diagnostics mode does not touch them); since build 40 true on Android and false on PC
+  (`SettingsSchema.ForPlatform`/`DefaultFor`, the host's `AddEmbeddedDefaults` writes the platform's value; on Android a stored
+  false without `embedded.crm.defaultsVersion` is turned on once). Build 40: `RaiseLoaded` ends both its paths with
+  `McvsCrmTables.Loaded(database)` (`GameDataHooks.CrmDatabaseLoaded`): a deterministic hash of the new database's final CRM
+  tables (the ones its final `Changer` names: names, fields, row counts, cells in order; and the table count), one line per
+  database outside a bot room (the player's), the bots' (on the `bots: CloseRoom` line, per kind with how many bots share
+  each fingerprint) only in the diagnostics mode, a status part `crm fingerprints: …`. Log: the `bots: CloseRoom` line's `CRM applies N full (…;
   cells, rows walked, cells by index), changer sets …, new per-user databases … (batched …, not batched …), per bot …`;
   `crm tables: <file>: a new per-user database's DatabaseLoaded handlers ran as one batch: …` or `… run one by one (not
   batched: <reason>)` (at most 20 per start); `crm tables: CloseRoom N: <n> lines not written (…); this room: …` when the

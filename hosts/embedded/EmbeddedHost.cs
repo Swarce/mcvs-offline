@@ -962,16 +962,22 @@ namespace McvsOffline.Embedded
                                                                                    "with its own copy; needs patch 'botspawn')"
                                                                                  : "false (the game's read of the human's profile text for every bot; the " +
                                                                                    "bot spawns are still timed)"));
-            // Build 39 (patch 'crmtables'): the two experimental CRM settings of the bot spawn, off by default, an A/B of the next device
-            // logs; the diagnostics mode does not turn them on.
-            bool batchNewDatabase = Settings.GetBool(GameDataHooks.CrmBatchKey, false);
-            bool indexedApply = Settings.GetBool(GameDataHooks.CrmIndexedKey, false);
+            // Build 39 (patch 'crmtables'): the two CRM settings of a new per-user database; build 40: the schema's platform default
+            // (on on Android, off on PC). The diagnostics mode does not change them; it takes the bots' CRM fingerprints (build 40).
+            bool batchNewDatabase = Settings.GetBool(GameDataHooks.CrmBatchKey, (bool)SettingsSchema.DefaultFor(SettingsSchema.CrmBatchNewDatabaseKey, platformName));
+            bool indexedApply = Settings.GetBool(GameDataHooks.CrmIndexedKey, (bool)SettingsSchema.DefaultFor(SettingsSchema.CrmIndexedApplyKey, platformName));
             GameDataHooks.ConfigureCrmSpeedups(batchNewDatabase, indexedApply);
+            GameDataHooks.ConfigureCrmFingerprints(DiagnosticsModeStart > 0);
+            bool crmDefaultsOn = platformName == "android";
             Log.Info("settings " + GameDataHooks.CrmBatchKey + " " + (batchNewDatabase ? "true" : "false") + ", " + GameDataHooks.CrmIndexedKey + " " +
-                     (indexedApply ? "true" : "false") + (batchNewDatabase || indexedApply
-                         ? " (experimental, an A/B: " + (batchNewDatabase ? "a new per-user database's CRM changers are applied once; " : "") +
-                           (indexedApply ? "a CRM apply finds its rows through a map; " : "") + "needs patch 'crmtables' of build 39)"
-                         : " (the game's CRM sequence and row scan; every CRM apply is timed on the 'bots: CloseRoom' line)"));
+                     (indexedApply ? "true" : "false") + " (" +
+                     (batchNewDatabase || indexedApply
+                         ? (batchNewDatabase ? "a new per-user database's CRM changers are applied once; " : "") +
+                           (indexedApply ? "a CRM apply finds its rows through a map; " : "") + "needs patch 'crmtables' of build 39 or later"
+                         : "the game's CRM sequence and row scan; every CRM apply is timed on the 'bots: CloseRoom' line") +
+                     (crmDefaultsOn ? "; both on by default on Android since build 40" : "; both off by default here, untested on PC") +
+                     "; CRM fingerprints: the player's new databases always, the bots' " +
+                     (GameDataHooks.CrmFingerprintBots ? "too (the diagnostics mode)" : "only in the diagnostics mode") + ")");
             bool distinctOperators = Settings.GetBool(BotMercHooks.DistinctKey, true);
             bool avoidPlayer = Settings.GetBool(BotMercHooks.AvoidPlayerKey, true);
             double duplicateChance = Settings.GetDouble(BotMercHooks.DuplicateChanceKey, BotMercHooks.DefaultDuplicateChance);
@@ -1645,10 +1651,13 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(BotLoadoutHooks.VarietyKey, true);
             changed |= AddDefault(BotLoadoutHooks.WeaponVarietyKey, false);
             changed |= AddDefault(BotLoadoutHooks.CheapUnlockKey, true);
-            // Build 39 (patch 'crmtables'): both platforms; two experimental A/B settings, off by default (the owner: the CRM chain of a
-            // bot's spawn may change only behind settings that are off, for an A/B of the next device logs).
-            changed |= AddDefault(GameDataHooks.CrmBatchKey, false);
-            changed |= AddDefault(GameDataHooks.CrmIndexedKey, false);
+            // Build 39 (patch 'crmtables'): both platforms; two A/B settings, off in build 39. Build 40 (the owner: "On for Android
+            // only", after a tester's build-39 A/B on a phone): the schema's platform default, true on Android, false on PC and the
+            // test hosts. Build 39 wrote false into every settings.json, so on Android a stored false without the marker is turned on
+            // once (the owner's build-38 precedent, dataDiagnostics); turned off again on the page it stays off. PC: no migration.
+            changed |= AddDefault(GameDataHooks.CrmBatchKey, SettingsSchema.DefaultFor(SettingsSchema.CrmBatchNewDatabaseKey, platformName));
+            changed |= AddDefault(GameDataHooks.CrmIndexedKey, SettingsSchema.DefaultFor(SettingsSchema.CrmIndexedApplyKey, platformName));
+            if (android) changed |= TurnOnCrmSpeedupsOnce();
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS
@@ -1690,6 +1699,35 @@ namespace McvsOffline.Embedded
             {
                 Log.Warn("cannot save " + Paths.SettingsFile, ex);
             }
+        }
+
+        /// <summary>
+        /// Build 40, Android: a stored <c>false</c> of <see cref="GameDataHooks.CrmBatchKey"/> or <see cref="GameDataHooks.CrmIndexedKey"/>
+        /// without the marker <see cref="GameDataHooks.CrmDefaultsVersionKey"/> (build 39 wrote false with its default) is turned on
+        /// once, with one line; the marker is then written, so a later false (turned off on the page) stays. A stored true, a
+        /// value that is not a bool, or the marker: unchanged. True when settings changed.
+        /// </summary>
+        private bool TurnOnCrmSpeedupsOnce()
+        {
+            if (Settings.Get(GameDataHooks.CrmDefaultsVersionKey) != null) return false;
+            var turned = new List<string>();
+            foreach (string key in new[] { GameDataHooks.CrmBatchKey, GameDataHooks.CrmIndexedKey })
+            {
+                if (Settings.Get(key) is bool on && !on)
+                {
+                    Settings.Set(key, true);
+                    turned.Add(key);
+                }
+            }
+            if (turned.Count > 0)
+            {
+                Log.Info("settings: " + string.Join(" and ", turned.ToArray()) + " turned on once (build 40: on by default on Android, the owner's " +
+                         "decision after a tester's build-39 comparison on a phone; build 39 stored false with its default). To keep " +
+                         (turned.Count == 1 ? "it" : "them") + " off, turn " + (turned.Count == 1 ? "it" : "them") +
+                         " off again in Settings, Bot behaviour, Match loading: that stays.");
+            }
+            Settings.Set(GameDataHooks.CrmDefaultsVersionKey, GameDataHooks.CrmDefaultsVersion);
+            return true;
         }
 
         private bool AddDefault(string key, object value)

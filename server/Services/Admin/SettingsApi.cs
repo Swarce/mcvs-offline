@@ -149,7 +149,8 @@ namespace McvsOffline.Server.Services.Admin
             string platform = host == null ? null : host.Platform;
             body["layout"] = SettingsLayout.Describe(platform, key =>
             {
-                SettingDefinition def = SettingsSchema.Find(key);
+                // Build 40: the platform's default (SettingsSchema.ForPlatform) for a key settings.json lacks.
+                SettingDefinition def = SettingsSchema.FindFor(key, platform);
                 if (def == null) return null;
                 string ignored;
                 return SettingsSchema.Read(def, Settings, out ignored);
@@ -251,10 +252,12 @@ namespace McvsOffline.Server.Services.Admin
             if (keys == null) return AdminJson.Error(HttpStatus.BadRequest, "bad_request", "\"keys\" must be a list of setting names.");
             var changes = new Dictionary<string, object>(StringComparer.Ordinal);
             var notEditable = new List<object>();
+            // Build 40: a reset writes the platform's default (Android's own for the two CRM settings).
+            string platform = Platform();
             foreach (object k in keys)
             {
                 string key = k as string;
-                SettingDefinition def = key == null ? null : SettingsSchema.Find(key) ?? ResetOnly(key);
+                SettingDefinition def = key == null ? null : SettingsSchema.FindFor(key, platform) ?? ResetOnly(key);
                 if (def == null) notEditable.Add(key);
                 else changes[key] = JsonValue.DeepClone(def.Default);
             }
@@ -265,6 +268,8 @@ namespace McvsOffline.Server.Services.Admin
         /// <summary>The write pipeline of §4.4 (steps 1-6): all or nothing.</summary>
         private HttpResponse Apply(Dictionary<string, object> changes, Dictionary<string, object> body)
         {
+            // Build 40: the platform's definitions (SettingsSchema.ForPlatform), read before the lock (the host's Describe).
+            string platform = Platform();
             lock (writeGate)
             {
                 // 1. A broken settings.json is repaired first (the page shows the repair panel).
@@ -278,7 +283,7 @@ namespace McvsOffline.Server.Services.Admin
                 var defs = new Dictionary<string, SettingDefinition>(StringComparer.Ordinal);
                 foreach (var kv in changes)
                 {
-                    SettingDefinition found = SettingsSchema.Find(kv.Key) ?? SettingsSchema.FindResetOnly(kv.Key, kv.Value);
+                    SettingDefinition found = SettingsSchema.FindFor(kv.Key, platform) ?? SettingsSchema.FindResetOnly(kv.Key, kv.Value);
                     if (found == null) notEditable.Add(kv.Key);
                     else defs[kv.Key] = found;
                 }
@@ -461,6 +466,13 @@ namespace McvsOffline.Server.Services.Admin
                 warnings.Add("The backup failed (" + ex.Message + "); the change was saved anyway.");
                 return null;
             }
+        }
+
+        /// <summary>Build 40: the host's platform (<c>AdminHostInfo.Platform</c>), or null without a host.</summary>
+        private string Platform()
+        {
+            AdminHostInfo host = api.DescribeHost();
+            return host == null ? null : host.Platform;
         }
 
         /// <summary>Build 39: a reset-only physics key's definition (its default is what a reset writes), or null.</summary>

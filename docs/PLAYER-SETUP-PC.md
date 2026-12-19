@@ -220,10 +220,12 @@ exception while you have not fought again), and on "normal" there are at most 3 
 kills you, for a bug report; since build 38 **Dynamic bots** off turns it off too); each applies at the next start. Since
 build 38 the bot spawn's three speedups (**Faster bot spawn**, **Lighter bot profiles**, **Quicker bot operator unlock**)
 are one switch of their own, **Faster match start** (Gameplay, on), and no longer part of **Dynamic bots**. Since build 39
-Settings › Bot behaviour › Match loading also has two **experimental** rows, off by default, for a comparison in a bug report
-(**Apply a new bot's CRM cells once**, `embedded.crm.batchNewDatabase`; **Find server cell rows through an index**,
+Settings › Bot behaviour › Match loading also has two **experimental** rows, off by default
+(**Apply new tables' CRM cells once**, `embedded.crm.batchNewDatabase`; **Find server cell rows through an index**,
 `embedded.crm.indexedApply`; patch `crmtables`, the same on Steam); Faster match start does not turn them on, and the
-`bots: CloseRoom` line times the work they change either way. The log gets one `[game] bots: emotes match N: ...` line at the
+`bots: CloseRoom` line times the work they change either way. Build 40 turns them on by default on Android only, after a
+tester's comparison on a phone; on PC they stay off, because nobody has tried them on PC yet (nothing in your settings is
+changed). Since build 40 the log gets a short CRM fingerprint of each new design database at the start. The log gets one `[game] bots: emotes match N: ...` line at the
 end of a match (counts only). The patch edits `Game.dll`, which the install already redirects. Not tried on Windows yet.
 
 **Lighter bot profiles (build 36).** The `botloadout` patch (in the default set, the 28th; it needs `botspawn`) makes each

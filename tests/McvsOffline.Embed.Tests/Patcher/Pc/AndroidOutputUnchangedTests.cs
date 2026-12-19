@@ -83,11 +83,14 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// Database.OnTableLoaded (the CRM apply timed), Database.Table.ApplyCRMTableChanges (the row lookup through
         /// McvsCrmTables.RowFor) and PerUserDatabase.GetDatabase (DatabaseLoaded through McvsCrmTables.RaiseLoaded), adds the batch's
         /// fields and McvsFlushBatch to Database and its branch at the start of the Changer setter, and imports seven more
-        /// GameDataHooks members: all three values moved (build 31-38: 43210ccf…, b80dbf8b…, 6172f3e6…).
+        /// GameDataHooks members: all three values moved (build 31-38: 43210ccf…, b80dbf8b…, 6172f3e6…). Build 40: the helper's
+        /// <c>McvsCrmTables.RaiseLoaded</c> (not a game method) ends both its paths with a call of the latched <c>Loaded</c>
+        /// (GameDataHooks.CrmDatabaseLoaded: a new per-user database's CRM fingerprint after its handlers), one more import: all three
+        /// values moved again (build 39: 2fa0eb1e…, 19a5baf0…, 9acfe3be…).
         /// </summary>
         private static readonly Dictionary<string, string[]> Build31 = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Gameloft.Engine.dll"] = new[] { "2fa0eb1e59e3005cd032992621d843b9b2329339a18d5bd4c92729bd679344d9", "19a5baf0b245f2cfd9a55d75f15cf6322569fed4097592460163dfdd58a9ceed", "9acfe3bed355d632e31dfe0c80b1a07a3f65374ba202e6ff0887ab9a7bd26f9c" },
+            ["Gameloft.Engine.dll"] = new[] { "fd7179035630457f1b1e258b9f62c93db9005666cb5776072af79c486ba77a64", "2bd0d9baf8f536e436165245c25c52df928cc7992176f625ee52219dde29a266", "cafb57ab676cdab8e9a9a7330cb0b54016859b33d98d5b395ccea12d196fade6" },
         };
 
         /// <summary>Build 32: Gameloft.Templates.dll patched by 'templates' (the other files equal <see cref="Build31"/>/<see cref="Build30"/>/...).</summary>

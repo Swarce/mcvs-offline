@@ -23,7 +23,7 @@
          informational version of every tool (the PC kit, the patcher), and it must equal McvsVersion.Build in
          server/Core/McvsConstants.cs (a test checks both). -->
     <Version>0.1.0</Version>
-    <McvsBuild>39</McvsBuild>
+    <McvsBuild>40</McvsBuild>
     <InformationalVersion>$(McvsBuild)</InformationalVersion>
     <Product>MCVS Encore</Product>
     <Company>MCVS Encore contributors</Company>

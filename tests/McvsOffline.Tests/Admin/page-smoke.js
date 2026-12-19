@@ -889,29 +889,35 @@ async function fullRun(url, jar, mode, fx) {
         'run 1: Faster match start at Custom with the lighter profiles off shows no note (' + p.text('feat-fasterMatchStart').slice(0, 200) + ')');
   await p.tap('settings-discard');
   check(/No changes/.test(p.text('settings-dirty')), 'run 1: Discard after the lighter profiles left changes');
-  // Build 39: Match loading has the two experimental rows, marked, off; Faster match start neither drives nor counts them.
+  // Build 39: Match loading has the two CRM rows; Faster match start neither drives nor counts them. Build 40: the fixtures serve
+  // them as Android does (on by default, no "Experimental" badge); the live standalone server has no platform, so the PC's
+  // definition (off, marked "Experimental").
+  const crmOn = mode === 'fixtures';
+  const crmState = crmOn ? 'true' : 'false', crmFlipped = crmOn ? 'false' : 'true';
   await p.tap('tab-bots');
   for (const key of ['embedded.crm.batchNewDatabase', 'embedded.crm.indexedApply']) {
     const id = 'set-' + key.replace(/\./g, '-');
     const row = p.el('row-' + key.replace(/\./g, '-'));
-    check(row && /Experimental/.test(textOf(row)) && checked(p, id) === 'false', 'run 1: Match loading has no off experimental row for ' + key);
-    check(row && !/\bdim\b/.test(row.attr('class') || ''), 'run 1: the experimental row ' + key + ' is dimmed');
+    check(row && /Experimental/.test(textOf(row)) === !crmOn && checked(p, id) === crmState,
+          'run 1: Match loading has no ' + (crmOn ? 'on row without the Experimental badge' : 'off experimental row') + ' for ' + key);
+    check(row && !/\bdim\b/.test(row.attr('class') || ''), 'run 1: the CRM row ' + key + ' is dimmed');
   }
-  check(/Match loading/.test(p.text('sec-bots-loading')) && /Experimental/.test(p.text('sec-bots-loading')), 'run 1: the experimental rows are not in Bot behaviour › Match loading');
+  check(/Match loading/.test(p.text('sec-bots-loading')) && /Experimental/.test(p.text('sec-bots-loading')) === !crmOn,
+        'run 1: the CRM rows in Bot behaviour › Match loading are ' + (crmOn ? 'marked Experimental' : 'not marked Experimental'));
   await p.tap('set-embedded-crm-batchNewDatabase');
-  check(checked(p, 'set-embedded-crm-batchNewDatabase') === 'true', 'run 1: the batch row did not turn on');
+  check(checked(p, 'set-embedded-crm-batchNewDatabase') === crmFlipped, 'run 1: the batch row did not change');
   await p.tap('tab-gameplay');
   check(checked(p, 'sw-fasterMatchStart') === 'true' && !/Unsaved/.test(p.text('feat-fasterMatchStart')),
-        'run 1: an experimental row changed Faster match start (' + checked(p, 'sw-fasterMatchStart') + ', ' + p.text('feat-fasterMatchStart').slice(0, 160) + ')');
+        'run 1: a CRM row changed Faster match start (' + checked(p, 'sw-fasterMatchStart') + ', ' + p.text('feat-fasterMatchStart').slice(0, 160) + ')');
   await p.tap('sw-fasterMatchStart');
   await p.tap('sw-fasterMatchStart');
   check(checked(p, 'sw-fasterMatchStart') === 'true' && /^1 unsaved change/.test(p.text('settings-dirty')),
-        'run 1: Faster match start off and on touched the experimental rows (' + p.text('settings-dirty') + ')');
+        'run 1: Faster match start off and on touched the CRM rows (' + p.text('settings-dirty') + ')');
   await p.tap('tab-bots');
-  check(checked(p, 'set-embedded-crm-batchNewDatabase') === 'true' && checked(p, 'set-embedded-crm-indexedApply') === 'false',
-        'run 1: Faster match start off and on changed the experimental rows');
+  check(checked(p, 'set-embedded-crm-batchNewDatabase') === crmFlipped && checked(p, 'set-embedded-crm-indexedApply') === crmState,
+        'run 1: Faster match start off and on changed the CRM rows');
   await p.tap('settings-discard');
-  check(/No changes/.test(p.text('settings-dirty')), 'run 1: Discard after the experimental row left changes');
+  check(/No changes/.test(p.text('settings-dirty')), 'run 1: Discard after the CRM row left changes');
   await p.tap('tab-gameplay');
 
   // The Back guard on a plain switch, then Save.
@@ -1287,6 +1293,13 @@ async function windowsRun(fx) {
   await p.tap('nav-more');
   await p.tap('action-files');
   check(p.isShown('action-files-body') && !/adb /.test(p.text('action-files-body')), 'run 4b: "Where are my files" shows adb commands');
+  // Build 40: on PC the two CRM rows keep the "Experimental" badge (off by default, untested on PC).
+  await p.tap('nav-settings');
+  await p.tap('tab-bots');
+  for (const key of ['embedded.crm.batchNewDatabase', 'embedded.crm.indexedApply']) {
+    const row = p.el('row-' + key.replace(/\./g, '-'));
+    check(row && /Experimental/.test(textOf(row)) && /untested on PC/.test(textOf(row)), 'run 4b: the PC row ' + key + ' has no Experimental badge or PC summary');
+  }
   check(p.pageErrorsShown() === null, 'run 4b: page errors: ' + p.pageErrorsShown());
   p.close();
   fx.state.platform = 'android';
@@ -1466,9 +1479,10 @@ function schema() {
       k('embedded.bots.emoteProbe', 'Bot emote test', 'bool', false, 'restart'),
       k('embedded.bots.fastSpawn', 'Faster bot spawn', 'bool', true, 'restart'),
       k('embedded.bots.generatedProfile', 'Lighter bot profiles', 'bool', true, 'restart'),
-      // Build 39: two experimental A/B rows in Match loading, no master's members.
-      k('embedded.crm.batchNewDatabase', "Apply a new bot's CRM cells once", 'bool', false, 'restart', { experimental: true }),
-      k('embedded.crm.indexedApply', 'Find server cell rows through an index', 'bool', false, 'restart', { experimental: true }),
+      // Build 39: two CRM rows in Match loading, no master's members. Build 40: as Android serves them (on by default, no
+      // "Experimental" badge); the PC's copy (off, experimental) comes from crmForPlatform when the fixture's platform is windows.
+      k('embedded.crm.batchNewDatabase', "Apply new tables' CRM cells once", 'bool', true, 'restart', { summary: 'On by default: a new table copy gets its server cells once.' }),
+      k('embedded.crm.indexedApply', 'Find server cell rows through an index', 'bool', true, 'restart', { summary: 'On by default: server cells find their table rows through an index.' }),
     ] },
     { id: 'graphics', label: 'Graphics', keys: [
       k('hd.enabled', 'HD textures', 'bool', true, 'restart'),
@@ -1601,11 +1615,14 @@ function startFixtures(html) {
     res.end(JSON.stringify(body));
   };
   const error = (res, status, code, message, details) => json(res, status, Object.assign({ error: code, message }, details ? { details } : {}));
+  // Build 40: the PC's copy of the two CRM rows (SettingsSchema.ForPlatform: off and experimental everywhere but Android).
+  const crmForPlatform = (k) => state.platform === 'windows' && /^embedded\.crm\./.test(k.key)
+    ? { default: false, experimental: true, summary: 'Experimental, off (untested on PC): ' + k.label + '.' } : {};
   const restartPending = () => Object.keys(keys).filter((k) => keys[k].apply === 'restart' && keys[k].editable && state.values[k] !== state.boot[k]);
   const settingsBody = () => ({
     file: '/data/McvsOffline/settings.json', fallback: state.fallback, error: state.fallback ? 'Unexpected character at line 4, column 3' : null,
     fingerprint: '512:638000000000000000', restartPending: restartPending(),
-    groups: groups.map((g) => ({ id: g.id, label: g.label, keys: g.keys.map((k) => Object.assign({}, k, k.editable ? { value: state.values[k.key] } : {},
+    groups: groups.map((g) => ({ id: g.id, label: g.label, keys: g.keys.map((k) => Object.assign({}, k, crmForPlatform(k), k.editable ? { value: state.values[k.key] } : {},
       k.key === 'embedded.physics.serverMultithreaded' ? { value: state.physicsServer } : {})) })),
     presets: [
       { id: 'standard', label: 'Standard', values: { 'economy.versusCoinsMultiplier': 1, 'economy.creditsMultiplier': 1, 'economy.xpMultiplier': 1, 'economy.priceMultiplier': 1, 'crm.dailyCapMultiplier': 1 } },

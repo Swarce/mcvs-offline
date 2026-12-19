@@ -15,7 +15,7 @@ namespace McvsOffline.Server.Core
     public static class McvsVersion
     {
         /// <summary>The build number (docs/STATUS.md "build N"), bumped for every build handed to a device test.</summary>
-        public const string Build = "39";
+        public const string Build = "40";
 
         /// <summary>
         /// The machine version: the build number (GET /, the Server header, save bundles' <c>server.version</c>, the PC install

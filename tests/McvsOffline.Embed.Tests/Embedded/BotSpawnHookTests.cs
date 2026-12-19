@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -197,7 +198,8 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains(", BalanceTeams ", line);
             Assert.Contains("; inside these: CRM table restores 0 (0.0 ms), CRM file parses 0 (0.0 ms); CRM applies 0 full (0.0 ms; 0 cells, 0 rows walked, 0 cells by index), " +
                             "changer sets 0 (0 other cells: the game reloads, 0 the same cells: kept), new per-user databases 0 (batched 0, not batched 0), per bot 0.0 applies (0.0 ms), " +
-                            "0 cells, 0 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; GC gen0 +", line);
+                            "0 cells, 0 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; CRM fingerprints of the bots: only in the " +
+                            "diagnostics mode; GC gen0 +", line);
             Assert.Contains(" during it; a bot ", line);
             Assert.Contains(" on average, the slowest bot 3 (", line);
             Assert.EndsWith("(patch 'botspawn')", line);
@@ -432,12 +434,63 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains("; CRM applies 4 full (", line);
             Assert.Contains(" ms; 8 cells, 56 rows walked, 0 cells by index), changer sets 0 (0 other cells: the game reloads, 0 the same cells: kept), " +
                             "new per-user databases 2 (batched 0, not batched 0), per bot 2.0 applies (", line);
-            Assert.Contains("), 4 cells, 28 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; GC gen0 +", line);
+            Assert.Contains("), 4 cells, 28 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; CRM fingerprints of the " +
+                            "bots: only in the diagnostics mode; GC gen0 +", line);
             lock (lines) Assert.DoesNotContain(lines, l => l.StartsWith("crm tables: CloseRoom ", StringComparison.Ordinal));   // no line was dropped
             string status = GameDataHooks.Describe();
             Assert.Contains("; crm applies: 5 full (", status);
             Assert.Contains("10 cells looked up, 70 rows walked, 0 cells by index (0 index maps); changer sets 0; new per-user databases 2, batches 0 " +
                             "(0 changer sets stored, 0 ended early), not batched 0; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false", status);
+        }
+
+        /// <summary>
+        /// Build 40: with the bots' fingerprints on (the diagnostics mode) each bot's new per-user database is hashed after its handlers
+        /// and the room's line lists, per kind, the distinct fingerprints and how many bots share each, with their cost; no line per
+        /// database inside the room; off (outside the diagnostics mode) they are counted as not hashed. The status counts both.
+        /// </summary>
+        [Fact]
+        public void TheRoomLineHasTheBotsCrmFingerprintsPerKindInTheDiagnosticsMode()
+        {
+            GameDataHooks.ConfigureCrmFingerprints(true);
+            try
+            {
+                Mark(BotSpawnPatch.MarkRoomBegin);
+                Mark(BotSpawnPatch.MarkLoop);
+                for (int b = 0; b < 3; b++)
+                {
+                    int bot = b;
+                    Bot(b == 0, null, () =>
+                    {
+                        var meta = new GameDataHooksTests.PrintDatabase();
+                        meta.Tables["Weapons"] = new GameDataHooksTests.Table { Fields = new[] { "Id" }, Rows = new[] { new object[] { bot == 2 ? "odd" : "rifle" } } };
+                        meta.Changer = new GameDataHooksTests.Changer();
+                        meta.Changer.TableChangers.Add(new GameDataHooksTests.TableChanger { TableName = "Weapons" });
+                        GameDataHooks.CrmDatabaseLoaded(meta);
+                        GameDataHooks.CrmDatabaseLoaded(new GameDataHooksTests.PrintDatabase { File = "Design/MCVS_AI.xlsx" });
+                    });
+                }
+                Mark(BotSpawnPatch.MarkBalance);
+                Mark(BotSpawnPatch.MarkRoomEnd);
+                string line = RoomLine();
+                Assert.Matches(new Regex(@"; CRM fingerprints \(6 databases, \d+\.\d ms, 3 cells hashed\): MCVS_Meta 2 different: [0-9a-f]{8} \(2 bots\), " +
+                                         @"[0-9a-f]{8} \(1 bot\), MCVS_AI [0-9a-f]{8} \(3 bots\); GC gen0 \+"), line);
+                lock (lines) Assert.DoesNotContain(lines, l => l.Contains("CRM fingerprint ") && l.StartsWith("crm tables: ", StringComparison.Ordinal));
+                Assert.Contains("; crm fingerprints: 6 (0 outside bot rooms, 6 in them), ", GameDataHooks.Describe());
+                // Outside the diagnostics mode: not hashed in a room, counted.
+                lock (lines) lines.Clear();
+                GameDataHooks.ConfigureCrmFingerprints(false);
+                Mark(BotSpawnPatch.MarkRoomBegin);
+                Mark(BotSpawnPatch.MarkLoop);
+                Bot(true, null, () => GameDataHooks.CrmDatabaseLoaded(new GameDataHooksTests.PrintDatabase()));
+                Mark(BotSpawnPatch.MarkBalance);
+                Mark(BotSpawnPatch.MarkRoomEnd);
+                Assert.Contains("; CRM fingerprints of the bots: only in the diagnostics mode; GC gen0 +", RoomLine());
+                Assert.Contains("; crm fingerprints: 6 (0 outside bot rooms, 6 in them, 1 bot databases not hashed: only in the diagnostics mode), ", GameDataHooks.Describe());
+            }
+            finally
+            {
+                GameDataHooks.ConfigureCrmFingerprints(false);
+            }
         }
 
         /// <summary>
