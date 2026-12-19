@@ -113,7 +113,7 @@ namespace McvsOffline.Embed.Tests.Embedded
 
                 Assert.Equal(1, GameDataHooks.CrmReloadsSkipped);
                 Assert.Equal(6, GameDataHooks.CrmReloadsKept);
-                Assert.StartsWith("data hooks: crm tables 1 reloads skipped (same cells), 6 reloaded (other cells), compare total ", GameDataHooks.Describe());
+                Assert.StartsWith("data hooks: crm tables 1 reload skipped (same cells), 6 reloaded (other cells), compare total ", GameDataHooks.Describe());
             }
             finally
             {

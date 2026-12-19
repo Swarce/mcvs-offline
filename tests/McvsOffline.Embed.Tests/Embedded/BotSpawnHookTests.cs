@@ -197,7 +197,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains(", the loop itself (Bots.Count) ", line);
             Assert.Contains(", BalanceTeams ", line);
             Assert.Contains("; inside these: CRM table restores 0 (0.0 ms), CRM file parses 0 (0.0 ms); CRM applies 0 full (0.0 ms; 0 cells, 0 rows walked, 0 cells by index), " +
-                            "changer sets 0 (0 other cells: the game reloads, 0 the same cells: kept), new per-user databases 0 (batched 0, not batched 0), per bot 0.0 applies (0.0 ms), " +
+                            "changer sets applied 0 (0 other cells: the game reloads, 0 the same cells: kept), new per-user databases 0 (batched 0, not batched 0), per bot 0.0 applies (0.0 ms), " +
                             "0 cells, 0 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; CRM fingerprints of the bots: only in the " +
                             "diagnostics mode; GC gen0 +", line);
             Assert.Contains(" during it; a bot ", line);
@@ -432,15 +432,15 @@ namespace McvsOffline.Embed.Tests.Embedded
             Mark(BotSpawnPatch.MarkRoomEnd);
             string line = RoomLine();
             Assert.Contains("; CRM applies 4 full (", line);
-            Assert.Contains(" ms; 8 cells, 56 rows walked, 0 cells by index), changer sets 0 (0 other cells: the game reloads, 0 the same cells: kept), " +
+            Assert.Contains(" ms; 8 cells, 56 rows walked, 0 cells by index), changer sets applied 0 (0 other cells: the game reloads, 0 the same cells: kept), " +
                             "new per-user databases 2 (batched 0, not batched 0), per bot 2.0 applies (", line);
             Assert.Contains("), 4 cells, 28 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; CRM fingerprints of the " +
                             "bots: only in the diagnostics mode; GC gen0 +", line);
             lock (lines) Assert.DoesNotContain(lines, l => l.StartsWith("crm tables: CloseRoom ", StringComparison.Ordinal));   // no line was dropped
             string status = GameDataHooks.Describe();
             Assert.Contains("; crm applies: 5 full (", status);
-            Assert.Contains("10 cells looked up, 70 rows walked, 0 cells by index (0 index maps); changer sets 0; new per-user databases 2, batches 0 " +
-                            "(0 changer sets stored, 0 ended early), not batched 0; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false", status);
+            Assert.Contains("10 cells looked up, 70 rows walked, 0 cells by index (0 index maps); changer sets applied 0; new per-user databases 2, batches 0 " +
+                            "(0 changer sets stored by the batch, 0 ended early), not batched 0; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false", status);
         }
 
         /// <summary>
@@ -519,12 +519,37 @@ namespace McvsOffline.Embed.Tests.Embedded
             Mark(BotSpawnPatch.MarkBotEnd);
             Mark(BotSpawnPatch.MarkRoomEnd);
             string line = RoomLine();
-            Assert.Contains("changer sets 6 (5 other cells: the game reloads, 1 the same cells: kept)", line);
+            Assert.Contains("changer sets applied 6 (5 other cells: the game reloads, 1 the same cells: kept)", line);
             string summary;
             lock (lines) summary = Assert.Single(lines, l => l.StartsWith("crm tables: CloseRoom 1: ", StringComparison.Ordinal));
-            Assert.StartsWith("crm tables: CloseRoom 1: 4 lines not written (the per-start limits: 40 changer lines, 80 file lines); this room: CRM table restores 0 (0.0 ms), " +
+            Assert.StartsWith("crm tables: CloseRoom 1: 4 lines not written (the per-start limits: 40 changer lines, 80 file lines, 20 batch lines); this room: CRM table restores 0 (0.0 ms), " +
                               "CRM file parses 0 (0.0 ms); CRM applies 0 full", summary);
-            Assert.Contains("changer sets 6 (5 other cells: the game reloads, 1 the same cells: kept)", summary);
+            Assert.Contains("changer sets applied 6 (5 other cells: the game reloads, 1 the same cells: kept)", summary);
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.4 and 6.5: rooms 2 and 3 had no batch lines and no "not written" summary, and the
+        /// room line's "changer sets 0" stood next to "84 changer sets stored"): batch lines past their limit count on the room's
+        /// summary (and the status line's "lines not written" outside a room); the room line says applied, then stored by the batch.
+        /// </summary>
+        [Fact]
+        public void BatchLinesPastTheLimitAreCountedAndTheRoomLineNamesTheStoredSets()
+        {
+            var db = new GameDataHooksTests.Database();
+            for (int i = 0; i < GameDataHooks.CrmBatchLineLimit - 1; i++) GameDataHooks.CrmBatchEnd(db, 4, true, false);   // before the room
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkBotBegin);
+            for (int i = 0; i < 3; i++) GameDataHooks.CrmBatchEnd(db, 4, true, false);                                   // 1 written, 2 not
+            Mark(BotSpawnPatch.MarkBotEnd);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            string line = RoomLine();
+            Assert.Contains("changer sets applied 0 (0 other cells: the game reloads, 0 the same cells: kept); 12 stored by the batch, new per-user databases 0 " +
+                            "(batched 3, not batched 0)", line);
+            string summary;
+            lock (lines) summary = Assert.Single(lines, l => l.StartsWith("crm tables: CloseRoom 1: ", StringComparison.Ordinal));
+            Assert.StartsWith("crm tables: CloseRoom 1: 2 lines not written (the per-start limits: 40 changer lines, 80 file lines, 20 batch lines)", summary);
+            GameDataHooks.CrmBatchEnd(db, 4, true, false);                                                               // after the room
+            Assert.Contains("; lines not written (their per-start limits reached): crm batch 3 (at most 20)", GameDataHooks.Describe());
         }
 
         /// <summary>

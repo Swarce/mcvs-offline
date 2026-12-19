@@ -303,8 +303,8 @@ namespace McvsOffline
                 else
                 {
                     Info("crm tables: " + file + (difference == null
-                             ? " got the same CRM cells again (" + a.Count.ToString(CultureInfo.InvariantCulture) + " tables, " +
-                               cells.ToString(CultureInfo.InvariantCulture) + " cells): kept, no reload from disk"
+                             ? " got the same CRM cells again (" + CountOf(a.Count, "table") + ", " +
+                               CountOf(cells, "cell") + "): kept, no reload from disk"
                              : " got other CRM cells (" + difference + "): the game reloads it") +
                          " (compared in " + Ms(ticks) + ")");
                 }
@@ -428,8 +428,8 @@ namespace McvsOffline
                 }
                 else
                 {
-                    Info("crm tables: " + path + " restored from memory (" + count.ToString(CultureInfo.InvariantCulture) + " tables, " +
-                         kept.RowCount.ToString(CultureInfo.InvariantCulture) + " rows) in " + Ms(ticks) + ", no read from disk");
+                    Info("crm tables: " + path + " restored from memory (" + CountOf(count, "table") + ", " +
+                         CountOf(kept.RowCount, "row") + ") in " + Ms(ticks) + ", no read from disk");
                 }
                 return true;
             }
@@ -481,9 +481,8 @@ namespace McvsOffline
                             {
                                 if (!keptFiles.ContainsKey(path) && keptFiles.Count < KeptFilesLimit) keptFiles[path] = file;
                             }
-                            kept = "its rows are kept in memory for the next loads (" + file.Names.Length.ToString(CultureInfo.InvariantCulture) +
-                                   " tables, " + file.RowCount.ToString(CultureInfo.InvariantCulture) + " rows, " +
-                                   file.CellCount.ToString(CultureInfo.InvariantCulture) + " cells)";
+                            kept = "its rows are kept in memory for the next loads (" + CountOf(file.Names.Length, "table") + ", " +
+                                   CountOf(file.RowCount, "row") + ", " + CountOf(file.CellCount, "cell") + ")";
                         }
                     }
                 }
@@ -703,6 +702,7 @@ namespace McvsOffline
                     if (InRoomThread()) roomBatchRefused++;
                     if (Interlocked.Increment(ref crmBatchLines) <= CrmBatchLineLimit)
                         Info("crm tables: " + file + ": a new per-user database's DatabaseLoaded handlers run one by one (not batched: " + refusal + ") (" + CrmBatchKey + ")");
+                    else if (InRoomThread()) roomCrmLinesDropped++;   // build 40 (report 6.4): on the room's "not written" summary
                     return false;
                 }
                 return true;
@@ -768,6 +768,12 @@ namespace McvsOffline
                          sets.ToString(CultureInfo.InvariantCulture) + (sets == 1 ? " changer set" : " changer sets") + " stored, " +
                          (stopped ? "ended early (a changer with a GamepadAimAssist table: the game's setter from there on)"
                                   : reload ? "the last changer is applied once now" : "nothing to apply (no CRM cells)") + " (" + CrmBatchKey + ")");
+                }
+                else if (InRoomThread())
+                {
+                    // Build 40 (the tester's build-39 report, 6.4: rooms 2 and 3 had no batch lines and no summary): on the room's
+                    // "not written" summary; outside a room, on the status line's "lines not written".
+                    roomCrmLinesDropped++;
                 }
             }
             catch (Exception)
@@ -1199,11 +1205,11 @@ namespace McvsOffline
                    Ms(Interlocked.Read(ref crmApplyMaxTicks)) + "), " + Interlocked.Read(ref crmCells).ToString(CultureInfo.InvariantCulture) + " cells looked up, " +
                    Interlocked.Read(ref crmRowsWalked).ToString(CultureInfo.InvariantCulture) + " rows walked, " +
                    Interlocked.Read(ref crmIndexLookups).ToString(CultureInfo.InvariantCulture) + " cells by index (" +
-                   Interlocked.Read(ref crmIndexBuilds).ToString(CultureInfo.InvariantCulture) + " index maps); changer sets " +
+                   Interlocked.Read(ref crmIndexBuilds).ToString(CultureInfo.InvariantCulture) + " index maps); changer sets applied " +
                    Interlocked.CompareExchange(ref crmSets, 0, 0).ToString(CultureInfo.InvariantCulture) + "; new per-user databases " +
                    Interlocked.CompareExchange(ref crmNewDatabases, 0, 0).ToString(CultureInfo.InvariantCulture) + ", batches " +
                    Interlocked.CompareExchange(ref crmBatches, 0, 0).ToString(CultureInfo.InvariantCulture) + " (" +
-                   Interlocked.CompareExchange(ref crmBatchDeferred, 0, 0).ToString(CultureInfo.InvariantCulture) + " changer sets stored, " +
+                   Interlocked.CompareExchange(ref crmBatchDeferred, 0, 0).ToString(CultureInfo.InvariantCulture) + " changer sets stored by the batch, " +
                    Interlocked.CompareExchange(ref crmBatchStopped, 0, 0).ToString(CultureInfo.InvariantCulture) + " ended early), not batched " +
                    Interlocked.CompareExchange(ref crmBatchRefused, 0, 0).ToString(CultureInfo.InvariantCulture) +
                    (refusal == null ? "" : " (the last: " + refusal + ")") + "; " + CrmBatchKey + " " + (crmBatchOn ? "true" : "false") + ", " +
@@ -1651,10 +1657,10 @@ namespace McvsOffline
                 string cost = fromObject == 0 ? "" : "; FromObject " + Ms(fromObject) + (toJson == 0 ? "" : ", ToString " + Ms(toJson));
                 string text = same
                     ? "its new gameProfile text is the same as the previous save's (" + Chars(current.Length) + cost + "; " + Ms(now - previousStamp) +
-                      " after the previous one): a skip of this FromObject would have kept the same text"
+                      RepeatAnchor + "): a skip of this FromObject would have kept the same text"
                     : "its new gameProfile text is not the same as the previous save's (" + Chars(current.Length) + ", the previous " + Chars(previous.Length) +
                       ", first difference at char " + FirstDifference(previous, current).ToString(CultureInfo.InvariantCulture) + cost + "; " +
-                      Ms(now - previousStamp) + " after the previous one): a skip of this FromObject would have lost a change";
+                      Ms(now - previousStamp) + RepeatAnchor + "): a skip of this FromObject would have lost a change";
                 string baseline = stale
                     ? "; the previous save's text was not the saved one yet (its POST not answered yet, or it failed), so this save compared with the older saved text (" +
                       Chars(saved == null ? -1 : saved.Length) + "); its own save checks again once the previous one is done"
@@ -1982,6 +1988,16 @@ namespace McvsOffline
         /// <see cref="ProfileLineLimit"/>): the World (TS, GS or client: <c>World.IsServer</c>, <c>World.Server.ServerType</c>), the
         /// game methods on the stack, the FromObject time, and how long after the previous one it started and from where.
         /// </summary>
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.6: the same two saves were "319.8 ms" apart on the save line and "261.4 ms" on the
+        /// repeated-save line): each line names its time anchors. The save line measures from the previous save's FromObject end to
+        /// this one's; the repeated-save line from the previous text check to this one (after FromObject and ToString).
+        /// </summary>
+        internal const string SaveAnchor = " after the previous one, from its FromObject's end to this one's";
+
+        /// <summary>Build 40: the repeated-save line's anchors (see <see cref="SaveAnchor"/>).</summary>
+        internal const string RepeatAnchor = " after the previous one's text check (from that check to this one's, after FromObject and ToString)";
+
         private static void ProfileSave(object instance, long ticks)
         {
             if (instance == null || instance.GetType().Name != "GameObject") return;
@@ -2027,7 +2043,7 @@ namespace McvsOffline
             if (closing != null) Info(closing);
             if (!line) return;
             string after = previous == null ? "the first of this start"
-                : Ms(now - previousStamp) + " after the previous one (" + previous + ")";
+                : Ms(now - previousStamp) + SaveAnchor + " (" + previous + ")";
             string what = chain.IndexOf("DoSaveProfile", StringComparison.Ordinal) >= 0 ? "save" : "TObject.FromObject(GameObject)";
             Info("profile: " + what + " in the " + world + " World, for " + (chain.Length > 0 ? chain : "?") + "; FromObject " + Ms(ticks) +
                  "; " + after);
@@ -2460,7 +2476,7 @@ namespace McvsOffline
                 kept = keptFiles.Count;
                 forgotten = filesForgotten;
             }
-            return "data hooks: crm tables " + crmSkipped.ToString(CultureInfo.InvariantCulture) + " reloads skipped (same cells), " +
+            return "data hooks: crm tables " + CountOf(crmSkipped, "reload") + " skipped (same cells), " +
                    crmChanged.ToString(CultureInfo.InvariantCulture) + " reloaded (other cells), compare total " +
                    Ms(Interlocked.Read(ref crmCompareTicks)) + "; database files " + filesParsed.ToString(CultureInfo.InvariantCulture) +
                    " parsed (" + Ms(Interlocked.Read(ref fileParseTicks)) + "), " + filesRestored.ToString(CultureInfo.InvariantCulture) +
@@ -2468,7 +2484,39 @@ namespace McvsOffline
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
                    DescribeCrmApplies() + DescribeCrmPrints() + "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
-                   DescribeNormalizeSections() + DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns();
+                   DescribeNormalizeSections() + DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns() + DescribeLinesNotWritten();
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.4: line limits that cut lines silently): "; lines not written (their per-start limits
+        /// reached): crm batch 5 (at most 20), …" for every limit of these hooks that left lines out, "" when none did.
+        /// </summary>
+        internal static string DescribeLinesNotWritten()
+        {
+            var sb = new System.Text.StringBuilder();
+            NotWrittenPart(sb, "crm changer", crmLines, CrmLineLimit);
+            NotWrittenPart(sb, "crm file", fileLines, FileLineLimit);
+            NotWrittenPart(sb, "crm batch", crmBatchLines, CrmBatchLineLimit);
+            NotWrittenPart(sb, "crm fingerprint", crmPrintLines, CrmFingerprintLineLimit);
+            NotWrittenPart(sb, "template", templateLines, TemplateLineLimit);
+            NotWrittenPart(sb, "profile", profileLines, ProfileLineLimit);
+            NotWrittenPart(sb, "autosave", autoSaveLines, AutoSaveLineLimit);
+            NotWrittenPart(sb, "fastsave", fastLines, FastSaveLineLimit);
+            NotWrittenPart(sb, "save parameters", paramsLines, LogParametersLineLimit);
+            NotWrittenPart(sb, "repeated save", repeatLines, RepeatSaveLineLimit);
+            NotWrittenPart(sb, "match-end reuse", reuseLines, ReuseLineLimit);
+            NotWrittenPart(sb, "slow bot", slowBotLines, SlowBotLineLimit);
+            NotWrittenPart(sb, "bot room", botRoomLines, BotRoomLineLimit);
+            return sb.Length == 0 ? "" : "; lines not written (their per-start limits reached): " + sb;
+        }
+
+        private static void NotWrittenPart(System.Text.StringBuilder sb, string what, int counted, int limit)
+        {
+            int dropped = counted - limit;
+            if (dropped <= 0) return;
+            if (sb.Length > 0) sb.Append(", ");
+            sb.Append(what).Append(' ').Append(dropped.ToString(CultureInfo.InvariantCulture)).Append(" (at most ")
+              .Append(limit.ToString(CultureInfo.InvariantCulture)).Append(')');
         }
 
         /// <summary>"; templates: none read (no 'templates' patch)" or "; templates: 412 read (...)".</summary>
@@ -2760,6 +2808,18 @@ namespace McvsOffline
         /// </summary>
         public static bool SpawnRoomActive { get { return roomActive; } }
 
+        private static int roomsFinished;     // build 40: rooms whose line was started (FinishRoom), any thread reads it
+        private static long roomFinishedAt;   // build 40: the last FinishRoom's Stopwatch timestamp
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.3): how many rooms ended so far and when the last one did (a Stopwatch timestamp);
+        /// the hitch dump's line says whether the dump completed inside the room it began in. Any thread.
+        /// </summary>
+        public static int SpawnRoomsFinished { get { return Volatile.Read(ref roomsFinished); } }
+
+        /// <summary>Build 40: the Stopwatch timestamp of the last room's end (0: none yet). Any thread.</summary>
+        public static long SpawnRoomFinishedAt { get { return Interlocked.Read(ref roomFinishedAt); } }
+
         /// <summary>
         /// Build 36 part 4: the number of the room whose bot spawns run on this thread, 0 outside one (patch 'botloadout' checks
         /// DefaultProfile.tx and takes the player's summary once per room).
@@ -2949,6 +3009,8 @@ namespace McvsOffline
         private static void FinishRoom(long end, string unended)
         {
             roomActive = false;
+            Interlocked.Exchange(ref roomFinishedAt, Stopwatch.GetTimestamp());
+            Interlocked.Increment(ref roomsFinished);
             string profilePart = null;
             try
             {
@@ -2998,7 +3060,8 @@ namespace McvsOffline
             {
                 Info("crm tables: CloseRoom " + roomNumber.ToString(CultureInfo.InvariantCulture) + ": " + roomCrmLinesDropped.ToString(CultureInfo.InvariantCulture) +
                      (roomCrmLinesDropped == 1 ? " line" : " lines") + " not written (the per-start limits: " + CrmLineLimit.ToString(CultureInfo.InvariantCulture) +
-                     " changer lines, " + FileLineLimit.ToString(CultureInfo.InvariantCulture) + " file lines); this room: CRM table restores " +
+                     " changer lines, " + FileLineLimit.ToString(CultureInfo.InvariantCulture) + " file lines, " + CrmBatchLineLimit.ToString(CultureInfo.InvariantCulture) +
+                     " batch lines); this room: CRM table restores " +
                      roomCrmRestores.ToString(CultureInfo.InvariantCulture) + " (" + Ms(roomCrmRestoreTicks) + "), CRM file parses " +
                      roomCrmParses.ToString(CultureInfo.InvariantCulture) + " (" + Ms(roomCrmParseTicks) + "); " + RoomCrmPart());
             }
@@ -3015,11 +3078,14 @@ namespace McvsOffline
             var sb = new System.Text.StringBuilder(320);
             sb.Append("CRM applies ").Append(roomApplies.ToString(CultureInfo.InvariantCulture)).Append(" full (").Append(Ms(roomApplyTicks)).Append("; ")
               .Append(roomCells.ToString(CultureInfo.InvariantCulture)).Append(" cells, ").Append(roomRowsWalked.ToString(CultureInfo.InvariantCulture))
-              .Append(" rows walked, ").Append(roomIndexLookups.ToString(CultureInfo.InvariantCulture)).Append(" cells by index), changer sets ")
+              // Build 40 (the tester's build-39 report, 6.5: "changer sets 0" next to "84 changer sets stored"): the sets the game's setter
+              // applied, then the ones the batch stored instead.
+              .Append(" rows walked, ").Append(roomIndexLookups.ToString(CultureInfo.InvariantCulture)).Append(" cells by index), changer sets applied ")
               .Append(roomCrmSets.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(roomCrmOther.ToString(CultureInfo.InvariantCulture))
-              .Append(" other cells: the game reloads, ").Append(roomCrmSame.ToString(CultureInfo.InvariantCulture)).Append(" the same cells: kept), new per-user databases ")
+              .Append(" other cells: the game reloads, ").Append(roomCrmSame.ToString(CultureInfo.InvariantCulture)).Append(" the same cells: kept)");
+            if (roomBatches > 0) sb.Append("; ").Append(roomBatchDeferred.ToString(CultureInfo.InvariantCulture)).Append(" stored by the batch");
+            sb.Append(", new per-user databases ")
               .Append(roomNewDatabases.ToString(CultureInfo.InvariantCulture)).Append(" (batched ").Append(roomBatches.ToString(CultureInfo.InvariantCulture));
-            if (roomBatches > 0) sb.Append(", ").Append(roomBatchDeferred.ToString(CultureInfo.InvariantCulture)).Append(" changer sets stored");
             sb.Append(", not batched ").Append(roomBatchRefused.ToString(CultureInfo.InvariantCulture)).Append(')');
             if (roomBots > 0)
             {
@@ -3393,6 +3459,15 @@ namespace McvsOffline
             PropertyInfo p = target.GetType().GetProperty(property, BindingFlags.Instance | BindingFlags.Public);
             if (p == null || !p.CanWrite) throw new InvalidOperationException(target.GetType().FullName + " has no settable property " + property);
             p.SetValue(target, value, null);
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.10): "1 table", "2 tables". Here, not in a shared helper: the tests compile this
+        /// file on its own as the stand-in server.
+        /// </summary>
+        private static string CountOf(long n, string one, string many = null)
+        {
+            return n.ToString(CultureInfo.InvariantCulture) + " " + (n == 1 ? one : many ?? one + "s");
         }
 
         private static string Ms(long ticks)

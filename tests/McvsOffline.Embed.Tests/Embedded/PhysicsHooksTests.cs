@@ -207,11 +207,28 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(marks + 1, GameHooks.GameThreadLongWaits);
             // The per-thread totals of the steps part agree with the summary's total (19 ms).
             string status = GameHooks.DescribePhysics();
-            var steps = System.Text.RegularExpressions.Regex.Matches(status, @"(\d+) gate waits, ([\d.]+) ms in all");
+            var steps = System.Text.RegularExpressions.Regex.Matches(status, @"(\d+) gate waits?, ([\d.]+) ms in all");
             Assert.True(steps.Count >= 2, status);
-            Assert.Contains("on the game thread 0 (held 0 ms in all, max 0.0 ms, 0 of 4 ms or more; 1 gate waits, 1 ms in all", status);
+            Assert.Contains("on the game thread 0 (held 0 ms in all, max 0.0 ms, 0 of 4 ms or more; 1 gate wait, 1 ms in all", status);
             Assert.Contains("on other threads 0 (held 0 ms in all, max 0.0 ms, 0 of 4 ms or more; 2 gate waits, 17 ms in all", status);
             GameHooks.ResetPhysicsSteps();
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.4: B's later Worlds, the GS Worlds of matches 2 and 3 among them, had no line): past
+        /// the 8 World lines of a start the status line counts the ones not written; the counts are in the right number.
+        /// </summary>
+        [Fact]
+        public void TheWorldLinesPastTheLimitAreCountedOnTheStatusLine()
+        {
+            GameHooks.ConfigurePhysics(false, true, true, GameHooks.DefaultStepGateTimeoutMs);
+            for (int i = 0; i < GameHooks.PhysicsWorldLineLimit + 3; i++) GameHooks.PhysicsMultithreading(headless: false, requested: true);
+            string status = GameHooks.DescribePhysics();
+            var built = System.Text.RegularExpressions.Regex.Match(status, @"physics: (\d+) Havok worlds built \(");
+            Assert.True(built.Success, status);
+            int worlds = int.Parse(built.Groups[1].Value);
+            Assert.True(worlds >= GameHooks.PhysicsWorldLineLimit + 3, status);
+            Assert.Contains(" multithreaded; " + (worlds - GameHooks.PhysicsWorldLineLimit) + " more 'physics: … World #' lines not written (at most 8 per start)), step gate ", status);
         }
 
         [Fact]
@@ -451,7 +468,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(releaser.Join(5000));
             }
             System.Text.RegularExpressions.Match game = System.Text.RegularExpressions.Regex.Match(GameHooks.DescribePhysics(),
-                @"steps on the game thread 1 \(held [^;]+; 1 gate waits, (\d+) ms in all, max (\d+)\.\d ms\), on other threads 1 \(held [^;]+; 0 gate waits");
+                @"steps on the game thread 1 \(held [^;]+; 1 gate wait, (\d+) ms in all, max (\d+)\.\d ms\), on other threads 1 \(held [^;]+; 0 gate waits");
             Assert.True(game.Success, GameHooks.DescribePhysics());
             Assert.InRange(int.Parse(game.Groups[1].Value), 40, 5000);
         }

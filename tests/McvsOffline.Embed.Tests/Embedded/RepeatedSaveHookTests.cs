@@ -104,7 +104,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string line = Assert.Single(Repeats(lines));
                 Assert.StartsWith("profile: repeated save in the GS World: its new gameProfile text is the same as the previous save's (70100 chars; FromObject 1", line);
                 Assert.Contains(" ms, ToString 11", line);
-                Assert.Contains(" after the previous one): a skip of this FromObject would have kept the same text; the previous save's text was not the saved one yet " +
+                Assert.Contains(" after the previous one's text check (from that check to this one's, after FromObject and ToString)): a skip of this FromObject would have kept the same text; the previous save's text was not the saved one yet " +
                                 "(its POST not answered yet, or it failed), so this save compared with the older saved text (70000 chars); its own save checks again " +
                                 "once the previous one is done (diagnostic only: nothing is skipped)", line);
                 // The match-over POST answered (SavedProfileString is its text): the CloseConnection save's own check finds the same
@@ -317,7 +317,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(0, GameDataHooks.ProfileModified(section, pause, again));
                 string same = Assert.Single(Repeats(lines));
                 Assert.StartsWith("profile: repeated save: its new gameProfile text is the same as the previous save's (70005 chars; ", same);
-                Assert.EndsWith(" after the previous one): a skip of this FromObject would have kept the same text; the previous save's text was already the saved " +
+                Assert.EndsWith(" after the previous one's text check (from that check to this one's, after FromObject and ToString)): a skip of this FromObject would have kept the same text; the previous save's text was already the saved " +
                                 "one (diagnostic only: nothing is skipped)", same);
                 // A save checked against a stale baseline with another text (something changed in between): a skip would have lost it.
                 string next = Profile(70006, "777");

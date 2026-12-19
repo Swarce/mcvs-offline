@@ -442,20 +442,125 @@ namespace McvsOffline.Embedded.Diagnostics
         {
             if (string.IsNullOrEmpty(text)) return 0;
             var thread = new List<string>();
+            var skippedNames = new Dictionary<string, int[]>(StringComparer.Ordinal);   // name -> { blocks, blocks with no managed frame }
+            var order = new List<string>();
             int skipped = 0;
+            bool gameThreadShown = false;
+            Action take = () =>
+            {
+                if (thread.Count == 0) return;
+                if (EmitThread(emit, thread, managedThreads))
+                {
+                    if (IsGameThreadBlock(thread)) gameThreadShown = true;
+                }
+                else if (IsThreadBlock(thread))
+                {
+                    skipped++;
+                    string name = BlockName(thread[0]);
+                    int[] counts;
+                    if (!skippedNames.TryGetValue(name, out counts))
+                    {
+                        counts = new int[2];
+                        skippedNames[name] = counts;
+                        order.Add(name);
+                    }
+                    counts[0]++;
+                    if (!HasManagedFrame(thread)) counts[1]++;
+                }
+            };
             foreach (string line in text.Split(new[] { '\n' }, StringSplitOptions.None))
             {
                 if (line.StartsWith("\"", StringComparison.Ordinal) && thread.Count > 0)
                 {
-                    if (!EmitThread(emit, thread, managedThreads) && IsThreadBlock(thread)) skipped++;
+                    take();
                     thread.Clear();
                 }
                 if (line.Length > 0) thread.Add(line);
             }
-            if (thread.Count > 0 && !EmitThread(emit, thread, managedThreads) && IsThreadBlock(thread)) skipped++;
+            take();
             if (managedThreads != null)
-                Emit(emit, "[threaddump] " + Str(skipped) + " other thread blocks are only in " + path + "\n");
+                Emit(emit, "[threaddump] " + Str(skipped) + (skipped == 1 ? " other thread block is" : " other thread blocks are") + " only in " + path +
+                           SkippedPart(skippedNames, order, gameThreadShown) + "\n");
             return skipped;
+        }
+
+        /// <summary>At most this many thread names on the closing line of a filtered emit (build 40); the rest as one count.</summary>
+        internal const int SkippedNamesShown = 8;
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.3: the extract showed the render thread's block only, and nothing said where the
+        /// game thread was): the closing line names the left-out blocks by thread name (most first; how many of them have no managed
+        /// frame), and says so when no emitted block is the game thread's (under <c>GameApplication._UpdateWorlds</c>). Mono's dump
+        /// names its threads only (no managed or native ids), so an unnamed game thread cannot be picked out by id.
+        /// </summary>
+        private static string SkippedPart(Dictionary<string, int[]> names, List<string> order, bool gameThreadShown)
+        {
+            var sb = new StringBuilder();
+            if (order.Count > 0)
+            {
+                var sorted = new List<string>(order);
+                sorted.Sort((a, b) =>
+                {
+                    int c = names[b][0].CompareTo(names[a][0]);
+                    return c != 0 ? c : order.IndexOf(a).CompareTo(order.IndexOf(b));
+                });
+                sb.Append("; by name: ");
+                for (int i = 0; i < sorted.Count && i < SkippedNamesShown; i++)
+                {
+                    int[] c = names[sorted[i]];
+                    if (i > 0) sb.Append(", ");
+                    sb.Append(sorted[i]).Append(' ').Append(Str(c[0]));
+                    if (c[1] > 0) sb.Append(" (").Append(Str(c[1])).Append(" with no managed frame)");
+                }
+                if (sorted.Count > SkippedNamesShown)
+                {
+                    int rest = 0;
+                    for (int i = SkippedNamesShown; i < sorted.Count; i++) rest += names[sorted[i]][0];
+                    sb.Append(", ").Append(Str(sorted.Count - SkippedNamesShown)).Append(" more names (").Append(Str(rest))
+                      .Append(rest == 1 ? " block)" : " blocks)");
+                }
+            }
+            if (!gameThreadShown)
+            {
+                sb.Append("; the game thread's block is not in this extract (no block under GameApplication._UpdateWorlds): it had no managed frame " +
+                          "entered from native code when Mono's dump reached it (Mono names threads only, not their ids; an unnamed one is among " +
+                          "the '<unnamed thread>' blocks of the file)");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>"\"Thread-29\"  at …" → "'Thread-29'".</summary>
+        private static string BlockName(string header)
+        {
+            int end = header.IndexOf('"', 1);
+            string name = end > 1 ? header.Substring(1, end - 1) : "?";
+            if (name.Length > 60) name = name.Substring(0, 60) + "…";
+            return "'" + name + "'";
+        }
+
+        /// <summary>A frame other than Mono's "at &lt;unknown&gt;" (the header's own first frame counts).</summary>
+        private static bool HasManagedFrame(List<string> lines)
+        {
+            foreach (string line in lines)
+            {
+                int at = line.IndexOf(" at ", StringComparison.Ordinal);
+                while (at >= 0)
+                {
+                    if (string.CompareOrdinal(line, at + 4, "<unknown>", 0, 9) != 0) return true;
+                    at = line.IndexOf(" at ", at + 4, StringComparison.Ordinal);
+                }
+            }
+            return false;
+        }
+
+        /// <summary>The game thread's block: under <c>GameApplication._UpdateWorlds</c>, the native loop's entry into managed code.</summary>
+        private static bool IsGameThreadBlock(List<string> lines)
+        {
+            foreach (string line in lines)
+            {
+                if (line.IndexOf("GameApplication._UpdateWorlds", StringComparison.Ordinal) >= 0) return true;
+            }
+            return false;
         }
 
         /// <summary>A block that starts with a thread's name (not the stray text before the first one, e.g. the build-31 dump's "Init_private").</summary>

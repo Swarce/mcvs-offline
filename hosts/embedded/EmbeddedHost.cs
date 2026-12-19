@@ -588,6 +588,7 @@ namespace McvsOffline.Embedded
             // Build 34: the matches are the GS Worlds' (MatchClock: from a GS World's creation until the player left it; a volatile
             // read), not the GS lobbyconfigs requests (two per automatch); a match's closing lines are written when it ends.
             MatchClock.Info = line => dataLog.Info(line);
+            MatchClock.Callers = () => GameDataHooks.Callers();   // build 40: the TS World lines' callers
             MatchClock.PeriodChanged = (before, now) =>
             {
                 GameDataHooks.MatchPeriodChanged(before, now);
@@ -1272,6 +1273,34 @@ namespace McvsOffline.Embedded
         /// <summary>Why the watchdog is not running (null while it runs or before the diagnostics start).</summary>
         internal string WatchdogOffReason { get { return Watchdog == null ? watchdogOff : null; } }
 
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.7: the name was in local time next to the logs' UTC stamps, which tells the
+        /// phone's UTC offset): "20261219-130622Z", UTC, for the thread-dump files.
+        /// </summary>
+        internal static string DumpFileStamp(DateTime utc)
+        {
+            return utc.ToUniversalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "Z";
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.3): after a hitch's managed dump that began inside a bot spawn room, whether it
+        /// completed inside that room; null for a dump that began outside one.
+        /// </summary>
+        internal static string HitchDumpRoomLine(bool beganInRoom, int roomsEndedBefore, int roomsEndedAfter, long lastRoomEndedAt, long now)
+        {
+            if (!beganInRoom) return null;
+            int ended = roomsEndedAfter - roomsEndedBefore;
+            if (ended <= 0)
+            {
+                return "the managed dump above began and completed inside a bot spawn room (its CloseRoom was still running): the game thread's block " +
+                       "shows the room's code if it had managed frames then";
+            }
+            double ms = lastRoomEndedAt <= 0 ? 0 : Math.Max(0, (now - lastRoomEndedAt) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+            return "the managed dump above began inside a bot spawn room and completed " + ms.ToString("0.0", CultureInfo.InvariantCulture) + " ms after " +
+                   (ended == 1 ? "that room ended" : ended.ToString(CultureInfo.InvariantCulture) + " rooms ended") +
+                   " (its 'bots: CloseRoom' line is above): the game thread may have left the room's code before Mono's dump reached it";
+        }
+
         /// <summary>"[watchdog] x" → "x": the logger's category says it already.</summary>
         internal static string WithoutTag(string line, string tag)
         {
@@ -1314,7 +1343,7 @@ namespace McvsOffline.Embedded
                         if (Settings.GetBool("diagnostics.threadDump", true))
                         {
                             threadDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
-                                Path.Combine(logsDir, "threaddump-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt"),
+                                Path.Combine(logsDir, "threaddump-" + DumpFileStamp(DateTime.UtcNow) + ".txt"),
                                 10000, s => dumpLog.Warn(WithoutTag(s, "[threaddump] ")));
                         }
                         // A hitch (build 30) is no problem: the native view only (no Mono managed dump, which suspends every managed
@@ -1326,16 +1355,27 @@ namespace McvsOffline.Embedded
                         // time before the last 50 ms poll): the first hitches of a start get
                         // one too (every thread in logs/threaddump-hitch-*.txt; in the log only the threads native code entered,
                         // the game thread among them), at INFO.
-                        hitchManagedDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
-                            Path.Combine(logsDir, "threaddump-hitch-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt"),
-                            3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative);
+                        // Build 40 (the tester's build-39 report, 6.3): a line after the dump says whether it completed inside the bot
+                        // spawn room it began in (the build-39 dump completed 3 ms after its room's line, and its extract had no game
+                        // thread block); 6.7: the file's name in UTC, as every other time in the logs.
+                        hitchManagedDump = (tid, comm) =>
+                        {
+                            bool inRoom = GameDataHooks.SpawnRoomActive;
+                            int roomsBefore = GameDataHooks.SpawnRoomsFinished;
+                            ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
+                                Path.Combine(logsDir, "threaddump-hitch-" + DumpFileStamp(DateTime.UtcNow) + ".txt"),
+                                3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative);
+                            string roomLine = HitchDumpRoomLine(inRoom, roomsBefore, GameDataHooks.SpawnRoomsFinished, GameDataHooks.SpawnRoomFinishedAt,
+                                                                System.Diagnostics.Stopwatch.GetTimestamp());
+                            if (roomLine != null) dumpLog.Info(roomLine);
+                        };
                     }
                     string noDumps = isWindows ? "not on PC" : diagnostics == null ? "not on this platform" : null;
                     if (noDumps != null) hitchDumps = 0;
                     HitchDumpsThisStart = hitchDumps;
                     watchdogLog.Info("hitch probe on (HITCH and hitch over lines, a frame-time summary per match); " +
                                      (noDumps != null ? "no hitch dumps (" + noDumps + ")"
-                                      : hitchDumps > 0 ? "thread dumps of the first " + hitchDumps.ToString(CultureInfo.InvariantCulture) + " hitches of this start" +
+                                      : hitchDumps > 0 ? "thread dumps of the first " + (hitchDumps == 1 ? "hitch" : hitchDumps.ToString(CultureInfo.InvariantCulture) + " hitches") + " of this start" +
                                                          (DiagnosticsModeStart > 0 ? " (diagnostics mode)" : " (settings diagnostics.hitchDumps)")
                                       : "no hitch dumps (settings diagnostics.hitchDumps 0)") +
                                      "; stall dumps " + (threadDump != null ? "on" : noDumps ?? "off (settings diagnostics.threadDump false)"));

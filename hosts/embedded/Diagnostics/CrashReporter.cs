@@ -172,7 +172,9 @@ namespace McvsOffline.Embedded.Diagnostics
         public static string DescribeListenerAborts()
         {
             int n = listenerAborts;
-            return n == 0 ? "" : ", listener reads filtered: " + n.ToString(CultureInfo.InvariantCulture) + " (unobserved task faults of listener reads, probably the game's chat/alert listeners, not reported)";
+            // Build 40 (the tester's build-39 report, 6.4: 15 counted, 10 lines): the lines the limit left out.
+            return n == 0 ? "" : ", listener reads filtered: " + n.ToString(CultureInfo.InvariantCulture) + " (unobserved task faults of listener reads, probably the game's chat/alert listeners, not reported" +
+                                 McvsOffline.Embedded.LogWords.NotWritten(n - ListenerAbortLines, "listener fault", "at most " + ListenerAbortLines.ToString(CultureInfo.InvariantCulture) + " per start") + ")";
         }
 
         private static int reportsWritten;
@@ -270,7 +272,8 @@ namespace McvsOffline.Embedded.Diagnostics
         public static string DescribeFailedPurchases()
         {
             int n = FailedPurchases;
-            return n == 0 ? "" : ", failed store purchases: " + n.ToString(CultureInfo.InvariantCulture) + " (unobserved task faults of the game's store, not reported; the game shows the failure itself)";
+            return n == 0 ? "" : ", failed store purchases: " + n.ToString(CultureInfo.InvariantCulture) + " (unobserved task faults of the game's store, not reported; the game shows the failure itself" +
+                                 McvsOffline.Embedded.LogWords.NotWritten(n - ListenerAbortLines, "purchase fault", "at most " + ListenerAbortLines.ToString(CultureInfo.InvariantCulture) + " per start") + ")";
         }
 
         /// <summary>

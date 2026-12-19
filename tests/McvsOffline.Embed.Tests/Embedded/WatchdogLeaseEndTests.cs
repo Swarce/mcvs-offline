@@ -290,7 +290,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains(" frame-time samples (the game's last frame, one per 100 ms poll): mean 100.0 ms, longest 100.0 ms (100.0 ms looks like a cap on the engine's " +
                                 "frame time (inferred, not checked); see the hitch lines for longer frames); ", status);
                 Assert.Matches(@"; fps cap 90, late vs the cap \(over 1\.2 times its frame time\) 100\.0% \(\d+ of \d+\)", status);
-                Assert.Matches(@"; game-thread gate waits of 1 ms or more \(per 100 ms poll, not per frame\): \d+ samples after a poll with one, late vs the cap 100\.0%; \d+ without, late 100\.0%", status);
+                Assert.Matches(@"; game-thread gate waits of 1 ms or more \(per 100 ms poll, not per frame\): \d+ samples? after a poll with one, late vs the cap 100\.0%; \d+ without, late 100\.0%", status);
                 // The window started again: right after, it has (nearly) nothing; the period's own text is unchanged.
                 string again = watchdog.Describe(true);
                 var n = System.Text.RegularExpressions.Regex.Match(again, @"frames since the last status line: (\d+) frame-time samples");
@@ -303,6 +303,41 @@ namespace McvsOffline.Embed.Tests.Embedded
                 game.Stop();
                 LeaseEndGame5.Instance = null;
             }
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.1: "late vs the cap 12.4% (30 of 242)" next to a gate split over 272 samples, some
+        /// judged against 13.3 ms): the split counts only the samples that knew the cap and names the others; without a known cap it
+        /// names the 13.3 ms fallback.
+        /// </summary>
+        [Fact]
+        public void TheGateSplitCountsOnlyTheSamplesThatKnewTheCap()
+        {
+            var f = new GameThreadWatchdog.FrameStats();
+            // 30 samples before the cap was known, judged against 13.3 ms.
+            for (int i = 0; i < 30; i++) f.Add(12.0, 0, i % 2);          // 12 ms: under 13.3, so never late as fallback
+            double cap = 1.2 * 1000.0 / 120;                               // 10 ms
+            for (int i = 0; i < 10; i++) f.Add(12.0, cap, 1);             // late vs the cap, after a wait
+            for (int i = 0; i < 30; i++) f.Add(8.0, cap, 0);              // on time, no wait
+            f.Add(8.0, cap, -1);                                           // wait not known: in the cap's count, not in the split
+            string text = f.Describe(0, 700, "fps cap 120");
+            Assert.Contains("; fps cap 120, late vs the cap (over 1.2 times its frame time) 24.4% (10 of 41)", text);
+            Assert.Contains("; game-thread gate waits of 1 ms or more (per 100 ms poll, not per frame): 10 samples after a poll with one, late vs the cap 100.0%; " +
+                            "30 without, late 0.0% (30 samples before the cap was known not in the split)", text);
+
+            var none = new GameThreadWatchdog.FrameStats();
+            none.Add(16.0, 0, 1);
+            none.Add(12.0, 0, 0);
+            none.Add(12.0, 0, 0);
+            string noCap = none.Describe(0, 700, null);
+            Assert.Contains("; game-thread gate waits of 1 ms or more (per 100 ms poll, not per frame): 1 sample after a poll with one, late vs 13.3 ms " +
+                            "(1.2 times 90 FPS, used without a known cap) 100.0%; 2 without, late 0.0%", noCap);
+            Assert.DoesNotContain("late vs the cap", noCap);
+
+            var copy = f.Copy();
+            Assert.Equal(text, copy.Describe(0, 700, "fps cap 120"));
+            f.Clear();
+            Assert.Equal("no frame-time samples", f.Describe(0, 700, "fps cap 120"));
         }
 
         /// <summary>

@@ -784,7 +784,7 @@ namespace Game
             Assert.Matches(@"; cost: order 2 calls \d+\.\d\d ms \(max \d+\.\d\d ms, \d+\.\d{3} ms per second of the match\), re-pick check 0 calls 0\.00 ms " +
                            @"\(max 0\.00 ms, 0\.000 ms per second of the match\), cooldown swap 0 calls 0\.00 ms", line);
             Assert.EndsWith(BotMercHooks.DistinctKey + " true (patch 'botmercs')", line);
-            Assert.StartsWith("bot operators: 1 matches ended, all bots distinct in 1, same-team duplicates in 0", BotMercHooks.Describe());
+            Assert.StartsWith("bot operators: 1 match ended, all bots distinct in 1, same-team duplicates in 0", BotMercHooks.Describe());
             // A new GS World closes the previous match without a period change.
             Match next = NewMatch();
             object nextBot = next.Add("Arc", true, 0, 1, 2);

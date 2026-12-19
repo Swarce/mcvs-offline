@@ -99,6 +99,53 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal("match 2 (from the creation of its GS World until the player left it)", MatchClock.Span(3));
         }
 
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.9: the TS World was made again several times after a match and no line said so):
+        /// one line per TS World created and closed, with its number, how long it lived, the counts and the callers; bounded, the
+        /// rest counted on the status line, which names the TS Worlds once there was more than one.
+        /// </summary>
+        [Fact]
+        public void EachTsWorldCreatedAndClosedGetsALineWithItsCallersAndACount()
+        {
+            var lines = new List<string>();
+            MatchClock.Reset();
+            MatchClock.Info = l => { lock (lines) lines.Add(l); };
+            int calls = 0;
+            MatchClock.Callers = () => { calls++; return "GameServerComponent.TakeProfileLock <- ServerManager.Connect"; };
+            var app = new GameApplication();
+            Assert.True(MatchClock.Attach(app));
+            app.Boot();
+            Assert.Equal("TS World 1 of this start created (World #2, its headless World 1, server type ts; 0 closed before it), for " +
+                         "GameServerComponent.TakeProfileLock <- ServerManager.Connect", lines.Single());
+            Assert.Equal("matches: none yet", MatchClock.Describe());   // one TS World: nothing to add
+
+            World ts = app.Worlds[1];
+            app.Remove(ts);
+            Assert.Matches(@"^TS World 1 closed after \d+\.\d s \(1 created and 1 closed this start\), for GameServerComponent\.TakeProfileLock <- ServerManager\.Connect$", lines[1]);
+            World again = app.Add(true, "ts");
+            Assert.Equal(0, MatchClock.Period);                       // a TS World is never a match
+            Assert.StartsWith("TS World 2 of this start created (World #3, its headless World 2, server type ts; 1 closed before it), for ", lines[2]);
+            Assert.Equal("matches: none yet, TS Worlds 2 created, 1 closed", MatchClock.Describe());
+
+            // Bounded: past the limit no line (and no caller read), a count on the status line.
+            for (int i = 0; i < MatchClock.TsWorldLineLimit; i++) app.Remove(app.Add(true, "ts"));
+            Assert.Equal(MatchClock.TsWorldLineLimit, lines.Count);
+            Assert.Equal(MatchClock.TsWorldLineLimit, calls);
+            Assert.Equal("matches: none yet, TS Worlds " + (2 + MatchClock.TsWorldLineLimit) + " created, " + (1 + MatchClock.TsWorldLineLimit) + " closed; " +
+                         (3 + 2 * MatchClock.TsWorldLineLimit - MatchClock.TsWorldLineLimit) + " more TS World lines not written (at most " +
+                         MatchClock.TsWorldLineLimit + " per start)", MatchClock.Describe());
+            Assert.NotNull(again);
+
+            // Without a caller reader: "for ?".
+            MatchClock.Reset();
+            MatchClock.Callers = null;
+            lines.Clear();
+            var other = new GameApplication();
+            Assert.True(MatchClock.Attach(other));
+            other.Boot();
+            Assert.EndsWith("; 0 closed before it), for ?", lines.Single());
+        }
+
         [Fact]
         public void WithoutAReadableServerTypeTheFirstHeadlessWorldIsTheTs()
         {

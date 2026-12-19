@@ -63,6 +63,29 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         public static Action<int, int> PeriodChanged { get; set; }
 
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.9: the TS World was made again 3 to 6 times after a match, every 2.3 s, and no line
+        /// said so): at most this many "TS World N created/closed" lines per start; the status line counts the rest.
+        /// </summary>
+        public const int TsWorldLineLimit = 40;
+
+        /// <summary>
+        /// Build 40: the game methods on the current thread's stack (the host: <c>GameDataHooks.Callers</c>), for the TS World lines;
+        /// null: no caller part.
+        /// </summary>
+        public static Func<string> Callers { get; set; }
+
+        private sealed class TsWorld
+        {
+            public object World;
+            public int Number;
+            public int CreatedAt;   // Environment.TickCount
+        }
+
+        private static readonly List<TsWorld> tsWorlds = new List<TsWorld>();   // under gate: the live TS Worlds (at most 8 kept)
+        private static int tsCreated, tsClosed;   // under gate
+        private static int tsLines;               // Interlocked: TS World lines asked for (written up to TsWorldLineLimit)
+
         private sealed class GsWorld
         {
             public object World;
@@ -230,11 +253,29 @@ namespace McvsOffline.Embedded.Diagnostics
                 int before, now, number, headless;
                 GsWorld previousLevel = null;
                 var entry = new GsWorld { World = world, Server = server };
+                TsWorld ts = null;
+                int tsClosedNow = 0;
                 lock (gate)
                 {
                     headless = ++headlessWorlds;
                     bool gs = type == "gs" || (type != "ts" && headless > 1);
-                    if (!gs) return;
+                    if (!gs)
+                    {
+                        ts = new TsWorld { World = world, Number = ++tsCreated, CreatedAt = Environment.TickCount };
+                        tsWorlds.Add(ts);
+                        if (tsWorlds.Count > 8) tsWorlds.RemoveAt(0);
+                        tsClosedNow = tsClosed;
+                    }
+                }
+                if (ts != null)
+                {
+                    TsLine("TS World " + ts.Number.ToString(CultureInfo.InvariantCulture) + " of this start created (World #" + all.ToString(CultureInfo.InvariantCulture) +
+                           ", its headless World " + headless.ToString(CultureInfo.InvariantCulture) + ", server type " + (type.Length > 0 ? type : "not readable") +
+                           "; " + tsClosedNow.ToString(CultureInfo.InvariantCulture) + " closed before it)");
+                    return;
+                }
+                lock (gate)
+                {
                     before = period;
                     number = MatchOf(before) + 1;
                     entry.Match = number;
@@ -275,6 +316,8 @@ namespace McvsOffline.Embedded.Diagnostics
             try
             {
                 GsWorld entry = null;
+                TsWorld ts = null;
+                int created = 0, closed = 0;
                 lock (gate)
                 {
                     foreach (GsWorld w in gsWorlds)
@@ -282,6 +325,23 @@ namespace McvsOffline.Embedded.Diagnostics
                         if (ReferenceEquals(w.World, world)) entry = w;
                     }
                     if (entry != null) gsWorlds.Remove(entry);
+                    foreach (TsWorld w in tsWorlds)
+                    {
+                        if (ReferenceEquals(w.World, world)) ts = w;
+                    }
+                    if (ts != null)
+                    {
+                        tsWorlds.Remove(ts);
+                        closed = ++tsClosed;
+                        created = tsCreated;
+                    }
+                }
+                if (ts != null)
+                {
+                    TsLine("TS World " + ts.Number.ToString(CultureInfo.InvariantCulture) + " closed after " +
+                           (unchecked(Environment.TickCount - ts.CreatedAt) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s (" +
+                           created.ToString(CultureInfo.InvariantCulture) + " created and " + closed.ToString(CultureInfo.InvariantCulture) + " closed this start)");
+                    return;
                 }
                 if (entry == null) return;
                 Unsubscribe(entry);
@@ -374,6 +434,45 @@ namespace McvsOffline.Embedded.Diagnostics
             }
         }
 
+        /// <summary>
+        /// Build 40: a TS World line with the game methods that created or closed it ("…, for ServerManager.X &lt;- …"), up to
+        /// <see cref="TsWorldLineLimit"/> per start; the caller chain is read only for a line that is written. Never throws.
+        /// </summary>
+        private static void TsLine(string text)
+        {
+            try
+            {
+                if (Interlocked.Increment(ref tsLines) > TsWorldLineLimit) return;
+                Action<string> info = Info;
+                if (info == null) return;
+                string callers = null;
+                Func<string> read = Callers;
+                if (read != null) callers = read();
+                info(text + ", for " + (string.IsNullOrEmpty(callers) ? "?" : callers));
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Build 40: the status line's TS World part once a TS World was made again (", TS Worlds 7 created, 6 closed"; with "; 2 more TS
+        /// World lines not written (at most 40 per start)" when the limit was reached), "" while there was at most one.
+        /// </summary>
+        private static string TsPart()
+        {
+            int created, closed;
+            lock (gate)
+            {
+                created = tsCreated;
+                closed = tsClosed;
+            }
+            if (created <= 1 && closed == 0) return "";
+            return ", TS Worlds " + created.ToString(CultureInfo.InvariantCulture) + " created, " + closed.ToString(CultureInfo.InvariantCulture) + " closed" +
+                   McvsOffline.Embedded.LogWords.NotWritten(Volatile.Read(ref tsLines) - TsWorldLineLimit, "TS World",
+                                                            "at most " + TsWorldLineLimit.ToString(CultureInfo.InvariantCulture) + " per start");
+        }
+
         private static void Line(string text)
         {
             try
@@ -440,8 +539,13 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         public static string Describe()
         {
-            int p = period;
             if (attachState == 2) return "matches: not counted (" + (attachProblem ?? "?") + ")";
+            return DescribeMatches() + TsPart();
+        }
+
+        private static string DescribeMatches()
+        {
+            int p = period;
             if (attachState == 0) return "matches: none yet (the GS World events are not bound yet)";
             if (p == 0) return "matches: none yet";
             if (!IsMatch(p)) return "matches: " + MatchOf(p).ToString(CultureInfo.InvariantCulture) + ", now " + Span(p);
@@ -513,6 +617,8 @@ namespace McvsOffline.Embedded.Diagnostics
                 gsWorlds.Clear();
                 for (int i = 0; i < endReasons.Length; i++) endReasons[i] = null;
                 lines = 0;
+                tsWorlds.Clear();
+                tsCreated = tsClosed = tsLines = 0;
             }
         }
     }
