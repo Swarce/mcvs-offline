@@ -5,43 +5,108 @@ using McvsOffline.Server.Core.Http;
 namespace McvsOffline.Server.Core
 {
     /// <summary>
-    /// The version of MCVS Encore. Since build 37 the build number IS the version (the owner: "the current builds are already
-    /// release builds"): people see <see cref="Display"/> ("MCVS Encore build 37"), machine fields carry the number alone
-    /// (<see cref="Build"/>, <see cref="Current"/>). Up to build 36 <see cref="Current"/> was "0.1.0-dev"; saves, install
-    /// manifests and logs written then still carry it, and every reader accepts both (<see cref="Describe"/>). The assembly
-    /// version (Directory.Build.props, 0.1.0) is not this: the patched PC game DLLs reference the server assembly by its own
-    /// version, which never changes.
+    /// The version of MCVS Encore (docs/RELEASING.md). Since build 40 it follows Semantic Versioning 2.0.0: <see cref="Semantic"/>
+    /// ("1.10.0"; build 29 was 1.0.0, the owner's "Use 1.10.0"). The build number (<see cref="Build"/>) stays: one per build handed
+    /// to a device test, shown next to the version. People see <see cref="Display"/> ("MCVS Encore 1.10.0 (build 40)"); machine
+    /// fields carry <see cref="Current"/> ("1.10.0+40", the build as SemVer build metadata). Older builds wrote other labels:
+    /// "0.1.0-dev" up to build 36, the bare build number ("37") in builds 37 to 39. Saves, install manifests and logs written then
+    /// still carry them, and every reader accepts all three (<see cref="Describe"/>, <see cref="TryParse"/>). The assembly version
+    /// is not this: it never changes (the server DLLs are 0.0.0.0, which the patched game DLLs reference; the tools 0.1.0.0).
     /// </summary>
     public static class McvsVersion
     {
-        /// <summary>The build number (docs/STATUS.md "build N"), bumped for every build handed to a device test.</summary>
+        /// <summary>The Semantic Version (MAJOR.MINOR.PATCH), Directory.Build.props' McvsVersion (a test checks both).</summary>
+        public const string Semantic = "1.10.0";
+
+        /// <summary>
+        /// The build number (docs/STATUS.md "Build N"), bumped for every build handed to a device test, Directory.Build.props'
+        /// McvsBuild (a test checks both).
+        /// </summary>
         public const string Build = "40";
 
         /// <summary>
-        /// The machine version: the build number (GET /, the Server header, save bundles' <c>server.version</c>, the PC install
-        /// manifest). The embedded build cannot carry AssemblyVersion attributes (trimmed mscorlib), so it lives here; the PC
-        /// installer reads it from the server DLL with Cecil, so it stays a constant.
+        /// The machine version, "1.10.0+40" (GET /, the Server header, the status API's <c>version</c>, save bundles'
+        /// <c>server.version</c>, the PC install manifest). The embedded build cannot carry AssemblyVersion attributes (trimmed
+        /// mscorlib), so it lives here; the PC installer reads it from the server DLL with Cecil, so it stays a constant.
         /// </summary>
-        public const string Current = Build;
+        public const string Current = Semantic + "+" + Build;
 
-        /// <summary>The name people see: "MCVS Encore build 37" (page header, About, the log's start lines).</summary>
-        public const string Display = "MCVS Encore build " + Build;
+        /// <summary>The name people see: "MCVS Encore 1.10.0 (build 40)" (page header, About, the log's start lines, the PC kit).</summary>
+        public const string Display = "MCVS Encore " + Semantic + " (build " + Build + ")";
 
         /// <summary>The version label of old builds (0.1 up to build 36), as old saves, manifests and logs carry it.</summary>
         public const string LegacyVersion = "0.1.0-dev";
 
         /// <summary>
-        /// A version as people read it: a bare build number ("37") gives "build 37"; anything else (an old "0.1.0-dev",
-        /// "mcvs-offline/0.1.0-dev") is returned as it is; null or empty gives "?".
+        /// A version as people read it: "1.10.0+40" gives "1.10.0 (build 40)"; a bare build number ("37", builds 37 to 39) gives
+        /// "build 37"; anything else (an old "0.1.0-dev", "mcvs-offline/0.1.0-dev") is returned as it is; null or empty gives "?".
         /// </summary>
         public static string Describe(string version)
         {
             if (string.IsNullOrEmpty(version)) return "?";
-            for (int i = 0; i < version.Length; i++)
+            if (IsNumber(version)) return "build " + version;
+            string semantic, build;
+            if (TryParse(version, out semantic, out build) && build != null) return semantic + " (build " + build + ")";
+            return version;
+        }
+
+        /// <summary>
+        /// Splits a version of build 40 or later, "1.10.0+40" (or "1.11.0-rc.1+41"), into its Semantic Version ("1.10.0") and build
+        /// number ("40"); a version without build metadata ("1.10.0") gives a null build. False for anything else: an old
+        /// "0.1.0-dev", a bare build number of builds 37 to 39, a prefix such as "mcvs-offline/", null.
+        /// </summary>
+        public static bool TryParse(string version, out string semantic, out string build)
+        {
+            semantic = null;
+            build = null;
+            if (string.IsNullOrEmpty(version)) return false;
+            int plus = version.IndexOf('+');
+            string core = plus < 0 ? version : version.Substring(0, plus);
+            string meta = plus < 0 ? null : version.Substring(plus + 1);
+            if (meta != null && !IsNumber(meta)) return false;
+            if (!IsSemantic(core)) return false;
+            if (core == LegacyVersion) return false;
+            semantic = core;
+            build = meta;
+            return true;
+        }
+
+        /// <summary>
+        /// True for a SemVer 2.0.0 version without build metadata: MAJOR.MINOR.PATCH, numbers without leading zeros, and an optional
+        /// pre-release of dot-separated identifiers ("1.11.0-rc.1").
+        /// </summary>
+        public static bool IsSemantic(string version)
+        {
+            if (string.IsNullOrEmpty(version)) return false;
+            int dash = version.IndexOf('-');
+            string core = dash < 0 ? version : version.Substring(0, dash);
+            string[] parts = core.Split('.');
+            if (parts.Length != 3) return false;
+            foreach (string part in parts)
             {
-                if (version[i] < '0' || version[i] > '9') return version;
+                if (!IsNumber(part) || (part.Length > 1 && part[0] == '0')) return false;
             }
-            return "build " + version;
+            if (dash < 0) return true;
+            foreach (string id in version.Substring(dash + 1).Split('.'))
+            {
+                if (id.Length == 0) return false;
+                foreach (char c in id)
+                {
+                    if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && c != '-') return false;
+                }
+                if (IsNumber(id) && id.Length > 1 && id[0] == '0') return false;
+            }
+            return true;
+        }
+
+        private static bool IsNumber(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (char c in text)
+            {
+                if (c < '0' || c > '9') return false;
+            }
+            return true;
         }
     }
 

@@ -18,13 +18,21 @@
     <EnableSourceLink>false</EnableSourceLink>
     <Features>strict</Features>
 
-    <!-- The assembly version stays 0.1.0 (0.1.0.0): the patched PC game DLLs reference the server assembly by its version.
-         Since build 37 the build number IS the product version (docs/STATUS.md "Build 37"): McvsBuild is the
-         informational version of every tool (the PC kit, the patcher), and it must equal McvsVersion.Build in
-         server/Core/McvsConstants.cs (a test checks both). -->
+    <!-- The version (docs/RELEASING.md). McvsVersion is the Semantic Version (SemVer 2.0.0; build 29 was 1.0.0) and McvsBuild the
+         build number, bumped for every build handed to a device test. They must equal McvsVersion.Semantic and McvsVersion.Build
+         in server/Core/McvsConstants.cs (a test checks both). The tools' informational version is "1.10.0+40" (the build as
+         SemVer build metadata, no git commit after it) and their file version 1.10.0.40.
+         The assembly version never changes: Version 0.1.0 gives the tools (the PC kit, the patcher, the net8 server library)
+         0.1.0.0, pinned below so that McvsVersion cannot move it. The two server DLLs that ship (Android's embedded one and the
+         PC one) generate no assembly attributes at all, so they are 0.0.0.0: the patched game DLLs reference
+         McvsOffline.Server, Version=0.0.0.0. -->
     <Version>0.1.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <McvsVersion>1.10.0</McvsVersion>
     <McvsBuild>40</McvsBuild>
-    <InformationalVersion>$(McvsBuild)</InformationalVersion>
+    <InformationalVersion>$(McvsVersion)+$(McvsBuild)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <FileVersion>$(McvsVersion).$(McvsBuild)</FileVersion>
     <Product>MCVS Encore</Product>
     <Company>MCVS Encore contributors</Company>
     <Copyright>MCVS Encore contributors</Copyright>

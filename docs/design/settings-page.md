@@ -186,7 +186,7 @@ the repository; the ones the page follows are summed up here.
 
   | Case | Media | Layout |
   |---|---|---|
-  | In-game WebView, landscape (and the Steam overlay when small) | `min-width: 600px` and `max-height: 500px` | Header 48 px: brand ("MCVS Encore build N", connection word, platform), the settings tabs `#htabs` inside the header (the screen's name on the other screens and over the repair panel), the restart pill, Close. A glass rail 76 px on the left with the five destinations. The Save bar right of the rail. Under 300 px of height the rail shows icons only. |
+  | In-game WebView, landscape (and the Steam overlay when small) | `min-width: 600px` and `max-height: 500px` | Header 48 px: brand ("MCVS Encore", connection word, the version "1.10.0 (build 40)", platform), the settings tabs `#htabs` inside the header (the screen's name on the other screens and over the repair panel), the restart pill, Close. A glass rail 76 px on the left with the five destinations. The Save bar right of the rail. Under 300 px of height the rail shows icons only. |
   | Phone portrait (a system browser) | the default | Header 56 px (under 480 px of width the restart pill hides the platform; the build stays); a bottom tab bar 64 px with the five destinations; the settings tabs as a solid segmented strip `#ptrack` at the top of the content; the Save bar above the tab bar. |
   | Desktop | `min-width: 900px` and `min-height: 501px` | Header 60 px; a glass sidebar 268 px (a thicker tint than the other bars, .86; it loses its blur under a dialog like them) with the destinations and the settings tabs as a two-level list (`#side-tabs`); the content column at most 760 px. |
 
@@ -679,7 +679,7 @@ calls `IAdminHost.PageAlive()` (watchdog lease, §8.5).
 
 ```json
 {
-  "version": "37", "build": "37", "display": "MCVS Encore build 37",
+  "version": "1.10.0+40", "semantic": "1.10.0", "build": "40", "display": "MCVS Encore 1.10.0 (build 40)",
   "server": {"started": "...", "uptimeSeconds": 3600, "instance": "mcvs1a2b3c4d", "port": 51780, "configuredPort": 51780,
              "portNote": null, "bind": "127.0.0.1",
              "lanMode": false, "hostCheck": true, "dataDir": "/storage/emulated/0/Android/data/.../files/McvsOffline",
@@ -705,9 +705,12 @@ calls `IAdminHost.PageAlive()` (watchdog lease, §8.5).
 }
 ```
 
-Since build 37 the build number is the version (the owner: "the current builds are already release builds"):
-`version` and `build` are both the number ("37"; up to build 36 `version` was "0.1.0-dev"), and `display` is what people
-see, "MCVS Encore build 37" (the page's Status heading and About, the text report's first status line). `host` is `null`
+Since build 40 the version follows Semantic Versioning (docs/RELEASING.md; build 29 was 1.0.0, build 40 is 1.10.0):
+`version` is "1.10.0+40" (the version and the build number as build metadata), `semantic` (added in build 40) "1.10.0",
+`build` "40", and `display` is what people see, "MCVS Encore 1.10.0 (build 40)" (the page's Status heading, Home and About,
+the text report's first status line; the header shows "1.10.0 (build 40)", the narrow header "1.10.0"). Builds 37 to 39 sent
+the build number as `version` and `build` ("37") and no `semantic`; up to build 36 `version` was "0.1.0-dev"; the page reads
+all of them. `host` is `null`
 without an `IAdminHost` (standalone). `player.lastGameSave` is the time of the last
 `storage.profile.changed` event with source `http` for that account in this process (`GameSaveTracker`, §8.8), else
 null; the page then shows the profile's `modified` time. `exit.state`: `idle`, `saving`, `restarting`. `storage` is
@@ -929,8 +932,8 @@ or, when the set is complete (or the text was a whole bundle), the validation re
 {
   "complete": true, "uploadId": "u-1a2b3c4d5e6f7a8b",
   "bundle": {"account": "fedcba...", "alias": "...", "level": 41, "revision": 900, "modified": "...",
-             "hasGameProfile": true, "size": 640000, "messages": 2, "created": "...", "server": "0.1.0-dev",
-             "serverBuild": "9", "serverLabel": "MCVS Encore build 9"},
+             "hasGameProfile": true, "size": 640000, "messages": 2, "created": "...", "server": "1.10.0+40",
+             "serverBuild": "40", "serverLabel": "MCVS Encore 1.10.0 (build 40)"},
   "local": {"exists": true, "isCurrent": false, "revision": 120, "modified": "...", "hasGameProfile": true},
   "current": {"account": "0123...", "alias": "...", "level": 3, "source": "game"},
   "plans": ["switch"], "plan": "switch",
@@ -1224,9 +1227,10 @@ GET: the browser's Refresh button reloads it with the cookie instead of re-POSTi
 }
 ```
 
-`server.version` is the build number since build 37 (`McvsVersion.Current`); a bundle of build 36 or older carries
-`"0.1.0-dev"` and its build number, and imports exactly as before (nothing checks the version). The page and the export's
-first line name the build that made a save as "MCVS Encore build N" (`SaveBundle.ServerLabel`).
+`server.version` is "1.10.0+40" since build 40 (`McvsVersion.Current`) and `server.build` "40"; a bundle of builds 37 to 39
+carries the build number in both, one of build 36 or older `"0.1.0-dev"` and its build number, and both import exactly as
+before (nothing checks the version). The page and the export's first line name the build that made a save
+(`SaveBundle.ServerLabel`): "MCVS Encore 1.10.0 (build 40)", or "MCVS Encore build N" for builds up to 39.
 
 * `profile` is read under `LocalProfileStore.Locks.Acquire(account)` with `AtomicFile.ReadAllTextOrNull(store.PathFor
   (account))`, so the verbatim `_mcvs.gameProfile` bytes survive. `profileLength` is the UTF-8 byte count, `profileCrc32`
@@ -2450,7 +2454,7 @@ and `server/Core/Http/HttpServer.cs` (a per-request body limit callback consulte
 chunked body), `server/Core/Logger.cs` (`Redactor`), `server/Core/CoreRoutes.cs` (`superPassword` → `***`),
 `server/Core/Settings.cs` (`LoadError`, `MoveAsideAndReset(DateTime)`), `server/Core/Accounts/TokenService.cs`
 (`LastDirectAnonymous`, `RevokeCredential(string)`), `server/Core/McvsConstants.cs` (`McvsVersion.Build`, string, bumped
-per device build), `server/Services/Pandora/ServicePrefixAliases.cs` (`IsSpecific` false for `_mcvs`); tests
+per device build; since build 40 also `McvsVersion.Semantic`, docs/RELEASING.md), `server/Services/Pandora/ServicePrefixAliases.cs` (`IsSpecific` false for `_mcvs`); tests
 `tests/McvsOffline.Tests/Core/LocalAccessGateTests.cs`, `…/Core/FederationHostCheckTests.cs`,
 `…/Core/EarlyBodyLimitTests.cs`, `…/Core/LogRedactionTests.cs`, `…/Core/LoggerRedactionTests.cs`,
 `…/Core/SettingsRepairTests.cs`, `…/Core/TokenServiceAdminTests.cs`, `…/Core/PrefixAliasGateTests.cs` (new), and the

@@ -19,12 +19,14 @@ version has its own guide: [PLAYER-SETUP.md](PLAYER-SETUP.md).
   does not start without Steam.
 * Modern Combat Versus installed from Steam and started once (Steam's first start installs .NET Framework 4.5.2 or
   later, which the game needs; Windows 10/11 already have 4.8).
-* The kit: one file, `McvsOffline.PcKit.exe` (about 35 MB). No .NET install, nothing else to download.
+* The kit: one file, `McvsOffline.PcKit.exe` (about 35 MB), handed out in a zip named by its version, for example
+  `mcvs-encore-pc-kit-1.10.0.zip`. No .NET install, nothing else to download.
 * Close the game before you install or uninstall.
 
 ## 2. Get the kit
 
-1. Download `McvsOffline.PcKit.exe` into any folder, for example `Downloads`. Its SHA-256 is
+1. Download the kit's zip (for example `mcvs-encore-pc-kit-1.10.0.zip`) and unzip `McvsOffline.PcKit.exe` into any folder,
+   for example `Downloads`. Its SHA-256 is
    `9f7302dde8bc829df1346989a81d1d947ad2e99b7a20d220dabb29dbcdf56089` (PowerShell:
    `Get-FileHash .\McvsOffline.PcKit.exe`).
 2. **SmartScreen warning.** The exe is not code-signed, so Windows may show "Windows protected your PC". Click
@@ -307,8 +309,9 @@ written: N`).
   logs and its Windows error events (times in UTC). It never takes your saves, accounts, the contents of Gameloft's id
   files or of `MyLocalStorage` (only their names, sizes and times), or the game's crash dump `core.dmp` (it can be
   2 GB: `summary.txt` gives its size and time). `summary.txt` and every command in the kit's log name the kit's
-  version and its own SHA-256 (since build 37 the version is the build: `kit build 37, sha256 …`; `status` starts with
-  `MCVS Encore build 37 - PC kit` and says `installed by: McvsOffline.PcKit build 37 (server build 37)`).
+  version and its own SHA-256 (since build 40 the version and the build: `kit 1.10.0 (build 40), sha256 …`; `status` starts
+  with `MCVS Encore 1.10.0 (build 40) - PC kit` and says `installed by: McvsOffline.PcKit 1.10.0 (build 40), server build 40,
+  at …`; builds 37 to 39 said `kit build 39` and `MCVS Encore build 39 - PC kit`).
 * Logs: `McvsOffline\logs\` (`bootstrap.log`, `server.log`, `game.log`); when the game folder is not writable,
   `%TEMP%\McvsOffline\logs\`. Debug output also goes to `OutputDebugString` (DebugView, or the kit's `watch`).
   Both folders are cleaned at every start: each start begins new log files (the previous start's are usually the `.1` files)

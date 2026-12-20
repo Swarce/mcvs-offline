@@ -81,18 +81,17 @@ namespace McvsOffline.PcKit
         }
 
         /// <summary>
-        /// The kit's version (Directory.Build.props' McvsBuild, the build number since build 37: "37"), without a source-revision
-        /// suffix. A machine field (install.json's installerVersion); people read <see cref="Label"/>.
+        /// The kit's version (Directory.Build.props' McvsVersion and McvsBuild: "1.10.0+40"), without a source-revision suffix. A
+        /// machine field (install.json's installerVersion); people read <see cref="Label"/>.
         /// </summary>
         public static string Version()
         {
             var attribute = typeof(KitServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
             string version = attribute == null ? typeof(KitServer).Assembly.GetName().Version.ToString() : attribute.InformationalVersion;
-            int plus = version.IndexOf('+');
-            return plus < 0 ? version : version.Substring(0, plus);
+            return PcReportText.WithoutSourceRevision(version);
         }
 
-        /// <summary>"build 37": the kit's version as people read it (<see cref="PcReportText.VersionText"/>).</summary>
+        /// <summary>"1.10.0 (build 40)": the kit's version as people read it (<see cref="PcReportText.VersionText"/>).</summary>
         public static string Label()
         {
             return PcReportText.VersionText(Version());

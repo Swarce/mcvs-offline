@@ -339,11 +339,12 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.NotNull(second.Retention.CutoffUtc);
             string[] starts = File.ReadAllLines(Path.Combine(logs, "starts.txt"));
             Assert.Equal(2, starts.Length);
-            // Build 37: "<time> directory build 37" (the build is the version); up to build 36 "<time> directory 0.1.0-dev".
-            Assert.All(starts, l => Assert.Matches(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z directory build \d+$", l));
+            // Build 40: "<time> directory 1.10.0 (build 40)"; builds 37 to 39 "<time> directory build 37", up to build 36
+            // "<time> directory 0.1.0-dev".
+            Assert.All(starts, l => Assert.Matches(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z directory \d+\.\d+\.\d+ \(build \d+\)$", l));
             string bootstrap = File.ReadAllText(Path.Combine(logs, "bootstrap.log"));
             string previous = File.ReadAllText(Path.Combine(logs, "bootstrap.log.1"));
-            Assert.Contains(McvsOffline.Server.Core.McvsVersion.Display + " embedded host starting", previous);   // "MCVS Encore build 37 embedded host starting"
+            Assert.Contains(McvsOffline.Server.Core.McvsVersion.Display + " embedded host starting", previous);   // "MCVS Encore 1.10.0 (build 40) embedded host starting"
             Assert.Contains("run first", previous);
             Assert.DoesNotContain("run second", previous);
             Assert.Contains("run second", bootstrap);
@@ -351,7 +352,8 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains("restart requested from the settings page (settings)", bootstrap);
             Assert.False(File.Exists(Path.Combine(logs, "restart-requested.txt")));
             // server.log of the first run is now .1; the planted (older than both starts) files are gone.
-            Assert.Contains("MCVS Encore server build " + McvsOffline.Server.Core.McvsVersion.Build + ", data directory", File.ReadAllText(Path.Combine(logs, "server.log.1")));
+            Assert.Contains("MCVS Encore server " + McvsOffline.Server.Core.McvsVersion.Semantic + " (build " + McvsOffline.Server.Core.McvsVersion.Build + "), data directory",
+                            File.ReadAllText(Path.Combine(logs, "server.log.1")));
             Assert.False(File.Exists(Path.Combine(logs, "server.log.4")));
             Assert.False(File.Exists(Path.Combine(logs, "server.log.5")));
             Assert.False(File.Exists(Path.Combine(logs, "crash-20261028-101010-000-1.txt")));

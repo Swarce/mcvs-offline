@@ -14,11 +14,11 @@ No download: you turn your own copy of the game into the offline version on your
 ![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)
 ![Platform: Steam](https://img.shields.io/badge/platform-Steam%20(Windows)-1b2838?logo=steam&logoColor=white)
 ![Game: 1.17.32](https://img.shields.io/badge/game-1.17.32-555555)
-![Release: 1.0](https://img.shields.io/badge/release-1.0%20(build%2029)-brightgreen)
+[![Release: 1.10.0](https://img.shields.io/badge/release-1.10.0%20(build%2040)-brightgreen)](CHANGELOG.md)
 [![CI](https://github.com/Swarce/mcvs-offline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Swarce/mcvs-offline/actions/workflows/ci.yml)
 [![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-brightgreen)](LICENSE)
 
-[Quick start](#getting-started) · [How to play offline](docs/PLAYER-SETUP.md) · [Status](#status) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md)
+[Quick start](#getting-started) · [How to play offline](docs/PLAYER-SETUP.md) · [Status](#status) · [Changelog](CHANGELOG.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md)
 
 </div>
 
@@ -126,6 +126,16 @@ the shop, the MCVS Encore page and the HD textures. A few newer features are bui
 | LAN multiplayer | Experimental: guests use the host's server for everything |
 | Internet multiplayer | Planned: Epic Online Services P2P after LAN ([ROADMAP](docs/ROADMAP.md)) |
 | Preservation extras | In progress: CDN mirror and backup verifier done; missing maps not started |
+
+## Versions
+
+MCVS Encore uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Build 29 was the 1.0 release, 1.0.0; the
+current version is **1.10.0 (build 40)**, not yet released. Every build handed to a device test also gets a build number,
+shown next to the version: "MCVS Encore 1.10.0 (build 40)". A new MAJOR version would mean that something you rely on
+breaks: an APK that cannot install over the previous one, saves or settings that no longer read, a setting removed
+without a migration, the settings page's API losing a field, or a PC kit that cannot install over or uninstall an older
+install. That has not happened since 1.0.0. Every version and what it changed: [CHANGELOG.md](CHANGELOG.md). The rules,
+the build number and the tags: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## How it works
 
@@ -260,6 +270,8 @@ docs/                architecture, status, guides, protocol notes, designs, rese
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | The design (normative) and the build constraints |
 | [STATUS.md](docs/STATUS.md) | What is implemented, how it was checked, every device test, the next checklist |
+| [CHANGELOG.md](CHANGELOG.md) | Every version (1.0.0 is build 29) and what it changed |
+| [RELEASING.md](docs/RELEASING.md) | The version scheme, what a version promises, the build number, tags and file names |
 | [PLAYER-SETUP.md](docs/PLAYER-SETUP.md) | Building and installing the offline APK; the MCVS Encore page; logs |
 | [PLAYER-SETUP-PC.md](docs/PLAYER-SETUP-PC.md) | Installing MCVS Encore into the Steam version with the PC kit; settings; logs |
 | [INSTALL-OFFLINE.md](docs/INSTALL-OFFLINE.md) | Installing the game data without Gameloft's servers; the HD packs |
@@ -322,8 +334,9 @@ whole profile (setting "Lighter bot profiles", on by default; checked at every m
 fails). Bots stay as strong as before and wear skins and camos you own for their operator (setting "Bots wear different
 skins", on); a different weapon is off by default (setting "Bots use different weapons"). This should shorten the pause when
 a match with bots starts, but a pause of a few seconds remains. Not tried on a phone or on Windows yet.
-Build 37 (in progress): from now on the build number is the version. The page, the logs, the PC kit and save exports say
-"MCVS Encore build 37" (no more "0.1.0-dev"); saves and logs of older builds still import and read as before. Its first part
+Build 37 (in progress) showed the build number as the version: the page, the logs, the PC kit and save exports said
+"MCVS Encore build 37" (no more "0.1.0-dev"); since build 40 they show a proper version, "MCVS Encore 1.10.0 (build 40)"
+(see [Versions](#versions)). Saves and logs of older builds still import and read as before. Its first part
 also prepares a redesigned settings page (the owner's choice, "Liquid glass"): main tabs with plain switches such as
 **Dynamic bots**, which turns all the bot features on or off at once, and separate tabs for the fine values. No setting is
 renamed or removed, so `settings.json` and saves stay compatible. The new page itself came in the second part. The third
@@ -359,9 +372,14 @@ plainly, with a one-tap **Reset physics to defaults** on the page (Settings › 
 whether a cheaper second save would have been right (nothing is skipped). Two small items that were in the public logs are
 gone: the date the game asked for the notification permission, and the leaderboard bucket in request paths. Nothing new is on
 by default. Not tried on a phone or on Windows yet.
+Build 40 is version 1.10.0 (in progress). On Android it turns build 39's two CRM settings on by default, after a tester's
+comparison on a phone (the bot spawn took about 510 ms instead of 890 ms, without its stutters); a stored "off" of build 39 is
+turned on once, and turning them off again stays. On PC they stay off and experimental. The log gets a short fingerprint of
+each new design database, and the fixes of the tester's build-39 log report. Every version since the first build is now in
+[CHANGELOG.md](CHANGELOG.md). Not tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
-  (quieter logs, a changelog, GitHub Releases with the patcher and the PC kit).
+  (quieter logs, GitHub Releases with the patcher and the PC kit, made from [CHANGELOG.md](CHANGELOG.md)).
 - **Later:** more live content (seasonal events, store rotations), moving a save between phone and PC in one step, a
   match history page, and preservation extras (a full CDN mirror, maps from older builds).
 

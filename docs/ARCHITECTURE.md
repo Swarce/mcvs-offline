@@ -613,11 +613,14 @@ the owner's "Liquid glass" look: glass header, navigation, Save bar and dialogs 
 game's landscape browser, a phone in portrait, a desktop), light and dark from the device, no browser storage. Its
 file check (build 37 part 3) treats a save made by the same process through the same `Settings` object (the game's
 PERFORMANCE page, the host; `Settings.LastSaveStamp`) as no conflict; 409 `file_changed` is for edits outside the process.
-Version (build 37): the build number is the version. `McvsVersion.Build` ("37") is also `McvsVersion.Current` (GET /,
-the `Server: McvsOffline/37` header, save bundles, the PC install manifest) and people see `McvsVersion.Display`, "MCVS
-Encore build 37" (the page, the start lines `MCVS Encore build 37 embedded host starting` and `MCVS Encore server build
-37, data directory …`, the PC kit); old "0.1.0-dev" labels are still read. Directory.Build.props keeps the assembly version 0.1.0 and
-carries the build as `McvsBuild`, the tools' informational version.
+Version (build 40, docs/RELEASING.md): Semantic Versioning 2.0.0 with build 29 as 1.0.0; build 40 is 1.10.0, the owner's
+"Use 1.10.0". `McvsVersion.Semantic` ("1.10.0") and `McvsVersion.Build` ("40") give `McvsVersion.Current`, "1.10.0+40" (GET /,
+the `Server: McvsOffline/1.10.0+40` header, the status API, save bundles, the PC install manifest), and people see
+`McvsVersion.Display`, "MCVS Encore 1.10.0 (build 40)" (the page, the start lines `MCVS Encore 1.10.0 (build 40) embedded host
+starting` and `MCVS Encore server 1.10.0 (build 40), data directory …`, the PC kit). Old labels are still read: "0.1.0-dev"
+(up to build 36) and the bare build number (builds 37 to 39). Directory.Build.props carries `McvsVersion` and `McvsBuild`
+(the tools' informational version "1.10.0+40", file version 1.10.0.40) and pins the tools' assembly version 0.1.0.0; the
+shipped server DLLs stay 0.0.0.0, which the patched game DLLs reference.
 Diagnostics (build 33, issue #21): `logging.fileLevel` defaults to `info` (a stored `debug` without the marker
 `logging.fileLevelVersion` becomes `info` once, `Settings.MigrateDefaults`); the embedded host's watchdog keeps its STALL
 reports, STALL thread dumps (`diagnostics.threadDump`), HITCH lines and a per-match frame-time histogram sampled from

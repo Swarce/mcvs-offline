@@ -1126,14 +1126,15 @@ ExeConfig.cs` `OwnerComment`).
 }
 ```
 
-Since build 37 the build number is the version: a new install writes `"installer": {"version": "37", "serverBuild": "37"}`
-and `"serverVersion": "37"` (the kit's informational version is Directory.Build.props' `McvsBuild`; the server DLL's
-`McvsVersion.Current` is its build); an install of build 36 or older keeps `"0.1.0"` and `"0.1.0-dev"`, which every
-reader still accepts. `status` prints `installed by: McvsOffline.PcKit build 37 (server build 37)` (an older install:
-`McvsOffline.PcKit 0.1.0 (server build 36)`); the kit's menu, `status` (first line, also without an install or a game
-folder) and `help` (the usage's first line) say `MCVS Encore build 37 - PC kit`; every `pc-kit.log`
-command header and `summary.txt` `kit build 37, sha256 …`. The assembly versions do not change (the patched DLLs
-reference the server DLL by its assembly version). Keys in this order; paths relative to the game folder with `/`; MiniJson-compatible (the host reads it, §6.2). The keys
+Since build 40 (version 1.10.0, docs/RELEASING.md) a new install writes `"installer": {"version": "1.10.0+40", "serverBuild":
+"40"}` and `"serverVersion": "1.10.0+40"` (the kit's informational version is Directory.Build.props' `McvsVersion` and
+`McvsBuild`; the server DLL's `McvsVersion.Current` is the same); builds 37 to 39 wrote the bare build number (`"37"`) in all
+three, an install of build 36 or older `"0.1.0"` and `"0.1.0-dev"`; every reader still accepts all of them, and only
+`serverBuild` (a whole number) is compared. `status` prints `installed by: McvsOffline.PcKit 1.10.0 (build 40), server build
+40, at …` (an install of build 39: `McvsOffline.PcKit build 39, server build 39`; of build 36: `McvsOffline.PcKit 0.1.0, server
+build 36`); the kit's menu, `status` (first line, also without an install or a game folder) and `help` (the usage's first line)
+say `MCVS Encore 1.10.0 (build 40) - PC kit`; every `pc-kit.log` command header and `summary.txt` `kit 1.10.0 (build 40),
+sha256 …`. The assembly versions do not change (the patched DLLs reference the server DLL by its assembly version, 0.0.0.0). Keys in this order; paths relative to the game folder with `/`; MiniJson-compatible (the host reads it, §6.2). The keys
 other readers may use are fixed in §3.10 (Day-0). `mvid` of a written assembly is its `DerivedMvid` (a fresh,
 deterministic "this is our copy" marker, [PP] §2.1).
 

@@ -145,7 +145,7 @@ namespace McvsOffline.PcKit.Tests
                 Assert.Equal(PcExitCodes.Ok, Program.Run(box.Env, box.Options("status")));
                 string text = box.Out.ToString();
                 Assert.Contains("state:       installed, OLDER BUILD - OLDER BUILD (16; this kit installs build 17): " + PcInstaller.OlderAdvice, text);
-                Assert.Contains("(server build 16)", text);
+                Assert.Contains(", server build 16, at ", text);
                 Assert.DoesNotContain("installed, current", text);
 
                 box.Err.GetStringBuilder().Clear();
@@ -173,6 +173,51 @@ namespace McvsOffline.PcKit.Tests
         }
 
         /// <summary>
+        /// Build 40: an install made by the build-39 kit (installer version "39", server build "39", the bare build number of builds
+        /// 37 to 39) is OLDER BUILD under the 1.10.0 kit (server build 40), and verify fails; one made by a 1.10.0 kit ("1.10.0+40",
+        /// server build 40) is current. Status reads both versions as people read them.
+        /// </summary>
+        [Fact]
+        public void ABuild39InstallIsOlderAndA1100InstallIsCurrent()
+        {
+            using (var box = new KitSandbox())
+            {
+                WriteInstall(box.Game, "2026-12-19T18:00:00Z", "39", installerVersion: "39");
+                box.Env.ServerDll = () => ServerStandIn(KitBuild());
+                Assert.Equal(PcExitCodes.Ok, Program.Run(box.Env, box.Options("status")));
+                string text = box.Out.ToString();
+                Assert.Contains("state:       installed, OLDER BUILD - OLDER BUILD (39; this kit installs build " + KitBuild() + "): ", text);
+                Assert.Contains("installed by: tests build 39, server build 39, at 2026-12-19T18:00:00Z", text);
+                box.Err.GetStringBuilder().Clear();
+                Assert.Equal(PcExitCodes.Io, Program.Run(box.Env, box.Options("verify")));
+                Assert.Contains("OLDER BUILD (39;", box.Err.ToString());
+            }
+            using (var box = new KitSandbox())
+            {
+                WriteInstall(box.Game, "2026-12-20T18:00:00Z", KitBuild(), installerVersion: KitServer.Version());
+                box.Env.ServerDll = () => ServerStandIn(KitBuild());
+                Assert.Equal(PcExitCodes.Ok, Program.Run(box.Env, box.Options("status")));
+                string text = box.Out.ToString();
+                Assert.Contains("state:       installed, current", text);
+                Assert.Contains("installed by: tests " + KitSemantic() + " (build " + KitBuild() + "), server build " +
+                                KitBuild() + ", at 2026-12-20T18:00:00Z", text);
+                AssertVerifyPassesTheStateCheck(box, "verify");
+            }
+        }
+
+        /// <summary>"1.10.0" of the kit's "1.10.0+40" (the server DLL the kit carries has the same McvsVersion, a test of McvsOffline.Tests checks).</summary>
+        private static string KitSemantic()
+        {
+            return KitServer.Version().Substring(0, KitServer.Version().IndexOf('+'));
+        }
+
+        /// <summary>"40" of the kit's "1.10.0+40".</summary>
+        private static string KitBuild()
+        {
+            return KitServer.Version().Substring(KitServer.Version().IndexOf('+') + 1);
+        }
+
+        /// <summary>
         /// Verify of the made-up install gets past the state (the OLDER check) to the re-read, which fails on its text "assemblies".
         /// </summary>
         private static void AssertVerifyPassesTheStateCheck(KitSandbox box, params string[] args)
@@ -184,7 +229,7 @@ namespace McvsOffline.PcKit.Tests
             Assert.Contains("error: the install does not read back as written: ", error);
         }
 
-        /// <summary>A server DLL stand-in: an assembly with McvsOffline.Server.Core.McvsVersion.Build = <paramref name="build"/>.</summary>
+        /// <summary>A server DLL stand-in: an assembly with KitBuild() = <paramref name="build"/>.</summary>
         private static byte[] ServerStandIn(string build)
         {
             using (var assembly = Mono.Cecil.AssemblyDefinition.CreateAssembly(new Mono.Cecil.AssemblyNameDefinition("McvsOffline.Server", new Version(1, 0, 0, 0)),
@@ -205,10 +250,10 @@ namespace McvsOffline.PcKit.Tests
         }
 
         /// <summary>A made-up install of the sandbox's game files: bin copies, install.json written at <paramref name="writtenUtc"/>, our config.</summary>
-        private static void WriteInstall(string game, string writtenUtc, string serverBuild = null, string leaveOut = null)
+        private static void WriteInstall(string game, string writtenUtc, string serverBuild = null, string leaveOut = null, string installerVersion = "0")
         {
             Directory.CreateDirectory(GameFolder.BinDir(game));
-            var manifest = new InstallManifest { InstallerName = "tests", InstallerVersion = "0", WrittenUtc = writtenUtc, Port = 51780, ServerBuild = serverBuild };
+            var manifest = new InstallManifest { InstallerName = "tests", InstallerVersion = installerVersion, WrittenUtc = writtenUtc, Port = 51780, ServerBuild = serverBuild };
             var codeBases = new List<PcCodeBase>();
             foreach (string file in GameFolder.PatchedFiles.Concat(new[] { GameFolder.ServerFile }).Where(f => f != leaveOut))
             {
@@ -517,6 +562,10 @@ namespace McvsOffline.PcKit.Tests
                 Assert.StartsWith("MCVS Encore " + KitServer.Label() + " - PC kit for the Steam build", box.Out.ToString());
                 Assert.Equal("MCVS Encore " + KitServer.Label() + " - PC kit", Program.Title());
                 Assert.DoesNotContain("dev", KitServer.Label());
+                // Build 40: install.json gets "1.10.0+40" (Directory.Build.props' McvsVersion and McvsBuild); the title says
+                // "MCVS Encore 1.10.0 (build 40) - PC kit".
+                Assert.Matches(@"^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$", KitServer.Version());
+                Assert.Equal("MCVS Encore " + KitSemantic() + " (build " + KitBuild() + ") - PC kit", Program.Title());
                 Assert.Contains("uninstall [--remove-data --yes]", box.Out.ToString());
                 // Build 34: Gameloft.OnlinePlatform.dll ('fastsave') is the sixth patched DLL; the usage counts them all.
                 Assert.Equal(6, GameFolder.PatchedFiles.Count);

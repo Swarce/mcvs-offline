@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using McvsOffline.Patcher.Core;
 
 namespace McvsOffline.Patcher.Pc
@@ -27,19 +28,38 @@ namespace McvsOffline.Patcher.Pc
         }
 
         /// <summary>
-        /// A version as people read it: a bare build number ("37", the version since build 37) gives "build 37"; anything else
-        /// (an install.json of build 36 or older says "0.1.0") stays as it is; null or empty gives "?". The same rule as the
-        /// server's McvsVersion.Describe, which the patcher does not reference.
+        /// A version as people read it: "1.10.0+40" (since build 40: the Semantic Version and the build number) gives
+        /// "1.10.0 (build 40)"; a bare build number ("37", builds 37 to 39) gives "build 37"; anything else (an install.json of
+        /// build 36 or older says "0.1.0") stays as it is; null or empty gives "?". The same rule as the server's
+        /// McvsVersion.Describe, which the patcher does not reference.
         /// </summary>
         public static string VersionText(string version)
         {
             if (string.IsNullOrEmpty(version)) return "?";
-            foreach (char c in version)
-            {
-                if (c < '0' || c > '9') return version;
-            }
-            return "build " + version;
+            if (Regex.IsMatch(version, "^[0-9]+$")) return "build " + version;
+            Match m = SemanticWithBuild.Match(version);
+            if (m.Success) return m.Groups[1].Value + " (build " + m.Groups[2].Value + ")";
+            return version;
         }
+
+        /// <summary>
+        /// An informational version without the SDK's source-revision suffix: "1.10.0+40" stays; "1.10.0+40.&lt;commit&gt;" (the SDK
+        /// appends the commit when IncludeSourceRevisionInInformationalVersion is on) gives "1.10.0+40"; an older "37+&lt;commit&gt;"
+        /// gives "37".
+        /// </summary>
+        public static string WithoutSourceRevision(string version)
+        {
+            if (string.IsNullOrEmpty(version)) return version;
+            int plus = version.IndexOf('+');
+            if (plus < 0) return version;
+            if (Regex.IsMatch(version.Substring(0, plus), "^[0-9]+$")) return version.Substring(0, plus);
+            int dot = version.IndexOf('.', plus);
+            return dot < 0 ? version : version.Substring(0, dot);
+        }
+
+        // MAJOR.MINOR.PATCH (no leading zeros), an optional pre-release, then "+" and the build number (SemVer 2.0.0).
+        private static readonly Regex SemanticWithBuild =
+            new Regex("^((?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?)\\+([0-9]+)$", RegexOptions.CultureInvariant);
 
         public static List<string> Status(PcStatusReport r)
         {
@@ -54,7 +74,7 @@ namespace McvsOffline.Patcher.Pc
             lines.Add("game running: " + (r.GameRunning ? "yes" : "no"));
             if (r.Manifest != null)
             {
-                lines.Add("installed by: " + r.Manifest.InstallerName + " " + VersionText(r.Manifest.InstallerVersion) + " (server build " + (r.Manifest.ServerBuild ?? "?") + ") at " +
+                lines.Add("installed by: " + r.Manifest.InstallerName + " " + VersionText(r.Manifest.InstallerVersion) + ", server build " + (r.Manifest.ServerBuild ?? "?") + ", at " +
                           r.Manifest.WrittenUtc + "; patches " + string.Join(",", r.Manifest.Patches));
             }
             if (r.ManifestError != null) lines.Add("install.json: " + r.ManifestError);

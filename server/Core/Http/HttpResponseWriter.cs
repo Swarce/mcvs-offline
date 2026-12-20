@@ -10,7 +10,8 @@ namespace McvsOffline.Server.Core.Http
     /// <summary>Serializes an <see cref="HttpResponse"/> onto a connection.</summary>
     internal static class HttpResponseWriter
     {
-        // A product token (RFC 9110 §10.2.4): "McvsOffline/37" since build 37 (the build number is the version; "McvsOffline/0.1.0-dev" before).
+        // A product token (RFC 9110 §10.2.4): "McvsOffline/1.10.0+40" since build 40 ('+' and '.' are tchars; builds 37 to 39
+        // sent "McvsOffline/37", older builds "McvsOffline/0.1.0-dev").
         public const string ServerHeader = "McvsOffline/" + McvsVersion.Current;
 
         private static readonly byte[] LastChunk = Encoding.ASCII.GetBytes("0\r\n\r\n");

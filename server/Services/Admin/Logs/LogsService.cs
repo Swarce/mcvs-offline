@@ -543,7 +543,8 @@ namespace McvsOffline.Server.Services.Admin.Logs
                 return "(status unavailable)\n";
             }
             var sb = new StringBuilder();
-            // Build 37: "MCVS Encore build 37" (the build number is the version); it was "version 0.1.0-dev (build 36)".
+            // "MCVS Encore 1.10.0 (build 40)" (the status's display; builds 37 to 39 "MCVS Encore build 37"; it was "version
+            // 0.1.0-dev (build 36)").
             sb.Append(JsonValue.GetString(status, "display") ?? ("MCVS Encore build " + JsonValue.GetString(status, "build"))).Append("\n");
             Line(sb, "server", JsonValue.GetObject(status, "server"), "started", "uptimeSeconds", "port", "configuredPort", "portNote", "bind", "lanMode",
                  "instance");

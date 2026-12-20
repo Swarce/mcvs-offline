@@ -491,7 +491,8 @@ namespace McvsOffline.Embedded
             // WARN/ERROR lines of this logger for the settings page's "recent problems" (IAdminHost.RecentProblems).
             problemSink = new MemoryLogSink(LogLevel.Warn, 100);
             Logger.AddSink(problemSink);
-            // "MCVS Encore build 37 embedded host starting (...)"; up to build 36 "MCVS Encore 0.1.0-dev embedded host starting (...)".
+            // "MCVS Encore 1.10.0 (build 40) embedded host starting (...)"; builds 37 to 39 "MCVS Encore build 37 embedded host
+            // starting (...)", up to build 36 "MCVS Encore 0.1.0-dev embedded host starting (...)".
             // Every reader (PcBootActivation, the kit's StallDumps, the tests) keys on " embedded host starting", so both match.
             Log.Info(McvsVersion.Display + " embedded host starting (platform " + platform.Name + HostProcess.Suffix(", ") + ")");
             platformName = platform.Name;
@@ -559,7 +560,7 @@ namespace McvsOffline.Embedded
             // starts.txt and the cutoff (milliseconds); the deleting runs on its own thread once every log file of this start is
             // open (RunServer). Before game.log is opened: its earlier start's file is rotated by its own writer.
             int keepStarts = (int)Num.Clamp(Settings.GetLong("logging.keepStarts", LogRetention.DefaultKeepStarts), 0, LogRetention.MaxKeepStarts);
-            Retention = LogRetention.Begin(Paths.LogsDir, startedUtc, keepStarts, platformName + " build " + McvsVersion.Build, Logger.For("logs"));
+            Retention = LogRetention.Begin(Paths.LogsDir, startedUtc, keepStarts, platformName + " " + McvsVersion.Describe(McvsVersion.Current), Logger.For("logs"));
             GameHooks.Configure(Settings.GetBool("embedded.nativeOnlineSdk", false), Logger.For("game"), Boot);
             Log dataLog = Logger.For("game");
             GameDataHooks.Configure(line => dataLog.Info(line));

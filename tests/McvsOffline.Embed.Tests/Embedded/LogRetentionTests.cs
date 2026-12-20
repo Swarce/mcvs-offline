@@ -70,8 +70,8 @@ namespace McvsOffline.Embed.Tests.Embedded
         }
 
         /// <summary>
-        /// Build 37: a start is recorded as "&lt;time&gt; android build 37"; the lines of build 36 and older ("&lt;time&gt; android
-        /// 0.1.0-dev") are still read: only the time counts.
+        /// Build 40: a start is recorded as "&lt;time&gt; android 1.10.0 (build 40)"; the lines of builds 37 to 39 ("&lt;time&gt;
+        /// android build 37") and of build 36 and older ("&lt;time&gt; android 0.1.0-dev") are still read: only the time counts.
         /// </summary>
         [Fact]
         public void OldAndNewStartLabelsAreBothRead()
@@ -82,8 +82,11 @@ namespace McvsOffline.Embed.Tests.Embedded
             LogRetention current = LogRetention.Begin(logs, S0, 1, "android build 37", Log.Null);
             Assert.Equal(S1, current.CutoffUtc);
             Assert.Equal(new[] { "2026-10-28T19:02:11.412Z android 0.1.0-dev", "2026-10-29T08:14:03.020Z android build 37" }, StartLines(logs));
-            LogRetention next = LogRetention.Begin(logs, S0.AddHours(1), 1, "android build 38", Log.Null);
+            LogRetention next = LogRetention.Begin(logs, S0.AddHours(1), 1, "android 1.10.0 (build 40)", Log.Null);
             Assert.Equal(S0, next.CutoffUtc);
+            LogRetention after = LogRetention.Begin(logs, S0.AddHours(2), 1, "android 1.10.0 (build 40)", Log.Null);
+            Assert.Equal(S0.AddHours(1), after.CutoffUtc);
+            Assert.Equal("2026-10-29T09:14:03.020Z android 1.10.0 (build 40)", StartLines(logs)[2]);
         }
 
         /// <summary>

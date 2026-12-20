@@ -82,15 +82,18 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         }
 
         /// <summary>
-        /// Build 37: the start line says "MCVS Encore build 37 embedded host starting"; up to build 36 it said "MCVS Encore 0.1.0-dev
-        /// embedded host starting". A bootstrap.log holds both after an update, and both are starts.
+        /// Build 40: the start line says "MCVS Encore 1.10.0 (build 40) embedded host starting"; builds 37 to 39 said "MCVS Encore
+        /// build 37 embedded host starting", up to build 36 "MCVS Encore 0.1.0-dev embedded host starting". A bootstrap.log holds
+        /// them after an update, and all are starts.
         /// </summary>
         [Fact]
         public void TheOldAndTheNewStartLinesAreBothStarts()
         {
             string old = Start("2026-10-29T17:53:17", false, Wr2Patches);
             string current = Start("2026-12-17T10:00:00", true, AllYes).Replace("MCVS Encore 0.1.0-dev embedded host", McvsVersion.Display + " embedded host");
-            Assert.Contains("MCVS Encore build " + McvsVersion.Build + " embedded host starting (platform windows)", current);
+            Assert.Contains("MCVS Encore " + McvsVersion.Semantic + " (build " + McvsVersion.Build + ") embedded host starting (platform windows)", current);
+            string numbered = Start("2026-12-19T10:00:00", true, AllYes).Replace("MCVS Encore 0.1.0-dev embedded host", "MCVS Encore build 39 embedded host");
+            Assert.Equal("2026-12-19T10:00:00.425Z", PcBootActivation.Read(numbered).Started);
 
             PcBootActivation boot = PcBootActivation.Read(current);
             Assert.NotNull(boot);

@@ -325,7 +325,10 @@ mirror made with `tools/cdn-mirror` works the same way. Details, the checks it m
 screen stalls: [INSTALL-OFFLINE.md](INSTALL-OFFLINE.md).
 
 Later updates of the offline build install over the existing one, keeping everything, as long as you use the same key:
-`adb install -r mcvs-offline.apk`.
+`adb install -r mcvs-offline.apk`. A build handed out ready-made is named by its version, for example
+`mcvs-encore-1.10.0.apk` (the page and the log say "MCVS Encore 1.10.0 (build 40)"); it installs over an earlier build only
+when both are signed with the same key. What each
+version changed: [CHANGELOG.md](../CHANGELOG.md).
 
 **Other Gameloft games on the same phone.** The original game declares a permission that every Gameloft game shares
 (`glshare.permission.ACCESS_SHARED_DATA`). Android refuses to install an app that redeclares a permission owned by an
@@ -557,8 +560,8 @@ cannot be rearranged, it stays as the game draws it and
 one-time links go only to the game's own browser.
 
 **The page** (build 37's "Liquid glass" redesign; in the game's landscape browser a glass header with the tabs and a rail
-on the left, on a phone in portrait a tab bar at the bottom, on a desktop browser a sidebar): **Home** (the build, "MCVS
-Encore build 37"; the player and the last save by the game; what needs attention; quick actions; the details of the
+on the left, on a phone in portrait a tab bar at the bottom, on a desktop browser a sidebar): **Home** (the version, "MCVS
+Encore 1.10.0 (build 40)"; the player and the last save by the game; what needs attention; quick actions; the details of the
 server and the game host, recent problems, storage usage), **Settings**, **Saves**, **Logs** and **More** (Actions and
 About). Settings has four main tabs, Gameplay, Graphics & performance, Progress and System, with one switch per feature.
 Some switches drive several settings at once: **Dynamic bots** (how bots play: operators, personalities, emotes, skins;

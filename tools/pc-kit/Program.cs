@@ -389,7 +389,7 @@ namespace McvsOffline.PcKit
             }
         }
 
-        /// <summary>"MCVS Encore build 37 - PC kit": the first line of the menu, <c>status</c> and <c>--help</c> (owner decision, build 37).</summary>
+        /// <summary>"MCVS Encore 1.10.0 (build 40) - PC kit": the first line of the menu, <c>status</c> and <c>--help</c> (build 37; versions since build 40).</summary>
         public static string Title()
         {
             return "MCVS Encore " + KitServer.Label() + " - PC kit";

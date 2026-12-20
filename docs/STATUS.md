@@ -1,7 +1,7 @@
 # Status
 
 What is implemented, how it was checked, what the device tests showed, and the checklist for the next device sessions.
-The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 40's review fixes (December 2026, on `wip/b40`, stacked on build 39's PR #29): two reviews of build 40, no bug that breaks behaviour; fixed: the CRM fingerprint's hash could call two tables the same (two sign flips cancelled; the high bits are now spread after every value), the bots' fingerprints are left out of the room's times (comparable with build 39; a HITCH still includes them), nothing is hashed past the 16-line limit, the line outside a bot room says "the player's" only before the first room, the help's evidence says what the tester measured (no spawn hitched in 3 matches against 3 of 3), plurals, no cell hashed past the cell limit, the hitch dump's room line measured against Mono's dump itself and written only when it ran, the closing line's cause called inferred, a background carried into a page pause waits for the build-38 grace, TS Worlds not followed to their close counted, a flaky watchdog test, docs; rejected with reasons: the PC wording on non-game hosts, a version compare for the marker; left for the owner: a PC A/B, the Downloads names in UTC, the version scheme; no IL change, no default change; not tried on a device; see "Review fixes (after part 2)" under "Build 40". Build 40 part 2 (December 2026, on `wip/b40`): the logging fixes of the third-party tester's build-39 report (log lines only, no IL change, no default change): the frame lines' gate split counts only the samples that knew the FPS cap; one background line per page pause; the hitch dump's closing line names the left-out thread blocks and says when the game thread's block is missing (Mono's dump has no thread ids, so it cannot be picked out by id), and a line says whether the dump completed inside the bot spawn room; every line limit that drops lines is counted on the room or status line; the CloseRoom line says changer sets applied against stored by the batch; the two save lines name their time anchors; the thread-dump files' names in UTC; one line per TS World created and closed, with its callers; plurals; the compact status line not done; not tried on a device; see "Build 40". Build 40 part 1 (December 2026): the owner answered "On for Android only": `embedded.crm.batchNewDatabase` and `embedded.crm.indexedApply` are on by default on Android (no "Experimental" badge; a stored false of build 39 is turned on once, with one line and the marker `embedded.crm.defaultsVersion`, following the owner's build-38 precedent) and off and experimental on PC (no migration); still not members of Faster match start, not changed by the diagnostics mode; the schema's first per-platform default; from a third-party tester's build-39 A/B on a phone (the bot spawn 886.4 against 511.2 ms per room, spawn hitches 3 of 3 against 0 of 3, 71 of 71 new databases batched, no errors); a deterministic CRM fingerprint of each new per-user database's final CRM tables after its load (the player's at every start, the bots' on the `bots: CloseRoom` line in the diagnostics mode, a status part; 28.4 ns per cell on the development machine), through one call more in the `crmtables` helper (no game method changes); the batch's help names the player's databases too; not tried on a device; see "Build 40". The owner's answer on build 39 (December 2026, on `wip/b39`): the `[exit]` history keeps its times ("Keep exit times"); see "Decided by the owner" under "Review fixes (after part 2)" in "Build 39". Build 39's checks (December 2026, on `wip/b39`, stacked on build 38's PR #28): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 39, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 39 as a whole". Build 39's review fixes (December 2026, on `wip/b39`): two reviews of build 39 (the CRM changes, part 2's diagnostics), no bug found; fixed: the docs name the batch's assumption (no other thread sets a new database's Changer during the event) and every difference of a failing final apply, the batch line says `the last changer is applied once now`, a scan's rows are counted with a reference loop (about 2-3 % of a scan on the development machine, on the scan side only), the index keeps no table after a full apply and drops a map sized for a much larger table, the CRM test compares the TablesLoaded count, the page's lease ends at a match start only with the browser closed or frames running (no false background line behind an open browser), a status line at the first minute after a match, the diagnostics mode's minute only in the foreground, free-text setting values print as their length in bootstrap.log, the 100 ms cap is called inferred, the staged physics row reads `Off (unsaved)` and text values come unquoted; no IL change, no new default; left for the owner: the `[exit]` history's times; not tried on a device; see "Review fixes (after part 2)" under "Build 39". Build 39 part 2 (December 2026, on `wip/b39`): the rest of the build-38 device report's list, no IL change and nothing new on by default: on Android the page's watchdog lease ends once the game runs again (a match begins, or the browser is closed and frames run for 3 s; never a share lease; PC unchanged), the step gate's summary in Stopwatch ticks per thread with a wait histogram and each frame sample split by game-thread gate waits (for a later stepGateMode auto A/B), the FPS cap in words and the late share against it, the status line's frames part since the last status line and a status line every minute during a match, a shadow-mode line per match-end save (would a reuse keyed on state have been right; nothing skipped), a leftover physics A/B named in the WARN, the status and the page with a one-tap reset to the defaults, the mirror's and the page's lines in bootstrap.log, at most one dump per start for a hitch inside a bot spawn, the notification date and the leaderboard bucket out of the logs; not tried on a device; see "Build 39" (part 2 and "Build 39 as a whole"). Build 39 part 1 (December 2026, on `wip/b39`, stacked on build 38's PR #28): from a third-party tester's build-38 logs (issue 21), every full CRM apply of a bot spawn is timed and counted on the `bots: CloseRoom` line (applies, cells, rows walked, changer sets, new per-user databases, per room and per bot), small phases are named, the watchdog's context names the generated profile, a room whose crm lines hit their limit gets a summary; the owner decided that the CRM chain may change only behind settings that are off by default, not turned on by the diagnostics mode and not members of Faster match start: two experimental settings, `embedded.crm.batchNewDatabase` (a new per-user database's changers applied once) and `embedded.crm.indexedApply` (rows found through an index), `crmtables` IL on both builds, tested equal to the game's on the real engines; no device effect claimed; not tried on a device; see "Build 39". Build 38, the owner's answer (December 2026, on `wip/b38`): the once-only turn-off of a stored `dataDiagnostics: true` stays ("Keep the switch-off"); see "Decided by the owner" under "Review fixes (after part 2)". Build 38's checks (December 2026, on `wip/b38`, stacked on build 37's PR #27): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 38, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 38 as a whole". Build 38's review fixes (December 2026, on `wip/b38`): two reviews of build 38; fixed: the page's report no longer renews the watchdog's page lease (it kept the watchdog paused through a Save now's game save), the in-game browser's own pause of the game's activity is no longer logged as a background (after a lease a flag still set counts only after 3 s), the report's frame gaps skip the time the page was hidden, the exit's copy waits only for what is left of its 2000 ms, a copy on demand whose lock was busy is retried, the previous start's Downloads copies are scanned again at the next start, the watchdog's snapshot no longer waits for the bot hooks' lock, a match closed by the next one gets its slow-hook line, the report's error text drops separators and bidi controls, a hitch's forced CPU read stays out of the status window, the emote test alone no longer marks Dynamic bots Unsaved, Faster match start at Custom notes the missing skins, wording and checklist fixes; the `dataDiagnostics` turn-off is left for the owner to confirm; no IL change, no new default; not tried on a device; see "Review fixes (after part 2)" under "Build 38". Build 38 part 2 (December 2026, on `wip/b38`): the rest of the build-37 log's fixes: the Downloads copies are also made at once by the exit's "flush the logs" step, after each settings Save and at the start of each pause (each start's last seconds were missing there); each status line has the CPU of its window (mean MHz, lowest cap, the game thread's share on the fastest cluster); a match's closing line names its level; one `bots: slow hook calls match N` line gives the time and kind of any single bot hook call of 8 ms or more; the watchdog sees a background that began while the page was open; the page sends one session report when it hides (boot times, layout, look, the blur's `@supports`, errors, frame gaps), logged as one line; `(1 in progress)` on an open hitch; the R3-A spike line is gone and a listener fault is written once to logcat; the docs prefer the Downloads files to a logcat; no IL change, no new default; the owner reports that build 37's page looks fine and performs well; not tried on a device; see "Build 38" and "Build 38 as a whole". Build 38 part 1 (December 2026, on `wip/b38`, stacked on build 37's PR #27): the owner decided "Keep spawn speedups on": Dynamic bots now controls only how bots play (off also turns the emote test off), and the three spawn speedups (`fastSpawn`, `generatedProfile`, `cheapUnlock`) are a master of their own, Faster match start (Gameplay › Matches, on; no migration); the bot log fixes of the owner's build-37 log (`bot lives` counted per death, the operators line from one look at the match end, the probe's merc at the send, a tick cost line with personalities off, the pump's lock wait apart, a STALL inside a bot spawn says so, wordings); `embedded.bots.dataDiagnostics` off by default (a stored true of builds 36-37 turned off once); two more marks in the bot spawn (`botspawn` IL); the owner reports that build 37's page looks fine and performs well; not tried on a device; see "Build 38". Build 37's checks (December 2026, on `wip/b37`, stacked on build 36's PR #26): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 37, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 37 as a whole". Build 37's review fixes: two reviews of build 37; fixed: a page loaded before the game's own settings save could overwrite another page session's save (the remembered fingerprints are now dropped at every write of the page), the settings tabs stayed live over the repair panel, a master that needs one that is off showed its switch on, the bars on 254-286 px screens get tight (a one-line Save bar), the import file's Check result scrolls into view, the desktop sidebar follows the glass rules, the PC kit's `status` and `--help` name the build, a slow bot's line names the generated profile, and wording and docs nits ("Automatic", "Restart · N", Home › Details); no IL change, no new default; not tried on a device; see "Review fixes (after part 3)" under "Build 37". Part 3: the fixes from the owner's build-36 log: the emote "seen on the player's World" count now subscribes the player's World from the host (the owner saw the ally Thanks and heard enemy voice lines; the log said 0), with a subscription line, the raw client events and why any was not counted, per-trigger draws, wins, sends and suppressions and the player's deaths; per-match cost counters (calls and time, no allocation) for `botpersona`'s tick, Sample, Apply and sites, the emote pump and handlers and `botmercs`' hooks, to find why combat frames were slower than build 34; the duplicate grant logged; no false STALL in the background (Android sets only `Interrupted`); the Downloads copies recreate a vanished folder; the data line finds bare component names; no false "edited outside the page" after the game's own settings save; a failed store purchase is one line, not an exception report; `respawns` is `OnRespawn hook calls` next to `bot lives`, the template phase is named after the generated profile; no IL change, no new default (`dataDiagnostics` stays true until a log shows the corrected line); not tried on a device; see "Build 37", part 3 and "Build 37 as a whole". Part 2: the settings page is rewritten in the owner's "Liquid glass, redesigned" look from the server's new layout (glass header, navigation, Save bar and dialogs over solid content; Home with the status at a glance; the four feature tabs with master switches such as Dynamic bots that turn several keys on or off in one Save, Custom when a part leaves its preset, and the fine-tune tabs with "No effect while … is off"; Saves, Logs and More keep everything the old page did; Glass, Frosted or Solid and the Motion choice are saved as settings; layouts for the game's landscape browser, a phone in portrait and a desktop; light and dark from the device; the page limit is now 256 KB); checked with the smoke harness against a live server and in a headless browser at five sizes, not on a device; see "Build 37", part 2. Part 1: the owner decided that the current builds are release builds, so the build number is now the version: everything a person sees says "MCVS Encore build 37" (the page's Status and About, the log start lines, the PC kit, save exports), machine fields carry "37", nothing says "dev", the assembly versions are unchanged, and old "0.1.0-dev" saves, install manifests and log lines are still read; the server also serves the layout of the owner's chosen settings-page redesign ("Liquid glass, redesigned": four feature tabs with master switches such as "Dynamic bots", fine-tune tabs, Advanced grouped, a Developer tab; no key renamed or removed) and two new page keys, `admin.appearance` and `admin.motion`; the page itself is rewritten in part 2; not tried on a device; see "Build 37". Build 36's checks (December 2026, on `wip/b36`): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status with 28 patches, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 36 as a whole". Build 36's review fixes: two reviews of the four parts; fixed: the match's duplicate bot now leaves the player's operator at its next death (it could keep or even take it), a dead bot without a character re-picks once per death instead of once per match, no phantom operators line after a match ended, part 4's DefaultProfile check fails closed when it throws, the personas no longer move the difficulty row's cover, target choice and strafe delay nor (biased low) the strafe speed, a game write between two persona sites is kept, the "killed the player" emote waits once the player fights again after respawning, a selection of `botloadout` without `botspawn` (or `botemotes` without `botpersona`) is refused up front; docs no longer claim the same average strength beyond the aim; not tried on a device; see "Review fixes (after part 4)" under "Build 36". Build 36 part 4: a fourth new default patch, `botloadout` (Game.dll, Android and PC; needs `botspawn`), makes each bot's profile from the game's own `DefaultProfile.tx` plus only what a bot uses of the player's (merc entries with level and Xp, mods, weapons, accessories, gear slots and the gears they use, MMR, trophies, Xp, division, league; summarized once per room from the live profile with the game's own converter; no owned signatures; skins and camos drawn from the player's owned ones; the displayed operators unlocked without the game's build of every merc), checked per room at run time with build 35's copy as the fallback (reason on the `bots: CloseRoom` line); settings `embedded.bots.generatedProfile` (true), `loadoutVariety` (true), `weaponVariety` (false), `cheapUnlock` (true); estimated, not measured: the bot-spawn stall about 2.3-3.2 s, still a multi-second freeze; not tried on a device; see "Build 36" and "Build 36 as a whole". Build 36 part 3: a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; since the review fixes the row's cover, target choice and strafe delay are kept and no style changes the strafe speed; the behaviour knobs' effect on strength is not measured; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team, in every mode; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), makes every bot prefer an operator no other player of the match plays (the player's included), within the game's own filters and class cap (a short pool or the class cap can still give a shared one), with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
+The project is now called **MCVS Encore** (the display name only: the code name `McvsOffline`, the data folders, the settings keys, the `MCVSOFFLINE` code and the repository name are unchanged, so existing saves and installs keep working; the history below keeps the old name). Last updated for build 40's version scheme (December 2026, on `wip/b40`): build 40 is **version 1.10.0**. Asked "Ship build 40 as 1.10.0, with build 29 as 1.0.0?", the owner answered "Use 1.10.0". MCVS Encore now uses Semantic Versioning 2.0.0 with build 29 (the 1.0 release) as 1.0.0; people see "MCVS Encore 1.10.0 (build 40)", machine fields carry "1.10.0+40", and the build number stays; build 37's bare build number as the version was a misunderstanding and is replaced; every older build heading below now names its version; new: `CHANGELOG.md` and `docs/RELEASING.md`; old saves, logs and PC installs still read; the assembly versions are unchanged; no tag pushed; see "Version scheme (1.10.0)" under "Build 40". Before that, build 40's review fixes (December 2026, on `wip/b40`, stacked on build 39's PR #29): two reviews of build 40, no bug that breaks behaviour; fixed: the CRM fingerprint's hash could call two tables the same (two sign flips cancelled; the high bits are now spread after every value), the bots' fingerprints are left out of the room's times (comparable with build 39; a HITCH still includes them), nothing is hashed past the 16-line limit, the line outside a bot room says "the player's" only before the first room, the help's evidence says what the tester measured (no spawn hitched in 3 matches against 3 of 3), plurals, no cell hashed past the cell limit, the hitch dump's room line measured against Mono's dump itself and written only when it ran, the closing line's cause called inferred, a background carried into a page pause waits for the build-38 grace, TS Worlds not followed to their close counted, a flaky watchdog test, docs; rejected with reasons: the PC wording on non-game hosts, a version compare for the marker; left for the owner: a PC A/B, the Downloads names in UTC, the version scheme; no IL change, no default change; not tried on a device; see "Review fixes (after part 2)" under "Build 40". Build 40 part 2 (December 2026, on `wip/b40`): the logging fixes of the third-party tester's build-39 report (log lines only, no IL change, no default change): the frame lines' gate split counts only the samples that knew the FPS cap; one background line per page pause; the hitch dump's closing line names the left-out thread blocks and says when the game thread's block is missing (Mono's dump has no thread ids, so it cannot be picked out by id), and a line says whether the dump completed inside the bot spawn room; every line limit that drops lines is counted on the room or status line; the CloseRoom line says changer sets applied against stored by the batch; the two save lines name their time anchors; the thread-dump files' names in UTC; one line per TS World created and closed, with its callers; plurals; the compact status line not done; not tried on a device; see "Build 40". Build 40 part 1 (December 2026): the owner answered "On for Android only": `embedded.crm.batchNewDatabase` and `embedded.crm.indexedApply` are on by default on Android (no "Experimental" badge; a stored false of build 39 is turned on once, with one line and the marker `embedded.crm.defaultsVersion`, following the owner's build-38 precedent) and off and experimental on PC (no migration); still not members of Faster match start, not changed by the diagnostics mode; the schema's first per-platform default; from a third-party tester's build-39 A/B on a phone (the bot spawn 886.4 against 511.2 ms per room, spawn hitches 3 of 3 against 0 of 3, 71 of 71 new databases batched, no errors); a deterministic CRM fingerprint of each new per-user database's final CRM tables after its load (the player's at every start, the bots' on the `bots: CloseRoom` line in the diagnostics mode, a status part; 28.4 ns per cell on the development machine), through one call more in the `crmtables` helper (no game method changes); the batch's help names the player's databases too; not tried on a device; see "Build 40". The owner's answer on build 39 (December 2026, on `wip/b39`): the `[exit]` history keeps its times ("Keep exit times"); see "Decided by the owner" under "Review fixes (after part 2)" in "Build 39". Build 39's checks (December 2026, on `wip/b39`, stacked on build 38's PR #28): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 39, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 39 as a whole". Build 39's review fixes (December 2026, on `wip/b39`): two reviews of build 39 (the CRM changes, part 2's diagnostics), no bug found; fixed: the docs name the batch's assumption (no other thread sets a new database's Changer during the event) and every difference of a failing final apply, the batch line says `the last changer is applied once now`, a scan's rows are counted with a reference loop (about 2-3 % of a scan on the development machine, on the scan side only), the index keeps no table after a full apply and drops a map sized for a much larger table, the CRM test compares the TablesLoaded count, the page's lease ends at a match start only with the browser closed or frames running (no false background line behind an open browser), a status line at the first minute after a match, the diagnostics mode's minute only in the foreground, free-text setting values print as their length in bootstrap.log, the 100 ms cap is called inferred, the staged physics row reads `Off (unsaved)` and text values come unquoted; no IL change, no new default; left for the owner: the `[exit]` history's times; not tried on a device; see "Review fixes (after part 2)" under "Build 39". Build 39 part 2 (December 2026, on `wip/b39`): the rest of the build-38 device report's list, no IL change and nothing new on by default: on Android the page's watchdog lease ends once the game runs again (a match begins, or the browser is closed and frames run for 3 s; never a share lease; PC unchanged), the step gate's summary in Stopwatch ticks per thread with a wait histogram and each frame sample split by game-thread gate waits (for a later stepGateMode auto A/B), the FPS cap in words and the late share against it, the status line's frames part since the last status line and a status line every minute during a match, a shadow-mode line per match-end save (would a reuse keyed on state have been right; nothing skipped), a leftover physics A/B named in the WARN, the status and the page with a one-tap reset to the defaults, the mirror's and the page's lines in bootstrap.log, at most one dump per start for a hitch inside a bot spawn, the notification date and the leaderboard bucket out of the logs; not tried on a device; see "Build 39" (part 2 and "Build 39 as a whole"). Build 39 part 1 (December 2026, on `wip/b39`, stacked on build 38's PR #28): from a third-party tester's build-38 logs (issue 21), every full CRM apply of a bot spawn is timed and counted on the `bots: CloseRoom` line (applies, cells, rows walked, changer sets, new per-user databases, per room and per bot), small phases are named, the watchdog's context names the generated profile, a room whose crm lines hit their limit gets a summary; the owner decided that the CRM chain may change only behind settings that are off by default, not turned on by the diagnostics mode and not members of Faster match start: two experimental settings, `embedded.crm.batchNewDatabase` (a new per-user database's changers applied once) and `embedded.crm.indexedApply` (rows found through an index), `crmtables` IL on both builds, tested equal to the game's on the real engines; no device effect claimed; not tried on a device; see "Build 39". Build 38, the owner's answer (December 2026, on `wip/b38`): the once-only turn-off of a stored `dataDiagnostics: true` stays ("Keep the switch-off"); see "Decided by the owner" under "Review fixes (after part 2)". Build 38's checks (December 2026, on `wip/b38`, stacked on build 37's PR #27): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 38, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 38 as a whole". Build 38's review fixes (December 2026, on `wip/b38`): two reviews of build 38; fixed: the page's report no longer renews the watchdog's page lease (it kept the watchdog paused through a Save now's game save), the in-game browser's own pause of the game's activity is no longer logged as a background (after a lease a flag still set counts only after 3 s), the report's frame gaps skip the time the page was hidden, the exit's copy waits only for what is left of its 2000 ms, a copy on demand whose lock was busy is retried, the previous start's Downloads copies are scanned again at the next start, the watchdog's snapshot no longer waits for the bot hooks' lock, a match closed by the next one gets its slow-hook line, the report's error text drops separators and bidi controls, a hitch's forced CPU read stays out of the status window, the emote test alone no longer marks Dynamic bots Unsaved, Faster match start at Custom notes the missing skins, wording and checklist fixes; the `dataDiagnostics` turn-off is left for the owner to confirm; no IL change, no new default; not tried on a device; see "Review fixes (after part 2)" under "Build 38". Build 38 part 2 (December 2026, on `wip/b38`): the rest of the build-37 log's fixes: the Downloads copies are also made at once by the exit's "flush the logs" step, after each settings Save and at the start of each pause (each start's last seconds were missing there); each status line has the CPU of its window (mean MHz, lowest cap, the game thread's share on the fastest cluster); a match's closing line names its level; one `bots: slow hook calls match N` line gives the time and kind of any single bot hook call of 8 ms or more; the watchdog sees a background that began while the page was open; the page sends one session report when it hides (boot times, layout, look, the blur's `@supports`, errors, frame gaps), logged as one line; `(1 in progress)` on an open hitch; the R3-A spike line is gone and a listener fault is written once to logcat; the docs prefer the Downloads files to a logcat; no IL change, no new default; the owner reports that build 37's page looks fine and performs well; not tried on a device; see "Build 38" and "Build 38 as a whole". Build 38 part 1 (December 2026, on `wip/b38`, stacked on build 37's PR #27): the owner decided "Keep spawn speedups on": Dynamic bots now controls only how bots play (off also turns the emote test off), and the three spawn speedups (`fastSpawn`, `generatedProfile`, `cheapUnlock`) are a master of their own, Faster match start (Gameplay › Matches, on; no migration); the bot log fixes of the owner's build-37 log (`bot lives` counted per death, the operators line from one look at the match end, the probe's merc at the send, a tick cost line with personalities off, the pump's lock wait apart, a STALL inside a bot spawn says so, wordings); `embedded.bots.dataDiagnostics` off by default (a stored true of builds 36-37 turned off once); two more marks in the bot spawn (`botspawn` IL); the owner reports that build 37's page looks fine and performs well; not tried on a device; see "Build 38". Build 37's checks (December 2026, on `wip/b37`, stacked on build 36's PR #26): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status naming build 37, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 37 as a whole". Build 37's review fixes: two reviews of build 37; fixed: a page loaded before the game's own settings save could overwrite another page session's save (the remembered fingerprints are now dropped at every write of the page), the settings tabs stayed live over the repair panel, a master that needs one that is off showed its switch on, the bars on 254-286 px screens get tight (a one-line Save bar), the import file's Check result scrolls into view, the desktop sidebar follows the glass rules, the PC kit's `status` and `--help` name the build, a slow bot's line names the generated profile, and wording and docs nits ("Automatic", "Restart · N", Home › Details); no IL change, no new default; not tried on a device; see "Review fixes (after part 3)" under "Build 37". Part 3: the fixes from the owner's build-36 log: the emote "seen on the player's World" count now subscribes the player's World from the host (the owner saw the ally Thanks and heard enemy voice lines; the log said 0), with a subscription line, the raw client events and why any was not counted, per-trigger draws, wins, sends and suppressions and the player's deaths; per-match cost counters (calls and time, no allocation) for `botpersona`'s tick, Sample, Apply and sites, the emote pump and handlers and `botmercs`' hooks, to find why combat frames were slower than build 34; the duplicate grant logged; no false STALL in the background (Android sets only `Interrupted`); the Downloads copies recreate a vanished folder; the data line finds bare component names; no false "edited outside the page" after the game's own settings save; a failed store purchase is one line, not an exception report; `respawns` is `OnRespawn hook calls` next to `bot lives`, the template phase is named after the generated profile; no IL change, no new default (`dataDiagnostics` stays true until a log shows the corrected line); not tried on a device; see "Build 37", part 3 and "Build 37 as a whole". Part 2: the settings page is rewritten in the owner's "Liquid glass, redesigned" look from the server's new layout (glass header, navigation, Save bar and dialogs over solid content; Home with the status at a glance; the four feature tabs with master switches such as Dynamic bots that turn several keys on or off in one Save, Custom when a part leaves its preset, and the fine-tune tabs with "No effect while … is off"; Saves, Logs and More keep everything the old page did; Glass, Frosted or Solid and the Motion choice are saved as settings; layouts for the game's landscape browser, a phone in portrait and a desktop; light and dark from the device; the page limit is now 256 KB); checked with the smoke harness against a live server and in a headless browser at five sizes, not on a device; see "Build 37", part 2. Part 1: the owner decided that the current builds are release builds, so the build number is now the version: everything a person sees says "MCVS Encore build 37" (the page's Status and About, the log start lines, the PC kit, save exports), machine fields carry "37", nothing says "dev", the assembly versions are unchanged, and old "0.1.0-dev" saves, install manifests and log lines are still read; the server also serves the layout of the owner's chosen settings-page redesign ("Liquid glass, redesigned": four feature tabs with master switches such as "Dynamic bots", fine-tune tabs, Advanced grouped, a Developer tab; no key renamed or removed) and two new page keys, `admin.appearance` and `admin.motion`; the page itself is rewritten in part 2; not tried on a device; see "Build 37". Build 36's checks (December 2026, on `wip/b36`): the APK (same key, reproducible), the PC kit (reproducible) and a PC end to end (install, verify, status with 28 patches, ILVerify unchanged on six DLLs, reinstall the same bytes, uninstall restores) pass; see "Checks" under "Build 36 as a whole". Build 36's review fixes: two reviews of the four parts; fixed: the match's duplicate bot now leaves the player's operator at its next death (it could keep or even take it), a dead bot without a character re-picks once per death instead of once per match, no phantom operators line after a match ended, part 4's DefaultProfile check fails closed when it throws, the personas no longer move the difficulty row's cover, target choice and strafe delay nor (biased low) the strafe speed, a game write between two persona sites is kept, the "killed the player" emote waits once the player fights again after respawning, a selection of `botloadout` without `botspawn` (or `botemotes` without `botpersona`) is refused up front; docs no longer claim the same average strength beyond the aim; not tried on a device; see "Review fixes (after part 4)" under "Build 36". Build 36 part 4: a fourth new default patch, `botloadout` (Game.dll, Android and PC; needs `botspawn`), makes each bot's profile from the game's own `DefaultProfile.tx` plus only what a bot uses of the player's (merc entries with level and Xp, mods, weapons, accessories, gear slots and the gears they use, MMR, trophies, Xp, division, league; summarized once per room from the live profile with the game's own converter; no owned signatures; skins and camos drawn from the player's owned ones; the displayed operators unlocked without the game's build of every merc), checked per room at run time with build 35's copy as the fallback (reason on the `bots: CloseRoom` line); settings `embedded.bots.generatedProfile` (true), `loadoutVariety` (true), `weaponVariety` (false), `cheapUnlock` (true); estimated, not measured: the bot-spawn stall about 2.3-3.2 s, still a multi-second freeze; not tried on a device; see "Build 36" and "Build 36 as a whole". Build 36 part 3: a third new default patch, `botemotes` (Game.dll, Android and PC; needs `botpersona`), lets bots use the game's emotes now and then, calmly: an enemy bot may wave (and sometimes laugh) after it killed the player, ally bots may call out their ultimate (at most once per bot per 4 minutes), a capture or a thank-you; silence-heavy draws by temperament, at most 3 audible emotes per minute for the whole match on `normal` (ally first-person lines included), nothing while the bot is in danger or the player took or dealt damage in the last 4 s; sent only from part 2's tick on the GS World, never from an event handler; no game method changes (a helper with event handlers and accessors; the three emote methods fingerprinted); settings `embedded.bots.emotes` (off, calm, normal, lively; normal) and `embedded.bots.emoteProbe` (false); one `bots: emotes match N` line per match; not tried on a device (whether the player sees and hears enemy emotes is the open question); see "Build 36". Build 36 part 2: a second new default patch, `botpersona` (Game.dll, Android and PC), gives every bot of a match a play style and a temperament (aim still from the game's difficulty row, spread within ±10 % with each team's mean unchanged; since the review fixes the row's cover, target choice and strafe delay are kept and no style changes the strafe speed; the behaviour knobs' effect on strength is not measured; health, damage, upgrades, elixir, ability use and respawn delay never touched; at most one Hunter per team, in every mode; a mood per life), re-applied after every difficulty row, table load and respawn without compounding; one `bots: personas` line per match and one `bots: persona results` line at its end; settings `embedded.bots.personalities` (true), `personalityJitter` (0.15), `bodyguard` (false); not tried on a device; see "Build 36". Build 36 part 1 (on `wip/b36`, stacked on build 35's PR #25): a new default patch, `botmercs` (Game.dll, Android and PC), makes every bot prefer an operator no other player of the match plays (the player's included), within the game's own filters and class cap (a short pool or the class cap can still give a shared one), with a rare budgeted same-team duplicate (0.02 per bot, at most one per match); a bot re-picks only while dead, and its death-cooldown swap follows the same order; one `bots: operators` line per match and a once-per-start `bots: data` line (the AI tables, the operator cooldown, the respawn delay, DefaultProfile.tx's parts) for parts 2 to 4; settings `embedded.bots.distinctOperators`, `avoidPlayerOperator`, `duplicateOperatorChance`, `dataDiagnostics`; nothing of it is tried on a device yet; see "Build 36". Build 35 (December 2026, parts 1 to 3 and the review fixes on `wip/b35`; the APK (same key) and the PC kit are built and the PC end to end on the Steam files passed): build 35's first part makes the bot spawn of a match cheaper with a new default patch, `botspawn` (Game.dll, Android and PC): the bots one `CloseRoom` spawns share one read of the human's profile text and each gets its own copy of it (`TNode.Copy`, the same tree a read of its own gives; the owner's build-34 log: 7 reads, 1.3 s of a 5.7 s stall; a copy costs 57-74 % of a read on the development machine, so the gain is estimated at about 0.2-0.4 s, the check of the read for a declared base not counted; a room of one bot gets slower), with a switch `embedded.bots.fastSpawn` (default true), and times every phase of the bot spawn in one `bots: CloseRoom` line per match to find the 3.8 s no log explains yet; its second part looked for a cheaper match-end save that never loses progress and found none it can prove: the GS World's second save at the match end (CloseConnection) is an independent save that acts as the retry when the match-over save fails, and its merge request carries the play time since the first one (so neither its check nor its merge can be dropped), and nothing proves that the profile cannot change between the two saves (so its `FromObject`, about 1 s on the S22, stays); it adds a diagnostic line instead (`profile: repeated save`: whether a save's new profile text is the same as the previous save's, and whether it was compared before the previous save's text was the saved one) so the next device log says whether a skip would have been safe; no IL change, no new setting; its third part fixes the diagnostics
 the build-34 log found wanting: a `[status]` line (and the logs flushed) at each pause (the app going to the background, the MCVS
 Encore page), the first HITCH snapshot's busiest threads (a CPU baseline), the `[exit]` times in UTC with a `Z`, a bootstrap.log
 line and a status count for every exception report written, one `patch witnesses:` line naming `botmove`, `crmtables`, `jsonnorm`,
@@ -78,9 +78,9 @@ version into the game's own data. Build 12 accepts a full ASTC data pack with 2,
 the HD textures and the graphics profiles work, at the same frame rate as before**, and builds 10 to 12 (target Android
 15) installed and played fine.
 
-## Build 40 (December 2026): the two CRM settings on by default on Android only, and a CRM fingerprint of each new per-user database (part 1); the logging fixes of the tester's build-39 report (part 2)
+## Build 40 (1.10.0, December 2026): the two CRM settings on by default on Android only, and a CRM fingerprint of each new per-user database (part 1); the logging fixes of the tester's build-39 report (part 2)
 
-On `wip/b40` (`McvsVersion.Build` is `40`; it starts from `wip/b39` = build 39 at `0fb181d`, open as PR #29). Part 1 follows
+On `wip/b40` (`McvsVersion.Build` is `40`, version 1.10.0; it starts from `wip/b39` = build 39 at `0fb181d`, open as PR #29). Part 1 follows
 the owner's answer on the two CRM settings and the third-party tester's build-39 A/B (below). Nothing here is tried on a phone
 or on Windows yet, and no device effect of build 40 is claimed.
 
@@ -163,7 +163,8 @@ session per mode, different maps; PC never ran them.
   player's at the start and each bot's in a match. Both helps now say "(yours at the start, and each bot's when a match adds
   bots)", and the label is now **Apply new tables' CRM cells once** (was "Apply a new bot's CRM cells once"; the key is
   unchanged).
-- *(e) Version:* `McvsVersion.Build` = "40", `<McvsBuild>40</McvsBuild>`: everything shows "MCVS Encore build 40".
+- *(e) Version:* `McvsVersion.Build` = "40", `<McvsBuild>40</McvsBuild>`: everything showed "MCVS Encore build 40" (replaced
+  at the end of build 40 by "MCVS Encore 1.10.0 (build 40)": see "Version scheme (1.10.0)" below).
 - *The start line* now ends with the platform's default and the fingerprint rule: `settings embedded.crm.batchNewDatabase true,
   embedded.crm.indexedApply true (a new per-user database's CRM changers are applied once; a CRM apply finds its rows through a
   map; needs patch 'crmtables' of build 39 or later; both on by default on Android since build 40; CRM fingerprints: the
@@ -503,6 +504,80 @@ and `ACarriedBackgroundStillThereAfterTheGraceIsOneLineFromItsStart` (new), `Mat
 build 39's room lines directly; the `HITCH` lines' times include them. The line after a spawn hitch's dump says where the
 room ended against Mono's dump. These are folded into "Build 40 as a whole" below.
 
+### Version scheme (1.10.0)
+
+**Decided by the owner (build 40).** Asked "Ship build 40 as 1.10.0, with build 29 as 1.0.0?", the owner answered **"Use
+1.10.0"** (December 2026). Earlier they had said: "i didn't meant for you to use the build number as the version but rather do
+proper versioning like 1.0.0 and so on, yk best practices and stuff" and "see the earlier builds and prs notes and catch up to
+the latest version". Build 37 made the bare build number the product version; that was a misunderstanding, and it is
+replaced now.
+
+**The scheme** (details in `docs/RELEASING.md`, every version in `CHANGELOG.md`).
+- Semantic Versioning 2.0.0. 1.0.0 is build 29, which the project already called the 1.0 release (the README badge
+  "release-1.0 (build 29)"). Builds 1 to 28 are 0.1.0 to 0.24.0, build 30 is 1.1.0, build 31 is 1.1.1, builds 32 to 39 are
+  1.2.0 to 1.9.0, build 40 is 1.10.0. Every "## Build N" heading in this file now names its version. No build after 1.0.0
+  broke the public API, so there is no 2.0.0.
+- The public API (what MAJOR protects): the APK installs over the previous one and keeps saves; saves and settings read as
+  before; no setting removed or renamed without a migration; the page's HTTP API keeps its fields; the PC kit installs over
+  the old install and uninstalls cleanly. Log formats and diagnostics are not part of it.
+- People see "MCVS Encore 1.10.0 (build 40)"; machine fields carry "1.10.0+40" (the build as SemVer build metadata). The
+  build number stays: bumped for every build handed to a device test, shown in parentheses.
+- Tags: an annotated `vX.Y.Z` on the merged commit; a build handed out before the merge is a release candidate (`vX.Y.Z-rc.N`
+  may be used). No tag is pushed; tagging the releases already on main is the owner's call.
+- Deliverables from now on: `mcvs-encore-1.10.0.apk` and `mcvs-encore-pc-kit-1.10.0.zip` (the exe inside keeps its name,
+  `McvsOffline.PcKit.exe`).
+
+**What changed.**
+- *One source.* `Directory.Build.props`: new `McvsVersion` 1.10.0 next to `McvsBuild` 40; `InformationalVersion` =
+  `$(McvsVersion)+$(McvsBuild)` ("1.10.0+40", with `IncludeSourceRevisionInInformationalVersion` false: the SDK had appended
+  the git commit, "40+cec9f7a…", which the tools cut off, and which changed the tools' bytes with every commit);
+  `FileVersion` 1.10.0.40; `AssemblyVersion` pinned to 0.1.0.0, what `Version` 0.1.0 gave before. `server/Core/McvsConstants.cs`:
+  `McvsVersion.Semantic` = "1.10.0" (new), `Build` = "40", `Current` = "1.10.0+40", `Display` = "MCVS Encore 1.10.0 (build
+  40)", `LegacyVersion` kept; new `TryParse` (a version into its SemVer and build) and `IsSemantic`. A test checks that the
+  props and the constants agree.
+- *The assembly versions, read with a metadata reader before and after* (Release builds): the PC server DLL and Android's
+  embedded server DLL **0.0.0.0** before and after (they generate no assembly attributes; the patched game DLLs reference
+  `McvsOffline.Server, Version=0.0.0.0`); the patcher, the PC kit, the net8 server library, the standalone host, the HD and
+  spike tools **0.1.0.0** before and after. Only the tools' informational version ("40+<commit>" to "1.10.0+40") and file
+  version (0.1.0.0 to 1.10.0.40) changed. The old props comment said the patched PC DLLs reference the 0.1.0 assembly; that
+  was wrong (the PC server DLL is 0.0.0.0) and is corrected.
+- *People-facing text* (`McvsVersion.Display` or `Describe`): the page's Status heading, Home and About ("MCVS Encore 1.10.0
+  (build 40)"), its header ("1.10.0 (build 40)"; the narrow header next to the name shows "1.10.0"), the export's first line
+  ("… made by MCVS Encore 1.10.0 (build 40)."), the text report's status line, the start lines `MCVS Encore 1.10.0 (build 40)
+  embedded host starting (…)` and `MCVS Encore server 1.10.0 (build 40), data directory …`, `starts.txt` (`<time> android
+  1.10.0 (build 40)`), the port probe (`MCVS Encore 1.10.0 (build 40) answers`), the PC kit's title (`MCVS Encore 1.10.0 (build
+  40) - PC kit`) and its `kit 1.10.0 (build 40), sha256 …` lines, the spike's summary.
+- *Machine fields* (`McvsVersion.Current`, "1.10.0+40"): `GET /` (`mcvs-offline/1.10.0+40`), `GET /_mcvs/status`, the status
+  API's `version` (new field `semantic` = "1.10.0"; `build` stays "40"), the `Server: McvsOffline/1.10.0+40` header (`+` is a
+  tchar, a test checks the product token), save bundles' `server.version` ("1.10.0+40", `server.build` "40"), install.json's
+  `installer.version` and the server's `serverVersion` ("1.10.0+40"; `serverBuild` stays "40").
+- *Old labels still read.* `Describe`: "1.10.0+40" gives "1.10.0 (build 40)", a bare "37" gives "build 37" (builds 37-39),
+  "0.1.0-dev" and "mcvs-offline/0.1.0-dev" stay as they are, null or empty gives "?". Save bundles of builds 36 and older
+  ("0.1.0-dev") and of builds 37-39 ("37") import as before (nothing checks the version) and read "MCVS Encore build N". The
+  PC kit compares installs only by `serverBuild`, a whole number: a build-39 install ("39") is OLDER BUILD for the 1.10.0 kit,
+  and install over it, `--force`, verify, status and uninstall work as before (uninstall reads no version). Every log reader
+  keys on " embedded host starting" or the time, so old and new start lines are all starts. The patcher's copy of the rule
+  (`PcReportText.VersionText`) gives the same results; its new `WithoutSourceRevision` cuts an SDK commit suffix if one is
+  ever added. The status line's install line is now `installed by: McvsOffline.PcKit 1.10.0 (build 40), server build 40, at
+  …` (it was `… build 39 (server build 39) at …`).
+- *The migration markers stay build numbers* (`crm.botNamesVersion` 30, `logging.fileLevelVersion` 33,
+  `embedded.bots.dataDiagnosticsVersion` 38, `embedded.crm.defaultsVersion` 40). Nothing compares product versions.
+- *Not changed:* the APK's versionCode 1173200 and versionName 1.17.32 (the game's), the assembly versions, every IL patch
+  (the server DLLs' bytes change only through the version constants and text), the Android output pins (they use a stand-in
+  server with a fixed MVID), every default.
+- *Docs:* `CHANGELOG.md` (Keep a Changelog, every version from 0.1.0 to 1.10.0; 1.10.0 is marked as not yet released),
+  `docs/RELEASING.md` (the scheme, the public API, the build number, tags, the deliverables' names), README (the badge
+  `release-1.10.0 (build 40)`, a Versions section), ARCHITECTURE, ROADMAP, the settings-page and PC-port designs, the player
+  setups.
+
+**Tests.** `VersionTests`: `Semantic` is a SemVer core, `Current` and `Display` are built from it, the Server header is one
+product token, `Describe` and the patcher's `VersionText` agree on every form (old ones included), `TryParse` cases, the props
+equal the constants, the tools' informational version is `Current` and their file version 1.10.0.40, the tools' assembly
+version 0.1.0.0, both shipped server DLLs 0.0.0.0 and carrying this version's constants, CHANGELOG.md's newest entry and the
+README badge. Old save bundles (builds 37-39, a release candidate), install.json of each scheme, a build-39 PC install under
+the 1.10.0 kit (OLDER BUILD) and a 1.10.0 one (current), old and new start lines (PcBootActivation, the kit's stall dumps,
+`starts.txt`) and the port probe; the page smoke test checks the new header, heading and About.
+
 ### Build 40 as a whole
 
 **What it is.** Part 1: the owner's answer "On for Android only": `embedded.crm.batchNewDatabase` and
@@ -515,7 +590,9 @@ The review fixes: the fingerprint's hash spreads its high bits (two sign flips n
 left out of the room's times, nothing is hashed past the line limit, the line outside a room says whose database only when
 it is known, the evidence sentence says what the tester measured, the hitch dump's room line is measured against Mono's dump
 itself, the closing line calls its cause inferred, a carried background waits for the grace, TS Worlds not followed are
-counted, a flaky test fixed. Nothing posted on GitHub.
+counted, a flaky test fixed. The version scheme: version 1.10.0 (the owner's "Use 1.10.0"; SemVer with build 29 as 1.0.0),
+"MCVS Encore 1.10.0 (build 40)" for people and "1.10.0+40" in machine fields, `CHANGELOG.md` and `docs/RELEASING.md`. Nothing
+posted on GitHub, no tag pushed.
 
 **Defaults.** `embedded.crm.batchNewDatabase` and `embedded.crm.indexedApply`: true on Android (a stored false of build 39
 turned on once), false on PC. Every other key keeps its default; Faster match start on, Dynamic bots on, stepGateMode
@@ -527,16 +604,21 @@ both its paths with `ldloc.0; call Loaded; ret` (`Loaded` latched through the pa
 by operand as before; ILVerify the same 6 findings before and after; the Android output pin of Gameloft.Engine.dll moved (reason
 in `AndroidOutputUnchangedTests`); the PC hook contract has one more import. Part 2 has no IL change.
 
-**Checks.** The three builds (the solution, the embedded DLL against `MCVS_REFS`, the PC server DLL against `MCVS_PC_REFS`)
-pass with no error. The four suites in the foreground with `MCVS_REQUIRE_EMBEDDED=1 MCVS_REQUIRE_REAL_CLIENT=1
-MCVS_REQUIRE_NODE=1`, `/tmp/mcvs-embed-tests` removed between runs (after the review fixes):
+**Checks.** The builds (the solution, the embedded DLL against `MCVS_REFS`, the PC server DLL against `MCVS_PC_REFS`, the
+patcher and the PC kit, each with `--no-incremental`) pass with no error. With the version scheme the solution's rebuild
+started to fail now and then: the PC kit embeds the PC server DLL, and a rebuild could compile the kit while the server
+project had just cleaned that DLL. `McvsOffline.sln` now builds the PC server before the kit (a solution build dependency;
+nothing else changes); two rebuilds in a row pass. The four suites in the foreground with `MCVS_REQUIRE_EMBEDDED=1
+MCVS_REQUIRE_REAL_CLIENT=1 MCVS_REQUIRE_NODE=1`, `/tmp/mcvs-embed-tests` removed between runs (after the version scheme):
 
 | Suite | Total | Passed | Failed |
 |---|---|---|---|
-| Tests | 1722 | 1706 | 16 |
-| Embed (Patcher.Pc / other Patcher / the rest) | 1760 (201 / 373 / 1186) | 1757 (199 / 373 / 1185) | 3 |
-| PcKit | 66 | 66 | 0 |
+| Tests | 1738 | 1722 | 16 |
+| Embed (Patcher.Pc / other Patcher / the rest) | 1766 (207 / 373 / 1186) | 1763 (205 / 373 / 1185) | 3 |
+| PcKit | 68 | 68 | 0 |
 | PcSpike | 62 | 61 | 1 |
+
+Against the review fixes' run: 16 tests more in Tests, 6 in Embed and 2 in PcKit, all of the version scheme.
 
 The 20 failures are the known environmental ones: 13 need the Android data pack, 2 real-client end-to-end tests,
 `RealPcDataPackDecodes`; `TheDepotTopLevelIsTheRealInstalls`, `RealPcGameLoadTests`, `TheDepotNamesAreTheRealOnes`; the PC
@@ -587,11 +669,11 @@ builds: the cause of build 36's slow DogDays minutes, Glass against Frosted.
 - whether the Downloads mirror's session names, and the local-time stamp inside its `session.txt`, should move to UTC like the
   dump files (they stay in local time, which is what a player browsing Downloads expects; the log does not print them, but a
   tester's copies from Downloads carry local-time names next to UTC contents, which tells the phone's UTC offset);
-- the version scheme: since build 37 the build number is the version ("MCVS Encore build 40"); a reviewer passed on the
-  owner's wish for proper versions in the 1.0.0 style. Build 40 keeps the build number; which scheme and which first number
-  (and whether the build number stays visible next to it) is the owner's call.
+- whether to tag the releases already on main (v1.0.0 for build 29 to v1.2.0 for build 32) and the stacked builds 33 to 39
+  once they are merged (merge commits, not squash, keep their build commits in main's history). The version scheme itself
+  was decided: "Use 1.10.0" (see "Version scheme (1.10.0)").
 
-## Build 39 (December 2026): the bot spawn's CRM work timed and counted, and two experimental settings for its A/B (part 1); the diagnostics of the next A/B: the page's lease, the gate summary, the frame lines, the status cadence, the match-end save's shadow mode, the leftover physics A/B, the log copies in bootstrap.log, the dump budget, two privacy fixes (part 2); the review fixes
+## Build 39 (1.9.0, December 2026): the bot spawn's CRM work timed and counted, and two experimental settings for its A/B (part 1); the diagnostics of the next A/B: the page's lease, the gate summary, the frame lines, the status cadence, the match-end save's shadow mode, the leftover physics A/B, the log copies in bootstrap.log, the dump budget, two privacy fixes (part 2); the review fixes
 
 On `wip/b39` (`McvsVersion.Build` is `39`; it starts from `wip/b38` = build 38 at `c78cadb`, open as PR #28, stacked on #27,
 #26, #25, #24 and #23). Part 1 follows the ranked build-39 list of a device report on a third-party tester's build-38 logs
@@ -1136,7 +1218,7 @@ cause of build 36's slow DogDays minutes, a stepGateMode `auto` A/B (now measura
 split; no default change before a device log), Glass against Frosted. The `[exit]` history keeps its times (the owner's decision, see
 "Decided by the owner" under the review fixes).
 
-## Build 38 (December 2026): Faster match start, a switch of its own, and the bot log fixes of the owner's build-37 log (part 1); the diagnostics of the next A/B, the Downloads copies at the exit, a save and a pause, and a page session report (part 2)
+## Build 38 (1.8.0, December 2026): Faster match start, a switch of its own, and the bot log fixes of the owner's build-37 log (part 1); the diagnostics of the next A/B, the Downloads copies at the exit, a save and a pause, and a page session report (part 2)
 
 On `wip/b38` (`McvsVersion.Build` is `38`; it starts from `wip/b37` = build 37 at `eac6a43`, open as PR #27, stacked on #26,
 #25, #24 and #23). Part 1 covers the bots, the switches and their log lines; part 2 the diagnostics, the Downloads copies and
@@ -1592,7 +1674,11 @@ followed by a page Save. Glass against Frosted: the owner's report closes the bl
 whether Frosted feels any different from Glass, and the page reports' frame numbers (a report with each look) can now say
 it. Part 2's open items above; the review fixes' "Not verified".
 
-## Build 37 (December 2026): the build number is the version (part 1); the settings page's new layout on the server (part 1); the redesigned settings page, "Liquid glass" (part 2); the build-36 log's fixes and the cost of the bot work per match (part 3)
+## Build 37 (1.7.0, December 2026): the build number is the version (part 1); the settings page's new layout on the server (part 1); the redesigned settings page, "Liquid glass" (part 2); the build-36 log's fixes and the cost of the bot work per match (part 3)
+
+(Build 40 replaced this section's version rule: the bare build number as the version was a misunderstanding of the owner's
+wish for proper versions. Build 37 is version 1.7.0; since build 40 people see "MCVS Encore 1.10.0 (build 40)". See "Version
+scheme (1.10.0)" under "Build 40" and `docs/RELEASING.md`.)
 
 On `wip/b37` (`McvsVersion.Build` is `37`; it starts from `wip/b36` = build 36 at `4194b6d`, open as PR #26, stacked on #25,
 #24 and #23). Build 37 is planned in three parts: (1) the release version and the settings schema for the new layout, (2)
@@ -2100,7 +2186,7 @@ the 200 % text check, the 34 px rail items at 254 px, the tight bars still cover
 edit pending. Open from part 3: the cause of the slower combat frames, why the
 build-36 seen counter stayed 0, the report's items listed under part 3's "Open".
 
-## Build 36 (December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`); bot personalities (part 2, patch `botpersona`); bot emotes and taunts (part 3, patch `botemotes`); generated bot profiles (part 4, patch `botloadout`)
+## Build 36 (1.6.0, December 2026): bots that play different operators, and one-time bot data diagnostics (part 1, patch `botmercs`); bot personalities (part 2, patch `botpersona`); bot emotes and taunts (part 3, patch `botemotes`); generated bot profiles (part 4, patch `botloadout`)
 
 On `wip/b36` (`McvsVersion.Build` is `36`; it starts from `wip/b35` = build 35 at `a6c180d`, open as PR #25, stacked on #24 and
 #23). Build 36 is planned in four parts (agreed with the owner; the plan and its two reviews are kept outside the repository):
@@ -3011,7 +3097,7 @@ the patcher and the PC kit (0 errors):
 checked" items; `PcInstaller.Witnesses` still
 lacks the patches added since build 30; not run on Windows.
 
-## Build 35 (December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1); the match-end saves: no change could be proven safe, a diagnostic line instead (part 2); the diagnostics and docs fixes of the build-34 log (part 3)
+## Build 35 (1.5.0, December 2026): the bot spawn reads the human's profile once per room and is timed per phase, patch `botspawn` (part 1); the match-end saves: no change could be proven safe, a diagnostic line instead (part 2); the diagnostics and docs fixes of the build-34 log (part 3)
 
 On `wip/b35` (`McvsVersion.Build` is `35`; it starts from `wip/b34`, open as PR #24, which is stacked on build 33's PR #23).
 Build 35 is planned in three parts (agreed with the owner after the build-34 log of the Galaxy S22): (1) a cheaper bot spawn,
@@ -3633,7 +3719,7 @@ the later witnesses in `PcInstaller.Witnesses`; per-World update times and the T
 GPU frequency and the battery temperature; whether a training match or a reconnect counts as a match; the JIT cost of the dropped
 Gameloft.OnlinePlatform AOT image; LAN in the match clock; nothing confirmed on a phone or on Windows.
 
-## Build 34 (December 2026): issue #21 follow-up after the owner's build-33 log: one count per match, closing lines for the last match, thread names, the listener NRE filtered (part 1); thermal status and CPU frequency in the logs (part 2); profile saves without the needless normalize and log encodes, patch `fastsave` (part 3)
+## Build 34 (1.4.0, December 2026): issue #21 follow-up after the owner's build-33 log: one count per match, closing lines for the last match, thread names, the listener NRE filtered (part 1); thermal status and CPU frequency in the logs (part 2); profile saves without the needless normalize and log encodes, patch `fastsave` (part 3)
 
 On `wip/b34` (`McvsVersion.Build` is `34`; it starts from `wip/b33`, open as PR #23). Build 34 is planned in three parts
 (agreed with the owner): (1) the build-33 log bugs and the listener filter (below), (2) thermal status and CPU frequency in
@@ -4244,7 +4330,7 @@ and `ToString("j")` cost of every save; the GPU frequency and the battery temper
 dropped in the middle of a match ends it early in the logs); the JIT cost of the dropped Gameloft.OnlinePlatform AOT image;
 LAN in the match clock; nothing confirmed on a phone or on Windows.
 
-## Build 33 (December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1), no GS autosave during a match (part 2), the physics steps timed by thread and the step gate's modes (part 3)
+## Build 33 (1.3.0, December 2026): issue #21, FPS dips in combat: the heavy diagnostics opt-in, a diagnostics mode for bug reports, frame-time and normalize diagnostics (part 1), no GS autosave during a match (part 2), the physics steps timed by thread and the step gate's modes (part 3)
 
 On `wip/b33` (`McvsVersion.Build` is `33`). This section covers the first part of build 33 (the diagnostics and settings
 changes), below under "Part 2" the GS World's mid-match autosave, under "Part 3" the physics step gate's counters and
@@ -4623,7 +4709,7 @@ counted (part 3); the `auto` run only if the owner agrees. Nothing in build 33 i
   and whether the engine clamps or smooths the dt the `frames:` lines sample.
 - Nothing is confirmed on a phone or on Windows (the game was not started on Windows; activation is not checked).
 
-## Build 32 (November 2026): the template reader without its quadratic name scan (the 27.7 s agent-select freeze), the same for the saves' writer and the loads' merge, a profile lock left by an earlier start answered as released, managed dumps at the first hitches
+## Build 32 (1.2.0, November 2026): the template reader without its quadratic name scan (the 27.7 s agent-select freeze), the same for the saves' writer and the loads' merge, a profile lock left by an earlier start answered as released, managed dumps at the first hitches
 
 On `wip/b32` (`McvsVersion.Build` is `32`). Tests: 1655, Embed 1418, PcKit 63, PcSpike 62, all passed (the solution, the embedded and the PC server DLLs built). The APK (same key, zipalign and apksigner OK;
 `Gameloft.Templates.dll` patched and its AOT images dropped) and the PC kit are built; the PC end to end on the Steam files
@@ -4839,7 +4925,7 @@ took X ms` (a line only from 100 ms) and the save's `json normalize` line; the b
 DLLs into `McvsOffline\bin` and the game starts; `bootstrap.log` has `[boot] assemblies: Gameloft.Templates …\McvsOffline\bin\Gameloft.Templates.dll
 (McvsOffline\bin)` and `install: current`.
 
-## Build 31 (November 2026): no more `MCVS_Meta.xlsx` parses per bot at agent selection, and a visible watchdog switch
+## Build 31 (1.1.1, November 2026): no more `MCVS_Meta.xlsx` parses per bot at agent selection, and a visible watchdog switch
 
 On `wip/b31` (`McvsVersion.Build` is `31`). Tests: 1618, Embed 1391, PcKit 63, PcSpike 62, all passed. The APK (same key, zipalign and apksigner OK) and the PC kit are built; the PC end to end on the Steam files passed (install, verify, a second install with the same bytes, an uninstall that restores every file, the same ILVerify findings before and after). Not yet tested on a phone or on Steam.
 
@@ -4908,7 +4994,7 @@ bots on" (MinPlayers 1, MaxOpenTimeInSeconds 0 should close the room at once): n
 and `restored from memory` lines at agent selection (send that log); a `watchdog:` part in every `[status]` line (and
 `[watchdog] off: ...` if the switch is off; turn it on for the next match log so `HITCH:` lines show what is left).
 
-## Build 30 (November 2026): fewer hitches at match start and on the results screen, in-match bot names off
+## Build 30 (1.1.0, November 2026): fewer hitches at match start and on the results screen, in-match bot names off
 
 `9787ec8` on `wip/b30` (`McvsVersion.Build` is `30`). APK `mcvs-offline-9787ec8.apk` (SHA-256 `aad9af5d5bb56fe243405bd2ee3e32724433d8284abd957e46b61677b4138c6f`). PC kit SHA-256
 `865b48e49164fdb6b361768ff204b5d3a6070d86c09f01949c3fed7b6d306af1` (build 29's kept as `McvsOffline.PcKit-e66ca2e.exe`); PC end to end as before (install, verify, a second install with the same bytes, uninstall restores every file; ILVerify findings unchanged). Tests: 1618, Embed 1384, PcKit 63, PcSpike 62, all passed.
@@ -4955,7 +5041,7 @@ log (about 1 MB per save).
 `HITCH:` lines at the match start and on the results screen (send that log); in-match bots have the game's own names,
 leaderboard rivals keep theirs; turning Generated bot names on still works.
 
-## Build 29 (November 2026): hand-written names for rivals and bots
+## Build 29 (1.0.0, November 2026): hand-written names for rivals and bots
 
 `e66ca2e` on `wip/pc-port` (`McvsVersion.Build` is `29`; the merge of `wip/b29-names`). APK `mcvs-offline-e66ca2e.apk`
 (SHA-256 `8111a70f68077d1bd479cc8bd2f3d5a6473da4984bfc20356e416145d132f3a2`): against build 28 only the server DLL, the MVID
@@ -4980,7 +5066,7 @@ tragedies. Everyone gets a new name once with this build.
 **Checklist:** rival boards and bot matches show the new names; names with spaces, brackets or accents render normally
 in the leaderboard rows, the kill feed and the scoreboard.
 
-## Build 28 (November 2026): gamer-tag names and emblems for the rivals, more names for the bots
+## Build 28 (0.24.0, November 2026): gamer-tag names and emblems for the rivals, more names for the bots
 
 `cce0971` on `wip/pc-port` (`McvsVersion.Build` is `28`; the code is the merge of `wip/b28-names`: `a6494dd` and the
 review fixes `b6f832d`). APK `mcvs-offline-cce0971.apk` (SHA-256
@@ -5016,7 +5102,7 @@ the bots in a match.
 **Checklist:** a division leaderboard shows varied names and emblems (not your own emblem on every row), the same after a
 restart; a few bot matches: new names each time, some stock ones too; settings `crm.botNames` off: only the stock names.
 
-## Build 27 (November 2026): the Steam bots, and the Steam frame rate
+## Build 27 (0.23.0, November 2026): the Steam bots, and the Steam frame rate
 
 `251f8c9` on `wip/pc-port` (`McvsVersion.Build` is `27`; the code is the merge of `wip/b27-bots`: `0fd3f4f`, `69be58a`
 and the review fix `74f0e31`). APK `mcvs-offline-251f8c9.apk` (SHA-256
@@ -5056,7 +5142,7 @@ stay stuck; `server.log` has the `bots:` lines (blocked starts counted) and the 
 `embedded.bots.moveFromRest` off to see the old behaviour at 60. Note the FPS actually shown at 144/unlimited with VSYNC
 on and off.
 
-## Build 26 (November 2026): the port fallback
+## Build 26 (0.22.0, November 2026): the port fallback
 
 `3bc93a6` on `wip/pc-port` (`McvsVersion.Build` is `26`; the code is the merge of `wip/b26-port`: `a222818` and the
 review fixes `fc52863`). APK `mcvs-offline-3bc93a6.apk` (SHA-256
@@ -5089,7 +5175,7 @@ any app that listens on 127.0.0.1:51780 (or a second phone with `adb reverse` an
 it reaches the menu, and `server.log` has one `port 51780 is held by ...; this start uses port 51781` line; the settings
 page opens and shows the note; a bot match works (the Finder line if 51750 was busy too).
 
-## Build 25 (November 2026): the launcher icon, the launch screen colour, the data installer's background
+## Build 25 (0.21.0, November 2026): the launcher icon, the launch screen colour, the data installer's background
 
 `f868b10` on `wip/pc-port` (`McvsVersion.Build` is `25`). APK `mcvs-offline-f868b10.apk` (SHA-256
 `ea226b71c5563a9bca0560b856e8ee9640a896b1a10d642bc8b8d595ec315f74`, built with `--art-extra art/local`; a second build
@@ -5120,7 +5206,7 @@ SHA-256 `ea5fac33191f17d54ecaf7a0952f9429b8d152b2d319dc09e37a6e90da72ed70` (two 
 screen with the icon, then the black installer with its spinner, then the new background with VERSUS and encore at the
 bottom right, nothing cut; the settings page and the game look as before.
 
-## Build 24 (November 2026): ABOUT stays centred on the return from a tab
+## Build 24 (0.20.1, November 2026): ABOUT stays centred on the return from a tab
 
 `2259991` on `wip/pc-port` (`McvsVersion.Build` is `24`). APK `mcvs-offline-2259991.apk` (SHA-256
 `2ffa1cb939c576052e4a08e033ee17c30f3ce992d6705d5afac47df2be6952cf`; same key, apksigner and zipalign OK); against build
@@ -5146,7 +5232,7 @@ they fail on build 23's check.
 **Checklist:** open each tab and press Back (twice each): ABOUT stays centred, no MORE GAMES; the focus-in lines say
 `dressed`/`kept` with `ABOUT on MORE GAMES (-177)`, never `is 454 wide`.
 
-## Build 23 (November 2026): the PERFORMANCE title, ABOUT centred, the gear-tap timings
+## Build 23 (0.20.0, November 2026): the PERFORMANCE title, ABOUT centred, the gear-tap timings
 
 ### What build 23 contains
 
@@ -5204,7 +5290,7 @@ which the phone's Mid profile leaves out, and the match servers in the game shar
 6. In a match: pause, Settings: the stock in-match panel as before.
 7. Steam: Settings exactly as in build 22; send one return's `settings menu:` lines (now with `ms`).
 
-## Build 22 (November 2026): the stock Settings writes draw nothing, and a switch with an automatic fallback
+## Build 22 (0.19.0, November 2026): the stock Settings writes draw nothing, and a switch with an automatic fallback
 
 ### What build 22 contains
 
@@ -5375,7 +5461,7 @@ PC: unchanged from build 21 (the shorter grid with no flash after every tab and 
 trips). Send the `settings menu:` lines of one return from `McvsOffline\logs\server.log` (expected `same frame: laid
 out (GetLanguage calls N, looks 1)` and `… laid out in the focus-in frame; stock grid drawn 0 frames`).
 
-## Build 21 (November 2026): the Settings grid in the same frame as the return, and no Practice tile
+## Build 21 (0.18.0, November 2026): the Settings grid in the same frame as the return, and no Practice tile
 
 ### What build 21 contains
 
@@ -5495,7 +5581,7 @@ every DLL changed with the server DLL, `Game.dll` also by `bottile`, the config 
    …` line and the `… laid out in the focus-in frame; stock grid drawn 0 frames` line, or whatever it says instead), and
    say for which return the screen flashed or was wrong, if any.
 
-## Build 20 (November 2026): the Settings grid after a return to Settings (a mitigation and a diagnostic)
+## Build 20 (0.17.1, November 2026): the Settings grid after a return to Settings (a mitigation and a diagnostic)
 
 ### What build 20 contains
 
@@ -5597,7 +5683,7 @@ is build 16's (`3ebe99b3…f94c`), `serverBuild` is `20`.
 6. Send `server.log` with every `settings menu:` line of the session, and say for which return the screen was wrong,
    if any.
 
-## Build 19 (October 2026): a shorter Settings menu, and Steam's PERFORMANCE page on the phone
+## Build 19 (0.17.0, October 2026): a shorter Settings menu, and Steam's PERFORMANCE page on the phone
 
 ### What build 19 contains
 
@@ -5758,7 +5844,7 @@ yes`):
    tile in FORUM's place. Back on.
 7. As always: boot to the menu, one Classic bot match, the shop, the MCVS Offline page.
 
-## Build 18 (October 2026): MCVS Offline itself loaded the game's own Game.dll at start
+## Build 18 (0.16.1, October 2026): MCVS Offline itself loaded the game's own Game.dll at start
 
 ### What build 18 contains
 
@@ -5873,7 +5959,7 @@ inbox yes`) or the new load-stack lines. Nothing on a phone either.
    Offline and from the inbox message; Status loads; Saves › Save the game now finishes; Restart works. As always: boot
    to the menu, one Classic bot match, the shop.
 
-## Build 17 (October 2026): big unlock codes froze the inbox; the codes now go through the ledger, and the inbox is bounded
+## Build 17 (0.16.0, October 2026): big unlock codes froze the inbox; the codes now go through the ledger, and the inbox is bounded
 
 ### What build 17 contains
 
@@ -6038,7 +6124,7 @@ code tests (settings page › Saves › Export first, or a fresh profile).
    as written there (one empty Coupon message, the batches with a popup each, the `done` line).
 8. As always: boot to the menu, one Classic bot match, the shop, the page (Status, Settings, Saves › Save now).
 
-## Build 16 (PC only, October 2026): the config that kept MCVS Offline from starting, and start diagnostics
+## Build 16 (0.15.0, PC only, October 2026): the config that kept MCVS Offline from starting, and start diagnostics
 
 ### What build 16 contains
 
@@ -6123,7 +6209,7 @@ confirmed); whether `Game` follows the codeBase (gameload) is not yet reported.
   full-reference claim; if `Game` still comes from the game folder (`(GAME FOLDER)`, `store NO`), gameload does not
   qualify the load on Windows and needs another way (an `AssemblyResolve` handler or an in-place `Game.dll`).
 
-## Build 15 (October 2026): rotating Special Events, an optional Practice tile, the match-mode doc corrections
+## Build 15 (0.14.0, October 2026): rotating Special Events, an optional Practice tile, the match-mode doc corrections
 
 ### What build 15 contains
 
@@ -6224,7 +6310,7 @@ Install build 15 over build 14 (no uninstall); the save and settings stay. Build
    that pays like Classic. Turn the setting off: the tile is gone after the next match or start.
 8. As always: boot to the menu, one Classic bot match, the shop, the page (Status, Settings, Saves › Save now).
 
-## Build 14 (October 2026): the PC port's WR2 fixes, ready for the third Windows round
+## Build 14 (0.13.0, October 2026): the PC port's WR2 fixes, ready for the third Windows round
 
 ### What build 14 contains
 
@@ -6325,7 +6411,7 @@ through a real crash, the kit's dumps, the Windows event capture end to end) or 
   `mcvs<8 hex>.<32 hex>` token appears unredacted in any log; the page's Logs view still shows `game.log` lines with
   their times.
 
-## Build 13 (October 2026): Game Mode flags, a two-button Account menu, log cleanup; the PC port ready for WR2
+## Build 13 (0.12.0, October 2026): Game Mode flags, a two-button Account menu, log cleanup; the PC port ready for WR2
 
 ### What build 13 contains
 
@@ -6408,7 +6494,7 @@ MediaStore side of the log cleanup (`ExitReasons`, the Downloads copies) and the
 7. As always: boot to the menu, one bot match, the shop, the page (Status, Settings, Saves › Save now) and the
    graphics profile; no `AndroidRuntime: FATAL EXCEPTION` and no `[watchdog] STALL` in the log.
 
-## Build 12 and device test 9 (October 2026): ASTC HD textures and graphics profiles work
+## Build 12 (0.11.0) and device test 9 (October 2026): ASTC HD textures and graphics profiles work
 
 ### What build 12 contains
 
@@ -6460,7 +6546,7 @@ Owner's Galaxy S22 (Android 16), October 2026. No logs were sent; the results ar
   `graphics.fullProfile` at `ultra`.
 * The PC port and the Android 'game' manifest flags (Game Mode and Samsung's Game Booster): in build 13 ("Build 13").
 
-## Build 11 device test: the HD installer could not write in `McvsOffline/hd/` (fixed on `wip/hd-writable`)
+## Build 11 (0.10.0) device test: the HD installer could not write in `McvsOffline/hd/` (fixed on `wip/hd-writable`)
 
 Owner's Galaxy S22 (Android 16, build 11, targetSdk 35), first start with a pack in `McvsOffline/hd/`:
 
@@ -6514,7 +6600,7 @@ below: **McvsOffline.Tests 1345/1345, McvsOffline.Embed.Tests 506/506, McvsOffli
 **On the phone**: no new step: with the pack in `McvsOffline/hd/` (made with adb as before) the next start installs
 (`[boot] hd: <name>, N files installed ...`); `McvsOffline/hd-install/` appears next to it.
 
-## Build 11 (plan): HD textures from the Steam version
+## Build 11 (plan, 0.10.0): HD textures from the Steam version
 
 Branches: `feat/hd-install` (the phone side, this section) and `wf/hd-converter` (`tools/hd-textures`: the PC side that
 converts the Steam textures into an HD pack). Their contract is the converter's
@@ -6595,7 +6681,7 @@ Items 2, 4, 6 and 7 are for an ETC HD pack and were not run.
    originals); restoring it on a
    reinstall gives the HD textures back without reinstalling them (`installer data: index restored from the saved index`).
 
-## Build 10 (October 2026): target Android 15, graphics profiles, HD texture probe, PC test kit (target 35 and graphics profiles confirmed in device test 9)
+## Build 10 (0.9.0, October 2026): target Android 15, graphics profiles, HD texture probe, PC test kit (target 35 and graphics profiles confirmed in device test 9)
 
 `feat/build10`: five reviewed branches in one build (`McvsVersion.Build` is `10`). Player guide:
 [PLAYER-SETUP.md](PLAYER-SETUP.md) sections 4 and 7.
@@ -6810,7 +6896,7 @@ The owner installed build 9 (`feat/economy` `6bcb3d8`, both features) and report
 wonderfully"). No logs and no per-check results were sent, so checks 1–13 below count as passed as a whole; the
 Cosmetic crate (checks 14–28) was not exercised, since its first crates come on 2026-11-09.
 
-## Build 9 (October 2026): the MCVS Offline page and the Cosmetic crate
+## Build 9 (0.8.0, October 2026): the MCVS Offline page and the Cosmetic crate
 
 The settings and diagnostics page of [design/settings-page.md](design/settings-page.md), in the game's own browser
 (player guide: [PLAYER-SETUP.md](PLAYER-SETUP.md) section 7). `McvsVersion.Build` is `9`.
@@ -6923,7 +7009,7 @@ collector.since …)`, from 2026-11-09 `collector active (510 cells, …)`; Stat
 28. `GET /_mcvs/collector?account=<id>` after a few crates: `left` falls, every part `known`, the agents match the
     game's list. On 5 logins claim a crate before the first match: no VersusCoins while items are left.
 
-## Build 8 (October 2026): 'debloat', dead SDK pieces removed
+## Build 8 (0.7.0, October 2026): 'debloat', dead SDK pieces removed
 
 New default patch id `debloat` (ARCHITECTURE.md §2 lists every item). Only what the APK research rated high-confidence and
 free of any feature change; everything with a feature cost or a medium rating was left as it is (boot-completed reminders,
@@ -6972,7 +7058,7 @@ sets each row's `locked`/`isNew` with `List.Contains` on the owned and new lists
 (the phone's Mono JIT is slower still). The same list builder is behind the 18 s and 27.6 s stalls of the unlock-all reward
 popups in device test 5 (two builds per kill-signature reward, `_NotifyBundleReceived`).
 
-## Build 7 (October 2026): the 'signatures' patch
+## Build 7 (0.6.1, October 2026): the 'signatures' patch
 
 New default patch `signatures` (Game.dll, `patcher/Patches/SignaturesPatch.cs`), both methods checked against their
 1.17.32 IL fingerprint first:
@@ -7026,7 +7112,7 @@ it from `GameplayComponent._ExitGameplay`; the firing range only differs by `IsP
 avatars (35 more are backgrounds). The `[watchdog] STALL` at +119 s was the game in the background (`PlayerBase::pause`
 4 s earlier), not a hang.
 
-## Build 6 (October 2026): a smaller CRM document
+## Build 6 (0.6.0, October 2026): a smaller CRM document
 
 * **Owned kill signatures leave the player's `offline_store`** (`server/Services/Crm/CrmOwnedStoreItems.cs`). The
   signature screen lists owned avatars and backgrounds from the profile and only the others from the store
@@ -7055,7 +7141,7 @@ avatars (35 more are backgrounds). The `[watchdog] STALL` at +119 s was the game
 4. A `CRM: owned kill signatures of ... not read` warning means the dump has a shape the scanner does not expect: send
    the logcat.
 
-## Build 5 (October 2026): offline data install, 64-bit only, live ops
+## Build 5 (0.5.0, October 2026): offline data install, 64-bit only, live ops
 
 `main-dev` after merging `feat/install` and `feat/liveops`; APK `mcvs-offline-<commit>.apk`, same signing key as builds
 1-4, so it installs over build 4 as an update and keeps the data and the save.
