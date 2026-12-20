@@ -18,10 +18,12 @@
     <EnableSourceLink>false</EnableSourceLink>
     <Features>strict</Features>
 
-    <!-- The version (docs/RELEASING.md). McvsVersion is the Semantic Version (SemVer 2.0.0; build 29 was 1.0.0) and McvsBuild the
-         build number, bumped for every build handed to a device test. They must equal McvsVersion.Semantic and McvsVersion.Build
-         in server/Core/McvsConstants.cs (a test checks both). The tools' informational version is "1.10.0+40" (the build as
-         SemVer build metadata, no git commit after it) and their file version 1.10.0.40.
+    <!-- The version (docs/RELEASING.md). McvsVersion is the Semantic Version's MAJOR.MINOR.PATCH (SemVer 2.0.0; build 29 was 1.0.0),
+         McvsPrerelease the pre-release of a release candidate ("rc.1", empty for a release) and McvsBuild the build number, bumped
+         for every build handed to a device test. They must equal McvsVersion.Core, .Prerelease and .Build in
+         server/Core/McvsConstants.cs (a test checks all three). The tools' informational version is "1.10.0+40" (a release
+         candidate "1.11.0-rc.1+41": the build as SemVer build metadata, no git commit after it) and their file version 1.10.0.40
+         (MAJOR.MINOR.PATCH.BUILD only, as a Windows file version must be four numbers).
          The assembly version never changes: Version 0.1.0 gives the tools (the PC kit, the patcher, the net8 server library)
          0.1.0.0, pinned below so that McvsVersion cannot move it. The two server DLLs that ship (Android's embedded one and the
          PC one) generate no assembly attributes at all, so they are 0.0.0.0: the patched game DLLs reference
@@ -29,8 +31,11 @@
     <Version>0.1.0</Version>
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
     <McvsVersion>1.10.0</McvsVersion>
+    <McvsPrerelease></McvsPrerelease>
     <McvsBuild>40</McvsBuild>
-    <InformationalVersion>$(McvsVersion)+$(McvsBuild)</InformationalVersion>
+    <McvsSemantic>$(McvsVersion)</McvsSemantic>
+    <McvsSemantic Condition="'$(McvsPrerelease)' != ''">$(McvsVersion)-$(McvsPrerelease)</McvsSemantic>
+    <InformationalVersion>$(McvsSemantic)+$(McvsBuild)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <FileVersion>$(McvsVersion).$(McvsBuild)</FileVersion>
     <Product>MCVS Encore</Product>

@@ -373,7 +373,7 @@ whether a cheaper second save would have been right (nothing is skipped). Two sm
 gone: the date the game asked for the notification permission, and the leaderboard bucket in request paths. Nothing new is on
 by default. Not tried on a phone or on Windows yet.
 Build 40 is version 1.10.0 (in progress). On Android it turns build 39's two CRM settings on by default, after a tester's
-comparison on a phone (the bot spawn took about 510 ms instead of 890 ms, without its stutters); a stored "off" of build 39 is
+comparison on a phone (the bot spawn took about 510 ms instead of 890 ms, with no spawn hitch in 3 matches, against 3 of 3); a stored "off" of build 39 is
 turned on once, and turning them off again stays. On PC they stay off and experimental. The log gets a short fingerprint of
 each new design database, and the fixes of the tester's build-39 log report. Every version since the first build is now in
 [CHANGELOG.md](CHANGELOG.md). Not tried on a phone or on Windows yet.

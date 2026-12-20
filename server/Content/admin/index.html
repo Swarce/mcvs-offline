@@ -1079,7 +1079,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
 </div>
 
 <header id="top" class="g top">
-  <div class="brand"><span class="glyph i i-logo" aria-hidden="true"></span><span class="brand-text"><span class="brand-name">MCVS Encore<span id="hbuild2" class="bnum"></span></span><span class="brand-sub"><span class="stat"><span id="conn" class="dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span></span><span id="hbuild-sep" class="sep bsub-sep" aria-hidden="true">·</span><span id="hbuild" class="bsub">build –</span><span id="hplat-sep" class="sep plat-sep" aria-hidden="true" style="display:none">·</span><span id="hplat"></span></span></span></div>
+  <div class="brand"><span class="glyph i i-logo" aria-hidden="true"></span><span class="brand-text"><span class="brand-name">MCVS Encore<span id="hbuild2" class="bnum"></span></span><span class="brand-sub"><span class="stat"><span id="conn" class="dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span></span><span id="hbuild-sep" class="sep bsub-sep" aria-hidden="true" style="display:none">·</span><span id="hbuild" class="bsub"></span><span id="hplat-sep" class="sep plat-sep" aria-hidden="true" style="display:none">·</span><span id="hplat"></span></span></span></div>
   <div id="hstrip" class="hstrip"><div id="htabs" class="hs-scroll" role="tablist" aria-label="Settings tabs"><span id="lens-h" class="lens" aria-hidden="true"></span></div><span id="hscreen" class="hscreen"></span></div>
   <button id="pill" class="pill press" type="button"><span class="i i-restart"></span><span class="long">Restart needed&nbsp;·&nbsp;</span><span class="short">Restart&nbsp;·&nbsp;</span><span id="pill-n">0</span></button>
   <a id="btn-close" class="hbtn press" href="exit:" aria-label="Close this page"><span class="i i-close"></span></a>
@@ -2283,8 +2283,8 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     applyPlatformTexts();
     var b = d ? shortVersion(d) : '';
     $('hbuild').textContent = b;
-    // The narrow header (next to the name) has room for the version only; About and Home name the build.
-    $('hbuild2').textContent = d && d.semantic ? d.semantic : b;
+    // The landscape in-game header (next to the name, #hbuild hidden there) shows the same "1.10.0 (build 40)".
+    $('hbuild2').textContent = b;
     var h = d ? d.host : null;
     $('hplat').textContent = !h ? 'Standalone server' : h.platform === 'windows' ? 'PC (Steam)' : h.platform === 'android' ? 'Android' : (h.platform || '');
     // No separator before an empty part (build 37 review: view mode read "View only ·").

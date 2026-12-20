@@ -75,8 +75,8 @@ namespace McvsOffline.Tests.Admin
 
         /// <summary>
         /// A save of build 36 or older carries version "0.1.0-dev" and imports as before; one of builds 37 to 39 carries the build
-        /// number in both fields; both read "MCVS Encore build N". One of build 40 or later carries "1.10.0+40" and its build and
-        /// reads "MCVS Encore 1.10.0 (build 40)".
+        /// number in both fields; both read with the version of their build ("MCVS Encore 0.8.0 (build 9)", "MCVS Encore 1.7.0
+        /// (build 37)"). One of build 40 or later carries "1.10.0+40" and its build and reads "MCVS Encore 1.10.0 (build 40)".
         /// </summary>
         [Fact]
         public void OldAndNewVersionLabelsBothImport()
@@ -85,8 +85,8 @@ namespace McvsOffline.Tests.Admin
             SaveBundle old = SaveBundle.Parse(BundleText(file), Now);
             Assert.True(old.IsValid, string.Join("; ", old.Errors));
             Assert.Equal((McvsVersion.LegacyVersion, "9"), (old.ServerVersion, old.ServerBuild));
-            Assert.Equal("MCVS Encore build 9", old.ServerLabel());
-            Assert.Equal("MCVS Encore build 9", old.Summary()["serverLabel"]);
+            Assert.Equal("MCVS Encore 0.8.0 (build 9)", old.ServerLabel());
+            Assert.Equal("MCVS Encore 0.8.0 (build 9)", old.Summary()["serverLabel"]);
             Assert.Equal("0.1.0-dev", old.Summary()["server"]);
 
             string current = BundleText(file, edit: o =>
@@ -102,7 +102,7 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal(McvsVersion.Current, parsed.Summary()["server"]);
 
             // Builds 37 to 39 wrote the bare build number in both fields.
-            foreach (string build in new[] { "37", "38", "39" })
+            foreach ((string build, string version) in new[] { ("37", "1.7.0"), ("38", "1.8.0"), ("39", "1.9.0") })
             {
                 SaveBundle numbered = SaveBundle.Parse(BundleText(file, edit: o =>
                 {
@@ -111,7 +111,7 @@ namespace McvsOffline.Tests.Admin
                     server["build"] = build;
                 }), Now);
                 Assert.True(numbered.IsValid, string.Join("; ", numbered.Errors));
-                Assert.Equal("MCVS Encore build " + build, numbered.ServerLabel());
+                Assert.Equal("MCVS Encore " + version + " (build " + build + ")", numbered.ServerLabel());
             }
 
             // A later release candidate, and a version without build metadata next to a build field.
@@ -125,6 +125,14 @@ namespace McvsOffline.Tests.Admin
                 server["build"] = "40";
             }), Now);
             Assert.Equal("MCVS Encore 1.10.0 (build 40)", split.ServerLabel());
+            // A build number this server does not know (a later build's bundle without a Semantic Version) reads "build N".
+            SaveBundle unknown = SaveBundle.Parse(BundleText(file, edit: o =>
+            {
+                var server = (Dictionary<string, object>)o["server"];
+                server["version"] = "41";
+                server["build"] = "41";
+            }), Now);
+            Assert.Equal("MCVS Encore build 41", unknown.ServerLabel());
 
             // No build at all (a hand-made bundle): the version as it is, still valid.
             SaveBundle bare = SaveBundle.Parse(BundleText(file, edit: o => o.Remove("server")), Now);

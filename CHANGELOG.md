@@ -12,11 +12,12 @@ What counts as a breaking change, the build number and the tags: [docs/RELEASING
 The version on the `wip/b40` branch. Not merged to main and not tagged yet. Not tried on a phone or on Windows yet.
 
 ### Changed
-- Android: the two faster-match-start CRM options ("batch new databases" and "indexed apply") are on by default. In a tester's comparison on a phone (build 39) a match's bot spawn took about 510 ms instead of 890 ms and its stutters were gone.
+- Android: the two faster-match-start CRM options ("batch new databases" and "indexed apply") are on by default. In a tester's comparison on a phone (build 39) a match's bot spawn took about 510 ms instead of 890 ms, with no spawn hitch in 3 matches, against 3 of 3.
 - Android: if build 39 stored them as off, they are turned on once. You can turn them off again on the settings page, and that choice stays.
 - PC: the two options stay off and are marked experimental. They are untested on PC.
 - The help texts of the two options now differ per platform.
-- The version now shows as "MCVS Encore 1.10.0 (build 40)" in place of "build 40". Machine fields carry "1.10.0+40".
+- The version now shows as "MCVS Encore 1.10.0 (build 40)" in place of "build N" (builds 37-39). Machine fields carry "1.10.0+40".
+- Saves, PC installs and logs of older builds are shown with their version, for example "MCVS Encore 1.7.0 (build 37)".
 - The deliverables are named `mcvs-encore-1.10.0.apk` and `mcvs-encore-pc-kit-1.10.0.zip`.
 
 ### Added
@@ -135,7 +136,7 @@ Not yet merged to main (PR #23).
 ## [1.1.1] - build 31 - 2026-11-11
 
 ### Fixed
-- The 5-second stutter on agent select.
+- Agent select: the game no longer parses `MCVS_Meta.xlsx` again for every bot; it is restored from memory. The agent-select freeze itself was fixed in 1.2.0.
 
 ## [1.1.0] - build 30 - 2026-11-11
 
@@ -146,11 +147,11 @@ First build named "MCVS Encore".
 - Bots in matches use the game's own names again. Leaderboard rivals keep generated names. A stored "on" is turned off once; you can turn it back on.
 
 ### Fixed
-- Hitches at match start and on the results screen.
+- Fewer hitches at match start and on the results screen.
 
 ## [1.0.0] - build 29 - 2026-11-07
 
-The 1.0 release: the owner approved the open device checks on phone and Steam.
+The 1.0 release: the owner approved the open device checks on phone and Steam, except the Cosmetic crate, which they confirmed later with their build-30 report.
 
 ### Changed
 - Rivals and bots use about 2,000 hand-written names. Every rival is renamed once.

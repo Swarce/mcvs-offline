@@ -10,13 +10,23 @@ namespace McvsOffline.Server.Core
     /// to a device test, shown next to the version. People see <see cref="Display"/> ("MCVS Encore 1.10.0 (build 40)"); machine
     /// fields carry <see cref="Current"/> ("1.10.0+40", the build as SemVer build metadata). Older builds wrote other labels:
     /// "0.1.0-dev" up to build 36, the bare build number ("37") in builds 37 to 39. Saves, install manifests and logs written then
-    /// still carry them, and every reader accepts all three (<see cref="Describe"/>, <see cref="TryParse"/>). The assembly version
-    /// is not this: it never changes (the server DLLs are 0.0.0.0, which the patched game DLLs reference; the tools 0.1.0.0).
+    /// still carry them, and every reader accepts all three (<see cref="Describe"/>, <see cref="TryParse"/>); a known old build is
+    /// shown with its version (<see cref="OfBuild"/>: "37" reads "1.7.0 (build 37)"). The assembly version is not this: it never
+    /// changes (the server DLLs are 0.0.0.0, which the patched game DLLs reference; the tools 0.1.0.0).
     /// </summary>
     public static class McvsVersion
     {
-        /// <summary>The Semantic Version (MAJOR.MINOR.PATCH), Directory.Build.props' McvsVersion (a test checks both).</summary>
-        public const string Semantic = "1.10.0";
+        /// <summary>MAJOR.MINOR.PATCH, Directory.Build.props' McvsVersion (a test checks both).</summary>
+        public const string Core = "1.10.0";
+
+        /// <summary>
+        /// The pre-release of a release candidate ("rc.1", which makes the version "1.11.0-rc.1"), Directory.Build.props'
+        /// McvsPrerelease; empty for a release. 1.10.0 (build 40) has none: the owner's "Use 1.10.0".
+        /// </summary>
+        public const string Prerelease = "";
+
+        /// <summary>The Semantic Version: <see cref="Core"/>, and "-" and <see cref="Prerelease"/> for a release candidate.</summary>
+        public const string Semantic = Prerelease == "" ? Core : Core + "-" + Prerelease;
 
         /// <summary>
         /// The build number (docs/STATUS.md "Build N"), bumped for every build handed to a device test, Directory.Build.props'
@@ -37,14 +47,45 @@ namespace McvsOffline.Server.Core
         /// <summary>The version label of old builds (0.1 up to build 36), as old saves, manifests and logs carry it.</summary>
         public const string LegacyVersion = "0.1.0-dev";
 
+        // The version of builds 1 to 39, which carried no Semantic Version (CHANGELOG.md, docs/RELEASING.md; a test checks both).
+        private static readonly string[] OldBuilds =
+        {
+            null, "0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.6.1", "0.7.0", "0.8.0",
+            "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.16.1", "0.17.0",
+            "0.17.1", "0.18.0", "0.19.0", "0.20.0", "0.20.1", "0.21.0", "0.22.0", "0.23.0", "0.24.0", "1.0.0",
+            "1.1.0", "1.1.1", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0",
+        };
+
+        /// <summary>
+        /// The version of an old build (1 to 39): "37" gives "1.7.0", "29" gives "1.0.0"; null for anything else (a later or unknown
+        /// build, not a number). Builds 40 and later carry their version themselves.
+        /// </summary>
+        public static string OfBuild(string build)
+        {
+            if (!IsNumber(build) || build.Length > 2 || build[0] == '0') return null;
+            int n = build.Length == 1 ? build[0] - '0' : (build[0] - '0') * 10 + (build[1] - '0');
+            return n < OldBuilds.Length ? OldBuilds[n] : null;
+        }
+
+        /// <summary>
+        /// A build number as people read it: an old build with its version ("37" gives "1.7.0 (build 37)"), any other number as
+        /// "build 41".
+        /// </summary>
+        public static string DescribeBuild(string build)
+        {
+            string version = OfBuild(build);
+            return version == null ? "build " + build : version + " (build " + build + ")";
+        }
+
         /// <summary>
         /// A version as people read it: "1.10.0+40" gives "1.10.0 (build 40)"; a bare build number ("37", builds 37 to 39) gives
-        /// "build 37"; anything else (an old "0.1.0-dev", "mcvs-offline/0.1.0-dev") is returned as it is; null or empty gives "?".
+        /// "1.7.0 (build 37)" (<see cref="DescribeBuild"/>); anything else (an old "0.1.0-dev", "mcvs-offline/0.1.0-dev") is returned
+        /// as it is; null or empty gives "?".
         /// </summary>
         public static string Describe(string version)
         {
             if (string.IsNullOrEmpty(version)) return "?";
-            if (IsNumber(version)) return "build " + version;
+            if (IsNumber(version)) return DescribeBuild(version);
             string semantic, build;
             if (TryParse(version, out semantic, out build) && build != null) return semantic + " (build " + build + ")";
             return version;

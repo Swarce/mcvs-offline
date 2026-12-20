@@ -214,7 +214,7 @@ namespace McvsOffline.Server.Services.Admin.Saves
             o["server"] = ServerVersion;
             // The build that made the save, as people read it: "MCVS Encore 1.10.0 (build 40)" since build 40 (version "1.10.0+40");
             // a save of builds 37 to 39 (version "37") or of build 36 or older (version "0.1.0-dev" and its build number) reads
-            // "MCVS Encore build 37", "MCVS Encore build 36".
+            // with the version of its build: "MCVS Encore 1.7.0 (build 37)", "MCVS Encore 1.6.0 (build 36)".
             o["serverBuild"] = ServerBuild;
             o["serverLabel"] = ServerLabel();
             return o;
@@ -222,8 +222,9 @@ namespace McvsOffline.Server.Services.Admin.Saves
 
         /// <summary>
         /// "MCVS Encore 1.10.0 (build 40)" when <see cref="ServerVersion"/> is a Semantic Version (build 40 on: "1.10.0+40", the
-        /// build from its metadata or else from <see cref="ServerBuild"/>); else "MCVS Encore build N" from <see cref="ServerBuild"/>
-        /// when it is a number (builds 37 to 39 and older saves); else "MCVS Encore " and the version as it is
+        /// build from its metadata or else from <see cref="ServerBuild"/>); else "MCVS Encore 1.7.0 (build 37)" from
+        /// <see cref="ServerBuild"/> when it is a number (builds 37 to 39 and older saves; <see cref="McvsVersion.DescribeBuild"/>,
+        /// "MCVS Encore build N" for a build it does not know); else "MCVS Encore " and the version as it is
         /// (<see cref="McvsVersion.Describe"/>); else "an unknown MCVS Encore build". Saves of every build import alike: nothing
         /// checks the version.
         /// </summary>
@@ -236,7 +237,7 @@ namespace McvsOffline.Server.Services.Admin.Saves
                 if (build == null && numberedBuild) build = ServerBuild;
                 return "MCVS Encore " + semantic + (build == null ? "" : " (build " + build + ")");
             }
-            if (numberedBuild) return "MCVS Encore build " + ServerBuild;
+            if (numberedBuild) return "MCVS Encore " + McvsVersion.DescribeBuild(ServerBuild);
             if (!string.IsNullOrEmpty(ServerVersion)) return "MCVS Encore " + McvsVersion.Describe(ServerVersion);
             return "an unknown MCVS Encore build";
         }

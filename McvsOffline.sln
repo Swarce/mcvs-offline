@@ -28,9 +28,6 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "McvsOffline.PcSpike.Tests", "tests\McvsOffline.PcSpike.Tests\McvsOffline.PcSpike.Tests.csproj", "{28DC5355-5106-4025-A831-737FD782B57E}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "McvsOffline.PcKit", "tools\pc-kit\McvsOffline.PcKit.csproj", "{53C05010-B1F2-4E63-96D5-FB5A74838387}"
-	ProjectSection(ProjectDependencies) = postProject
-		{E36F9797-CAC4-4599-B12B-6384600C9A93} = {E36F9797-CAC4-4599-B12B-6384600C9A93}
-	EndProjectSection
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "McvsOffline.PcKit.Tests", "tests\McvsOffline.PcKit.Tests\McvsOffline.PcKit.Tests.csproj", "{0D044C6F-8225-4CE3-9BE9-CD0BED6D6131}"
 EndProject

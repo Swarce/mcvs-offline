@@ -56,11 +56,11 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         /// <summary>
         /// Build 40: install.json carries "1.10.0+40" as the installer's version and the server's, and "40" as serverBuild. One of
         /// build 39 ("39" in all three) and one of build 36 or older ("0.1.0", "0.1.0-dev") read as before, and the status line
-        /// names their versions as people read them.
+        /// names their versions as people read them (build 39 with its version, 1.9.0).
         /// </summary>
         [Theory]
         [InlineData("1.10.0+40", "1.10.0+40", "40", "1.10.0 (build 40)")]
-        [InlineData("39", "39", "39", "build 39")]
+        [InlineData("39", "39", "39", "1.9.0 (build 39)")]
         [InlineData("0.1.0", "0.1.0-dev", "13", "0.1.0")]
         public void ManifestsOfEveryVersionSchemeRead(string installer, string server, string serverBuild, string shown)
         {

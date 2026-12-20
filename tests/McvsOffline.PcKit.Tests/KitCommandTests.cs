@@ -187,7 +187,7 @@ namespace McvsOffline.PcKit.Tests
                 Assert.Equal(PcExitCodes.Ok, Program.Run(box.Env, box.Options("status")));
                 string text = box.Out.ToString();
                 Assert.Contains("state:       installed, OLDER BUILD - OLDER BUILD (39; this kit installs build " + KitBuild() + "): ", text);
-                Assert.Contains("installed by: tests build 39, server build 39, at 2026-12-19T18:00:00Z", text);
+                Assert.Contains("installed by: tests 1.9.0 (build 39), server build 39, at 2026-12-19T18:00:00Z", text);
                 box.Err.GetStringBuilder().Clear();
                 Assert.Equal(PcExitCodes.Io, Program.Run(box.Env, box.Options("verify")));
                 Assert.Contains("OLDER BUILD (39;", box.Err.ToString());
@@ -564,7 +564,7 @@ namespace McvsOffline.PcKit.Tests
                 Assert.DoesNotContain("dev", KitServer.Label());
                 // Build 40: install.json gets "1.10.0+40" (Directory.Build.props' McvsVersion and McvsBuild); the title says
                 // "MCVS Encore 1.10.0 (build 40) - PC kit".
-                Assert.Matches(@"^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$", KitServer.Version());
+                Assert.Matches(@"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?\+[0-9]+$", KitServer.Version());   // a release candidate "1.11.0-rc.1+41"
                 Assert.Equal("MCVS Encore " + KitSemantic() + " (build " + KitBuild() + ") - PC kit", Program.Title());
                 Assert.Contains("uninstall [--remove-data --yes]", box.Out.ToString());
                 // Build 34: Gameloft.OnlinePlatform.dll ('fastsave') is the sixth patched DLL; the usage counts them all.

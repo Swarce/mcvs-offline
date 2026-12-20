@@ -115,7 +115,8 @@ namespace McvsOffline.PcKit
         private static string hashedValue;
 
         /// <summary>
-        /// "kit build 37, sha256 0ca7d218…" (the whole hash; "kit 0.1.0, …" up to build 36) for the header of every pc-kit.log command and summary.txt (WR2 F9:
+        /// "kit 1.10.0 (build 40), sha256 0ca7d218…" (the whole hash; "kit build 37, …" in builds 37 to 39, "kit 0.1.0, …" up to
+        /// build 36) for the header of every pc-kit.log command and summary.txt (WR2 F9:
         /// a report names exactly which kit wrote it); "sha256 unknown" when the file cannot be read. Hashed once per path.
         /// </summary>
         public static string Identity(KitEnvironment env)

@@ -754,9 +754,10 @@ async function fullRun(url, jar, mode, fx) {
   check(jar.cookies.mcvs_s, 'run 1: no mcvs_s cookie after the session exchange');
   check(p.requests.some((r) => r.method === 'POST' && r.url === '/_mcvs/api/v1/session' && r.status === 200), 'run 1: POST session did not succeed');
   check(p.isShown('screen-home') && /Server/.test(p.text('status-body')), 'run 1: the Home screen did not render the status');
-  // Build 40: "MCVS Encore 1.10.0 (build 40)" (the Semantic Version and the build number).
-  check(/MCVS Encore [0-9]+\.[0-9]+\.[0-9]+ \(build [0-9]+\)/.test(p.text('status-body')) && !/dev/.test(p.text('status-body').split('Server')[0]), 'run 1: the status heading does not say "MCVS Encore X.Y.Z (build N)"');
-  check(/^[0-9]+\.[0-9]+\.[0-9]+ \(build [0-9]+\)$/.test(p.text('hbuild')) && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(p.text('hbuild2')) && p.text('conn-text') === 'Connected',
+  // Build 40: "MCVS Encore 1.10.0 (build 40)" (the Semantic Version and the build number; a release candidate "1.11.0-rc.1").
+  // The landscape in-game header (#hbuild2) shows the same "1.10.0 (build 40)" as the portrait one (#hbuild).
+  check(/MCVS Encore [0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)? \(build [0-9]+\)/.test(p.text('status-body')) && !/dev/.test(p.text('status-body').split('Server')[0]), 'run 1: the status heading does not say "MCVS Encore X.Y.Z (build N)"');
+  check(/^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)? \(build [0-9]+\)$/.test(p.text('hbuild')) && p.text('hbuild2') === p.text('hbuild') && p.text('conn-text') === 'Connected',
         'run 1: the header says "' + p.text('hbuild') + '" / "' + p.text('hbuild2') + '", "' + p.text('conn-text') + '"');
   check(p.el('home-top').children.length > 0, 'run 1: Home has no status at a glance');
 
@@ -764,7 +765,7 @@ async function fullRun(url, jar, mode, fx) {
   await screenCheck(p, 'settings', () => !!p.el('set-instantBots') && !!p.el('tab-gameplay'), '#set-instantBots / #tab-gameplay');
   await screenCheck(p, 'saves', () => p.text('saves-current').length > 10, '#saves-current');
   await screenCheck(p, 'logs', () => p.el('logs-files').children.length > 0, '#logs-files');
-  await screenCheck(p, 'more', () => !!p.el('action-files') && p.text('about-ua') === UA && /^MCVS Encore [0-9]+\.[0-9]+\.[0-9]+ \(build [0-9]+\)$/.test(p.text('about-version')),
+  await screenCheck(p, 'more', () => !!p.el('action-files') && p.text('about-ua') === UA && /^MCVS Encore [0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)? \(build [0-9]+\)$/.test(p.text('about-version')),
                     '#action-files / #about-ua / #about-version (MCVS Encore X.Y.Z (build N))');
   await screenCheck(p, 'home', () => /Player/.test(p.text('status-body')), '#status-body');
   if (mode === 'fixtures') {

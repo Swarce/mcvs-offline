@@ -341,7 +341,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(2, starts.Length);
             // Build 40: "<time> directory 1.10.0 (build 40)"; builds 37 to 39 "<time> directory build 37", up to build 36
             // "<time> directory 0.1.0-dev".
-            Assert.All(starts, l => Assert.Matches(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z directory \d+\.\d+\.\d+ \(build \d+\)$", l));
+            Assert.All(starts, l => Assert.Matches(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z directory \d+\.\d+\.\d+(-[0-9A-Za-z.-]+)? \(build \d+\)$", l));
             string bootstrap = File.ReadAllText(Path.Combine(logs, "bootstrap.log"));
             string previous = File.ReadAllText(Path.Combine(logs, "bootstrap.log.1"));
             Assert.Contains(McvsOffline.Server.Core.McvsVersion.Display + " embedded host starting", previous);   // "MCVS Encore 1.10.0 (build 40) embedded host starting"

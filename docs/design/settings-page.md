@@ -708,7 +708,8 @@ calls `IAdminHost.PageAlive()` (watchdog lease, §8.5).
 Since build 40 the version follows Semantic Versioning (docs/RELEASING.md; build 29 was 1.0.0, build 40 is 1.10.0):
 `version` is "1.10.0+40" (the version and the build number as build metadata), `semantic` (added in build 40) "1.10.0",
 `build` "40", and `display` is what people see, "MCVS Encore 1.10.0 (build 40)" (the page's Status heading, Home and About,
-the text report's first status line; the header shows "1.10.0 (build 40)", the narrow header "1.10.0"). Builds 37 to 39 sent
+the text report's first status line; the header shows "1.10.0 (build 40)", in both its portrait place `#hbuild` and its
+landscape place next to the name `#hbuild2`). Builds 37 to 39 sent
 the build number as `version` and `build` ("37") and no `semantic`; up to build 36 `version` was "0.1.0-dev"; the page reads
 all of them. `host` is `null`
 without an `IAdminHost` (standalone). `player.lastGameSave` is the time of the last
@@ -1230,7 +1231,8 @@ GET: the browser's Refresh button reloads it with the cookie instead of re-POSTi
 `server.version` is "1.10.0+40" since build 40 (`McvsVersion.Current`) and `server.build` "40"; a bundle of builds 37 to 39
 carries the build number in both, one of build 36 or older `"0.1.0-dev"` and its build number, and both import exactly as
 before (nothing checks the version). The page and the export's first line name the build that made a save
-(`SaveBundle.ServerLabel`): "MCVS Encore 1.10.0 (build 40)", or "MCVS Encore build N" for builds up to 39.
+(`SaveBundle.ServerLabel`): "MCVS Encore 1.10.0 (build 40)", and a save of builds up to 39 with the version of its build
+(`McvsVersion.DescribeBuild`: "MCVS Encore 1.7.0 (build 37)"; "MCVS Encore build N" for a build it does not know).
 
 * `profile` is read under `LocalProfileStore.Locks.Acquire(account)` with `AtomicFile.ReadAllTextOrNull(store.PathFor
   (account))`, so the verbatim `_mcvs.gameProfile` bytes survive. `profileLength` is the UTF-8 byte count, `profileCrc32`
