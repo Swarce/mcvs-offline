@@ -20,6 +20,20 @@ namespace McvsOffline.Embedded.Diagnostics
         {
         }
 
+        public static void Capture(int gameTid, IList<int> scanTids, string managedDumpFile, int managedTimeoutMs, Action<string> emit,
+                                   Func<string, bool> managedThreads, ManagedDumpTimes times)
+        {
+        }
+
+        /// <summary>Build 40 review: as in ThreadDump.cs (never filled here: no managed dump on PC).</summary>
+        public sealed class ManagedDumpTimes
+        {
+            public bool Ran;
+            public bool Finished;
+            public long Started;
+            public long Ended;
+        }
+
         public static bool EnteredFromNative(string threadBlock)
         {
             return false;

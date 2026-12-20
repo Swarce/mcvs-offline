@@ -81,7 +81,7 @@ namespace McvsOffline.Tests
             Assert.Contains("libc!getsockopt", imports);
         }
 
-        private static string FindEmbeddedDll()
+        internal static string FindEmbeddedDll()
         {
             string dir = AppContext.BaseDirectory;
             while (dir != null && !File.Exists(Path.Combine(dir, "McvsOffline.sln"))) dir = Path.GetDirectoryName(dir);

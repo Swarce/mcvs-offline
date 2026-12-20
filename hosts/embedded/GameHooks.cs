@@ -39,6 +39,9 @@ namespace McvsOffline
         private static readonly object physicsGate = new object();
         private static int physicsGateOwner;   // managed thread id of the World stepping now, 0 = free (under physicsGate)
         private static int physicsWorlds;
+
+        /// <summary>At most this many "physics: … World #N" lines per start (build 40: the rest are counted on the status line).</summary>
+        public const int PhysicsWorldLineLimit = 8;
         private static int serverWorldsSingleThreaded;
         private static int physicsSteps;
         private static int physicsContended;
@@ -371,7 +374,7 @@ namespace McvsOffline
                     lock (physicsGate) mt = ++physicsMtWorlds;
                 }
                 int n = Interlocked.Increment(ref physicsWorlds);
-                if (n <= 8)
+                if (n <= PhysicsWorldLineLimit)
                 {
                     string text = "physics: " + (headless ? "server (headless) World" : "client World") + " #" + n.ToString(CultureInfo.InvariantCulture) +
                                   ": Havok " + (use ? "multithreaded" : "single-threaded") + " (GameOptions multithreadedPhysics " + Bool(requested) +
@@ -694,7 +697,7 @@ namespace McvsOffline
                 sb.Append(any ? ", " : " ").Append(names[i]).Append(' ').Append(c.Steps.ToString(CultureInfo.InvariantCulture))
                   .Append(" (held ").Append(TicksMs(c.HoldTicks, "0")).Append(" ms in all, max ").Append(TicksMs(c.HoldMaxTicks, "0.0"))
                   .Append(" ms, ").Append(c.Hold4.ToString(CultureInfo.InvariantCulture)).Append(" of 4 ms or more; ")
-                  .Append(c.Waits.ToString(CultureInfo.InvariantCulture)).Append(" gate waits, ").Append(TicksMs(c.WaitTicks, "0"))
+                  .Append(Embedded.LogWords.Count(c.Waits, "gate wait")).Append(", ").Append(TicksMs(c.WaitTicks, "0"))
                   .Append(" ms in all, max ").Append(TicksMs(c.WaitMaxTicks, "0.0")).Append(" ms)");
                 any = true;
             }
@@ -737,10 +740,14 @@ namespace McvsOffline
             string text = "physics: " + (notDefault == null ? "" : "(not the defaults: " + notDefault + "; reset them on the page: Settings › Advanced) ") +
                           (worlds == 0
                 ? "no World built yet, step gate " + DescribeGateMode()
-                : worlds.ToString(CultureInfo.InvariantCulture) + " Havok worlds built (" +
-                  serverWorldsSingleThreaded.ToString(CultureInfo.InvariantCulture) + " server Worlds made single-threaded, " +
-                  physicsMtWorlds.ToString(CultureInfo.InvariantCulture) + " multithreaded), step gate " + DescribeGateMode() +
-                  (physicsGateMode == GateOff ? "" : ": " + DescribeGate()));
+                : Embedded.LogWords.Count(worlds, "Havok world") + " built (" +
+                  Embedded.LogWords.Count(serverWorldsSingleThreaded, "server World") + " made single-threaded, " +
+                  physicsMtWorlds.ToString(CultureInfo.InvariantCulture) + " multithreaded" +
+                  // Build 40 (the tester's build-39 report, 6.4: the later Worlds of a start had no line, the GS Worlds of
+                  // matches 2 and 3 among them): the lines the limit left out (the TS and GS World lines of the match clock name them).
+                  Embedded.LogWords.NotWritten(worlds - PhysicsWorldLineLimit, "'physics: … World #'",
+                                               "at most " + PhysicsWorldLineLimit.ToString(CultureInfo.InvariantCulture) + " per start") +
+                  "), step gate " + DescribeGateMode() + (physicsGateMode == GateOff ? "" : ": " + DescribeGate()));
             int match = PhysicsMatch();
             StepCounters[] total;
             StepCounters[] current = null;

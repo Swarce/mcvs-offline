@@ -51,6 +51,16 @@ namespace McvsOffline.Embedded.Diagnostics
         public static void Capture(int gameTid, IList<int> scanTids, string managedDumpFile, int managedTimeoutMs, Action<string> emit,
                                    Func<string, bool> managedThreads)
         {
+            Capture(gameTid, scanTids, managedDumpFile, managedTimeoutMs, emit, managedThreads, null);
+        }
+
+        /// <summary>
+        /// Build 40 review: when Mono's dump ran, for the hitch dump's room line (<paramref name="times"/> is filled in before
+        /// the dump's text is emitted; <see cref="ManagedDumpTimes.Ran"/> stays false when the managed dump never ran).
+        /// </summary>
+        public static void Capture(int gameTid, IList<int> scanTids, string managedDumpFile, int managedTimeoutMs, Action<string> emit,
+                                   Func<string, bool> managedThreads, ManagedDumpTimes times)
+        {
             if (emit == null) return;
             if (Interlocked.CompareExchange(ref running, 1, 0) != 0)
             {
@@ -66,7 +76,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 if (gameTid > 0) scan.Add(gameTid);
                 if (scanTids != null) foreach (int t in scanTids) if (t > 0 && !scan.Contains(t)) scan.Add(t);
                 NativeView(scan, emit, clock);
-                if (managedDumpFile != null) ManagedDump(managedDumpFile, managedTimeoutMs, emit, managedThreads, clock);
+                if (managedDumpFile != null) ManagedDump(managedDumpFile, managedTimeoutMs, emit, managedThreads, clock, times);
             }
             catch (Exception ex)
             {
@@ -113,6 +123,23 @@ namespace McvsOffline.Embedded.Diagnostics
             {
             }
             return result;
+        }
+
+        /// <summary>
+        /// Build 40 review (the hitch dump's room line measured from before the native view to after the extract was written): the
+        /// window of Mono's own dump, as Stopwatch timestamps: from right before it was requested to the poll that saw it complete
+        /// (every 50 ms) or gave up.
+        /// </summary>
+        public sealed class ManagedDumpTimes
+        {
+            /// <summary>Mono's dump was requested (false: unavailable, the file could not be made, or fd 1 not redirected).</summary>
+            public bool Ran;
+            /// <summary>The poll saw it complete (false: it ran out of time).</summary>
+            public bool Finished;
+            /// <summary>Right before the request.</summary>
+            public long Started;
+            /// <summary>The poll that saw it complete, or the end of the poll.</summary>
+            public long Ended;
         }
 
         // ------------------------------------------------------------------------------------------------ native view
@@ -350,7 +377,8 @@ namespace McvsOffline.Embedded.Diagnostics
             return threadBlock != null && threadBlock.IndexOf("(wrapper native-to-managed)", StringComparison.Ordinal) >= 0;
         }
 
-        private static void ManagedDump(string path, int timeoutMs, Action<string> emit, Func<string, bool> managedThreads, CaptureClock clock)
+        private static void ManagedDump(string path, int timeoutMs, Action<string> emit, Func<string, bool> managedThreads, CaptureClock clock,
+                                        ManagedDumpTimes times)
         {
             string binding = MonoRuntime.Bind();
             if (binding == null)
@@ -380,6 +408,11 @@ namespace McvsOffline.Embedded.Diagnostics
                     Emit(emit, "[threaddump] managed dump: dup2 failed (errno " + Str(Marshal.GetLastWin32Error()) + ")");
                     return;
                 }
+                if (times != null)
+                {
+                    times.Ran = true;
+                    times.Started = System.Diagnostics.Stopwatch.GetTimestamp();
+                }
                 if (flagBefore != 1) MonoRuntime.RequestThreadDump();   // 1: a dump is already pending (e.g. SIGQUIT)
                 long lastSize = -1;
                 int lastChange = Environment.TickCount;
@@ -401,6 +434,11 @@ namespace McvsOffline.Embedded.Diagnostics
                 // Build 32 review: the loop's condition took the time before its last 50 ms sleep, so a dump that finished in
                 // that sleep said "after 4 ms" (the build-31 log); the time is taken again here, once the poll has ended.
                 elapsed = Environment.TickCount - started;
+                if (times != null && times.Ran)
+                {
+                    times.Ended = System.Diagnostics.Stopwatch.GetTimestamp();
+                    times.Finished = finished;
+                }
                 if (redirected)
                 {
                     if (saved >= 0) Libc.dup2(saved, 1);
@@ -430,7 +468,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 Emit(emit, "[threaddump] cannot read " + path + ": " + ex.Message);
             }
             if (string.IsNullOrEmpty(text)) return;
-            EmitDump(text, path, emit, managedThreads);
+            EmitDump(text, path, emit, managedThreads, finished);
         }
 
         /// <summary>
@@ -440,22 +478,138 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         internal static int EmitDump(string text, string path, Action<string> emit, Func<string, bool> managedThreads)
         {
+            return EmitDump(text, path, emit, managedThreads, true);
+        }
+
+        /// <summary>As above; <paramref name="complete"/> false: Mono's dump did not complete (the closing line says so).</summary>
+        internal static int EmitDump(string text, string path, Action<string> emit, Func<string, bool> managedThreads, bool complete)
+        {
             if (string.IsNullOrEmpty(text)) return 0;
             var thread = new List<string>();
+            var skippedNames = new Dictionary<string, int[]>(StringComparer.Ordinal);   // name -> { blocks, blocks with no managed frame }
+            var order = new List<string>();
             int skipped = 0;
+            bool gameThreadShown = false;
+            Action take = () =>
+            {
+                if (thread.Count == 0) return;
+                if (EmitThread(emit, thread, managedThreads))
+                {
+                    if (IsGameThreadBlock(thread)) gameThreadShown = true;
+                }
+                else if (IsThreadBlock(thread))
+                {
+                    skipped++;
+                    string name = BlockName(thread[0]);
+                    int[] counts;
+                    if (!skippedNames.TryGetValue(name, out counts))
+                    {
+                        counts = new int[2];
+                        skippedNames[name] = counts;
+                        order.Add(name);
+                    }
+                    counts[0]++;
+                    if (!HasManagedFrame(thread)) counts[1]++;
+                }
+            };
             foreach (string line in text.Split(new[] { '\n' }, StringSplitOptions.None))
             {
                 if (line.StartsWith("\"", StringComparison.Ordinal) && thread.Count > 0)
                 {
-                    if (!EmitThread(emit, thread, managedThreads) && IsThreadBlock(thread)) skipped++;
+                    take();
                     thread.Clear();
                 }
                 if (line.Length > 0) thread.Add(line);
             }
-            if (thread.Count > 0 && !EmitThread(emit, thread, managedThreads) && IsThreadBlock(thread)) skipped++;
+            take();
             if (managedThreads != null)
-                Emit(emit, "[threaddump] " + Str(skipped) + " other thread blocks are only in " + path + "\n");
+                Emit(emit, "[threaddump] " + Str(skipped) + (skipped == 1 ? " other thread block is" : " other thread blocks are") + " only in " + path +
+                           SkippedPart(skippedNames, order, gameThreadShown, complete) + "\n");
             return skipped;
+        }
+
+        /// <summary>At most this many thread names on the closing line of a filtered emit (build 40); the rest as one count.</summary>
+        internal const int SkippedNamesShown = 8;
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.3: the extract showed the render thread's block only, and nothing said where the
+        /// game thread was): the closing line names the left-out blocks by thread name (most first; how many of them have no managed
+        /// frame), and says so when no emitted block is the game thread's (under <c>GameApplication._UpdateWorlds</c>). Mono's dump
+        /// names its threads only (no managed or native ids), so an unnamed game thread cannot be picked out by id.
+        /// </summary>
+        private static string SkippedPart(Dictionary<string, int[]> names, List<string> order, bool gameThreadShown, bool complete)
+        {
+            var sb = new StringBuilder();
+            if (order.Count > 0)
+            {
+                var sorted = new List<string>(order);
+                sorted.Sort((a, b) =>
+                {
+                    int c = names[b][0].CompareTo(names[a][0]);
+                    return c != 0 ? c : order.IndexOf(a).CompareTo(order.IndexOf(b));
+                });
+                sb.Append("; by name: ");
+                for (int i = 0; i < sorted.Count && i < SkippedNamesShown; i++)
+                {
+                    int[] c = names[sorted[i]];
+                    if (i > 0) sb.Append(", ");
+                    sb.Append(sorted[i]).Append(' ').Append(Str(c[0]));
+                    if (c[1] > 0) sb.Append(" (").Append(Str(c[1])).Append(" with no managed frame)");
+                }
+                if (sorted.Count > SkippedNamesShown)
+                {
+                    int rest = 0;
+                    for (int i = SkippedNamesShown; i < sorted.Count; i++) rest += names[sorted[i]][0];
+                    sb.Append(", ").Append(Str(sorted.Count - SkippedNamesShown)).Append(" more names (").Append(Str(rest))
+                      .Append(rest == 1 ? " block)" : " blocks)");
+                }
+            }
+            if (!gameThreadShown)
+            {
+                // Build 40 review: the cause is inferred, not known: Mono's dump may not have completed or reached the thread, Mono may
+                // leave out a thread it could not suspend, or the game thread may be under another native entry (then its block is
+                // above, under another name).
+                sb.Append("; the game thread's block was not recognised in this extract (no block under GameApplication._UpdateWorlds): " +
+                          "probably it had no managed frame entered from native code then (inferred), or ")
+                  .Append(complete ? "Mono's dump left it out or the game thread was under another native entry (its block would then be above)"
+                                   : "Mono's dump did not reach it (the dump is NOT complete)")
+                  .Append(" (Mono names threads only, not their ids; an unnamed one is among the '<unnamed thread>' blocks of the file)");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>"\"Thread-29\"  at …" → "'Thread-29'".</summary>
+        private static string BlockName(string header)
+        {
+            int end = header.IndexOf('"', 1);
+            string name = end > 1 ? header.Substring(1, end - 1) : "?";
+            if (name.Length > 60) name = name.Substring(0, 60) + "…";
+            return "'" + name + "'";
+        }
+
+        /// <summary>A frame other than Mono's "at &lt;unknown&gt;" (the header's own first frame counts).</summary>
+        private static bool HasManagedFrame(List<string> lines)
+        {
+            foreach (string line in lines)
+            {
+                int at = line.IndexOf(" at ", StringComparison.Ordinal);
+                while (at >= 0)
+                {
+                    if (string.CompareOrdinal(line, at + 4, "<unknown>", 0, 9) != 0) return true;
+                    at = line.IndexOf(" at ", at + 4, StringComparison.Ordinal);
+                }
+            }
+            return false;
+        }
+
+        /// <summary>The game thread's block: under <c>GameApplication._UpdateWorlds</c>, the native loop's entry into managed code.</summary>
+        private static bool IsGameThreadBlock(List<string> lines)
+        {
+            foreach (string line in lines)
+            {
+                if (line.IndexOf("GameApplication._UpdateWorlds", StringComparison.Ordinal) >= 0) return true;
+            }
+            return false;
         }
 
         /// <summary>A block that starts with a thread's name (not the stray text before the first one, e.g. the build-31 dump's "Init_private").</summary>

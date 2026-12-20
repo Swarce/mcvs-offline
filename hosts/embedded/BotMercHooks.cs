@@ -953,7 +953,7 @@ namespace McvsOffline
                 string settings = DistinctKey + " " + (distinct ? "true" : "false") + ", " + AvoidPlayerKey + " " + (avoidPlayer ? "true" : "false") + ", " +
                                   DuplicateChanceKey + " " + DuplicateChance.ToString("0.###", CultureInfo.InvariantCulture);
                 if (matchesLogged == 0 && current == null) return "bot operators: no bot match yet (or no 'botmercs' patch); " + settings;
-                return "bot operators: " + matchesLogged.ToString(CultureInfo.InvariantCulture) + " matches ended" + (current != null ? " and one in progress" : "") +
+                return "bot operators: " + matchesLogged.ToString(CultureInfo.InvariantCulture) + (matchesLogged == 1 ? " match" : " matches") + " ended" + (current != null ? " and one in progress" : "") +
                        ", all bots distinct in " + totalDistinctMatches.ToString(CultureInfo.InvariantCulture) + ", same-team duplicates in " +
                        matchesWithDuplicate.ToString(CultureInfo.InvariantCulture) + " (granted " + duplicatesGranted.ToString(CultureInfo.InvariantCulture) +
                        "), re-picks while dead " + (totalRepicksClash + totalRepicksCooldown).ToString(CultureInfo.InvariantCulture) + " (clash " +

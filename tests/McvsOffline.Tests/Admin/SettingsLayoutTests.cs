@@ -228,30 +228,59 @@ namespace McvsOffline.Tests.Admin
             Assert.Equal("Matches", gameplay.Sections[0].Label);
             Assert.Contains(gameplay.Sections[0].Rows, r => r.Master == "fasterMatchStart");
             Assert.Contains(gameplay.Sections[1].Rows, r => r.Master == "dynamicBots");
-            // Build 39: the section also holds the two experimental CRM rows (not members: see the next test).
+            // Build 39: the section also holds the two CRM rows (not members: see the next test).
             Assert.Equal(new[] { SettingsSchema.FastSpawnKey, SettingsSchema.BotGeneratedProfileKey, SettingsSchema.BotCheapUnlockKey,
                                  SettingsSchema.CrmBatchNewDatabaseKey, SettingsSchema.CrmIndexedApplyKey },
                          view.Tabs.Single(t => t.Id == "bots").Sections.Single(x => x.Id == "loading").Rows.Select(r => r.Key));
         }
 
         /// <summary>
-        /// Build 39 (owner decision): the two experimental CRM settings of the bot spawn are rows of Bot behaviour › Match loading,
-        /// off by default and marked experimental, members of no master (Faster match start's On preset does not turn them on and
-        /// they do not change its state), not driven by the diagnostics mode's master either.
+        /// Build 39 (owner decision): the two CRM settings are rows of Bot behaviour › Match loading, members of no master (Faster
+        /// match start's On preset does not turn them on and they do not change its state), not driven by the diagnostics mode.
+        /// Build 40 (the owner: "On for Android only"): on Android they are on by default, without the Experimental mark, and their
+        /// help says so, with the A/B evidence and how to turn them off; on PC (and every other platform) they stay off,
+        /// experimental, and the help says they are untested on PC. Both helps say the batch touches the player's databases too.
         /// </summary>
         [Fact]
-        public void TheExperimentalCrmRowsAreInMatchLoadingAndNoMastersMembers()
+        public void TheCrmRowsAreInMatchLoadingNoMastersMembersOnByDefaultOnAndroidOnlyAndExperimentalOnPc()
         {
             foreach (string key in new[] { SettingsSchema.CrmBatchNewDatabaseKey, SettingsSchema.CrmIndexedApplyKey })
             {
-                SettingDefinition def = SettingsSchema.Find(key);
-                Assert.True(def.Experimental, key);
-                Assert.Equal(false, def.Default);
-                Assert.Equal("restart", def.Apply);
-                Assert.StartsWith("Experimental, off by default, for a comparison in the next bug report.", def.Help);
-                Assert.Contains("Faster match start does not turn it on.", def.Help);
-                Assert.Equal(true, SettingsSchema.Describe(def)["experimental"]);
-                Assert.StartsWith("Experimental (off for an A/B): ", SettingsLayout.SummaryOf(key));
+                bool batch = key == SettingsSchema.CrmBatchNewDatabaseKey;
+                foreach (string platform in new[] { "windows", "directory", null })
+                {
+                    SettingDefinition pc = SettingsSchema.FindFor(key, platform);
+                    Assert.True(pc.Experimental, key);
+                    Assert.Equal(false, pc.Default);
+                    Assert.Equal(false, SettingsSchema.DefaultFor(key, platform));
+                    Assert.StartsWith("Experimental, off by default: it is untested on PC (on Android it is on by default since build 40). ", pc.Help);
+                    Assert.Contains("Faster match start does not turn it on.", pc.Help);
+                    Assert.Equal(true, SettingsSchema.Describe(pc)["experimental"]);
+                    Assert.StartsWith("Experimental, off (untested on PC): ", (string)SettingsSchema.Describe(pc)["summary"]);
+                }
+                SettingDefinition android = SettingsSchema.FindFor(key, "android");
+                Assert.False(android.Experimental, key);
+                Assert.Equal(true, android.Default);
+                Assert.Equal(true, SettingsSchema.DefaultFor(key, "android"));
+                Assert.Equal("restart", android.Apply);
+                Assert.Equal(SettingsSchema.Find(key).Label, android.Label);
+                Assert.StartsWith("On by default (since build 40). ", android.Help);
+                Assert.Contains("a match's bot spawn took about 510 ms instead of 890 ms, and none of its 3 spawns hitched (3 of 3 did with both off); one phone, three matches each.", android.Help);
+                Assert.Contains("To turn it off, switch it off and restart: the game's own " + (batch ? "order" : "search") + ".", android.Help);
+                Assert.Contains("Faster match start does not change it.", android.Help);
+                Assert.DoesNotContain("Experimental", android.Help);
+                Assert.False(SettingsSchema.Describe(android).ContainsKey("experimental"));
+                Assert.Equal(true, SettingsSchema.Describe(android)["default"]);
+                Assert.StartsWith("On by default: ", (string)SettingsSchema.Describe(android)["summary"]);
+                // The schema's own definition is the PC's (Find stays platform-free for validation).
+                Assert.Equal(false, SettingsSchema.Find(key).Default);
+                // Report 6.8: the batch touches each new per-user database, the player's at the start and each bot's in a match.
+                if (batch)
+                {
+                    Assert.Contains("(yours at the start, and each bot's when a match adds bots)", android.Help);
+                    Assert.Contains("(yours at the start, and each bot's when a match adds bots)", SettingsSchema.Find(key).Help);
+                    Assert.DoesNotContain("When a match adds a bot,", android.Help);
+                }
                 Assert.All(SettingsLayout.Masters, m =>
                 {
                     Assert.DoesNotContain(m.Members, x => x.Key == key);
@@ -259,13 +288,59 @@ namespace McvsOffline.Tests.Admin
                 });
             }
             Assert.False(SettingsSchema.Describe(SettingsSchema.Find(SettingsSchema.FastSpawnKey)).ContainsKey("experimental"));
-            SettingMaster fast = SettingsLayout.FindMaster("fasterMatchStart");
-            Assert.Equal("on", SettingsLayout.StateOf(fast, Defaults(new Dictionary<string, object>
+            // Only these two keys differ per platform.
+            foreach (SettingDefinition def in SettingsSchema.Keys)
             {
-                [SettingsSchema.CrmBatchNewDatabaseKey] = true, [SettingsSchema.CrmIndexedApplyKey] = true,
-            })));
+                if (def.Key == SettingsSchema.CrmBatchNewDatabaseKey || def.Key == SettingsSchema.CrmIndexedApplyKey) continue;
+                Assert.Same(def.Key, SettingsSchema.ForPlatform(def, "android").Key);
+                Assert.Equal(def.Default, SettingsSchema.ForPlatform(def, "android").Default);
+                Assert.Equal(def.Help, SettingsSchema.ForPlatform(def, "android").Help);
+            }
+            SettingMaster fast = SettingsLayout.FindMaster("fasterMatchStart");
+            foreach (bool on in new[] { true, false })
+            {
+                Assert.Equal("on", SettingsLayout.StateOf(fast, Defaults(new Dictionary<string, object>
+                {
+                    [SettingsSchema.CrmBatchNewDatabaseKey] = on, [SettingsSchema.CrmIndexedApplyKey] = on,
+                })));
+            }
             LayoutTab bots = SettingsLayout.For("android").Tabs.Single(t => t.Id == "bots");
             Assert.Equal("loading", bots.Sections.Single(x => x.Rows.Any(r => r.Key == SettingsSchema.CrmBatchNewDatabaseKey)).Id);
+            Assert.Equal("loading", SettingsLayout.For("windows").Tabs.Single(t => t.Id == "bots").Sections.Single(x => x.Rows.Any(r => r.Key == SettingsSchema.CrmIndexedApplyKey)).Id);
+            // The page's groups: Android's copies, the PC's own.
+            SettingDefinition inAndroid = SettingsSchema.GroupsFor("android").SelectMany(g => g.Keys).Single(d => d.Key == SettingsSchema.CrmBatchNewDatabaseKey);
+            SettingDefinition inPc = SettingsSchema.GroupsFor("windows").SelectMany(g => g.Keys).Single(d => d.Key == SettingsSchema.CrmBatchNewDatabaseKey);
+            Assert.Equal(true, inAndroid.Default);
+            Assert.False(inAndroid.Experimental);
+            Assert.Equal(false, inPc.Default);
+            Assert.True(inPc.Experimental);
+            Assert.Throws<ArgumentException>(() => SettingsSchema.DefaultFor("port", "android"));
+        }
+
+        /// <summary>
+        /// Build 40 review: the masters' ApplyOf and StateOf read the platform-less definition (SettingsSchema.Find), which is right
+        /// only while no key with a per-platform default is a master's member or value: every key whose Android copy differs from the
+        /// definition is in none (a later per-platform key that joins a master must pass the platform there first).
+        /// </summary>
+        [Fact]
+        public void NoKeyWithAPlatformDefaultIsAMastersMemberOrValue()
+        {
+            int differing = 0;
+            foreach (SettingDefinition def in SettingsSchema.Keys)
+            {
+                foreach (string platform in new[] { "android", "windows", "directory" })
+                {
+                    SettingDefinition copy = SettingsSchema.ForPlatform(def, platform);
+                    if (Equals(copy.Default, def.Default) && copy.Experimental == def.Experimental) continue;
+                    differing++;
+                    Assert.All(SettingsLayout.Masters, m =>
+                    {
+                        Assert.DoesNotContain(m.Members, x => x.Key == def.Key);
+                        Assert.DoesNotContain(m.Values ?? new List<string>(), v => v == def.Key);
+                    });
+                }
+            }
+            Assert.Equal(2, differing);   // the two CRM settings on Android
         }
 
         [Fact]

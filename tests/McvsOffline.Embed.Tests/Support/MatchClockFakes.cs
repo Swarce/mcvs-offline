@@ -99,6 +99,8 @@ namespace McvsOffline.Embed.Tests.Support
             var app = new GameApplication();
             if (!MatchClock.Attach(app)) throw new InvalidOperationException("the match clock did not attach");
             app.Boot();
+            // Build 40: the boot's "TS World 1 of this start created" line is left out here (MatchClockTests checks it on its own).
+            if (lines != null) lock (lines) lines.RemoveAll(l => l.StartsWith("TS World ", StringComparison.Ordinal));
             return app;
         }
 
@@ -108,6 +110,7 @@ namespace McvsOffline.Embed.Tests.Support
             MatchClock.Reset();
             MatchClock.Info = null;
             MatchClock.PeriodChanged = null;
+            MatchClock.Callers = null;
         }
     }
 }

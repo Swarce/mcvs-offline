@@ -67,9 +67,10 @@ namespace McvsOffline
     /// <item>Patch 'crmtables', build 39 (Gameloft.Engine <c>Database.OnTableLoaded</c>, <c>Table.ApplyCRMTableChanges</c>,
     /// <c>PerUserDatabase.GetDatabase</c>): <see cref="CrmApplyBegin"/>/<see cref="CrmApplyEnd"/> time every full CRM apply and
     /// <see cref="CrmRowFor"/>/<see cref="CrmRowScanned"/> count its cells and the rows walked (all on the 'bots: CloseRoom' line);
-    /// two experimental settings, off by default for an A/B: <see cref="CrmBatchKey"/> (<see cref="CrmBatchBegin"/>: a new per-user
-    /// database's changer handlers as one batch, the last changer applied once) and <see cref="CrmIndexedKey"/> (<see cref="CrmRowFor"/>
-    /// answers from a map of the index column).</item>
+    /// two settings, off in build 39 for an A/B, on by default on Android since build 40 (the host's default; off on PC):
+    /// <see cref="CrmBatchKey"/> (<see cref="CrmBatchBegin"/>: a new per-user database's changer handlers as one batch, the last
+    /// changer applied once) and <see cref="CrmIndexedKey"/> (<see cref="CrmRowFor"/> answers from a map of the index column). Build
+    /// 40: <see cref="CrmDatabaseLoaded"/> takes a new per-user database's CRM fingerprint after its handlers.</item>
     /// </list>
     /// </summary>
     public static class GameDataHooks
@@ -302,8 +303,8 @@ namespace McvsOffline
                 else
                 {
                     Info("crm tables: " + file + (difference == null
-                             ? " got the same CRM cells again (" + a.Count.ToString(CultureInfo.InvariantCulture) + " tables, " +
-                               cells.ToString(CultureInfo.InvariantCulture) + " cells): kept, no reload from disk"
+                             ? " got the same CRM cells again (" + CountOf(a.Count, "table") + ", " +
+                               CountOf(cells, "cell") + "): kept, no reload from disk"
                              : " got other CRM cells (" + difference + "): the game reloads it") +
                          " (compared in " + Ms(ticks) + ")");
                 }
@@ -427,8 +428,8 @@ namespace McvsOffline
                 }
                 else
                 {
-                    Info("crm tables: " + path + " restored from memory (" + count.ToString(CultureInfo.InvariantCulture) + " tables, " +
-                         kept.RowCount.ToString(CultureInfo.InvariantCulture) + " rows) in " + Ms(ticks) + ", no read from disk");
+                    Info("crm tables: " + path + " restored from memory (" + CountOf(count, "table") + ", " +
+                         CountOf(kept.RowCount, "row") + ") in " + Ms(ticks) + ", no read from disk");
                 }
                 return true;
             }
@@ -480,9 +481,8 @@ namespace McvsOffline
                             {
                                 if (!keptFiles.ContainsKey(path) && keptFiles.Count < KeptFilesLimit) keptFiles[path] = file;
                             }
-                            kept = "its rows are kept in memory for the next loads (" + file.Names.Length.ToString(CultureInfo.InvariantCulture) +
-                                   " tables, " + file.RowCount.ToString(CultureInfo.InvariantCulture) + " rows, " +
-                                   file.CellCount.ToString(CultureInfo.InvariantCulture) + " cells)";
+                            kept = "its rows are kept in memory for the next loads (" + CountOf(file.Names.Length, "table") + ", " +
+                                   CountOf(file.RowCount, "row") + ", " + CountOf(file.CellCount, "cell") + ")";
                         }
                     }
                 }
@@ -574,14 +574,14 @@ namespace McvsOffline
         // ------------------------------------------------------------------------------------------------ crmtables, build 39
 
         /// <summary>
-        /// Build 39 (an experimental A/B setting, default false): a NEW per-user database's <c>PerUserDatabase.DatabaseLoaded</c>
+        /// Build 39 (an A/B setting; build 40: default true on Android, false on PC): a NEW per-user database's <c>PerUserDatabase.DatabaseLoaded</c>
         /// handlers run as one batch (<see cref="CrmBatchBegin"/>): each handler's <c>Changer</c> is stored, and the CRM cells of
         /// the last one are applied once at the end, instead of a reload and a full apply per handler. Off: the game's sequence.
         /// </summary>
         public const string CrmBatchKey = "embedded.crm.batchNewDatabase";
 
         /// <summary>
-        /// Build 39 (an experimental A/B setting, default false): <c>Table.ApplyCRMTableChanges</c> finds a cell's row through a
+        /// Build 39 (an A/B setting; build 40: default true on Android, false on PC): <c>Table.ApplyCRMTableChanges</c> finds a cell's row through a
         /// map of the index column, built once per table apply (<see cref="CrmRowFor"/>), instead of the game's scan of the rows
         /// for every cell. Off: the game's scan.
         /// </summary>
@@ -589,6 +589,24 @@ namespace McvsOffline
 
         /// <summary>Build 39: at most this many "crm tables: ... batch" lines per process (then the counters and the room lines).</summary>
         public const int CrmBatchLineLimit = 20;
+
+        /// <summary>
+        /// Build 40: the marker the Android host writes once it turned a stored false of <see cref="CrmBatchKey"/> and
+        /// <see cref="CrmIndexedKey"/> (build 39's default) on, so a later false stays (the owner's build-38 precedent).
+        /// </summary>
+        public const string CrmDefaultsVersionKey = "embedded.crm.defaultsVersion";
+
+        /// <summary>The value of <see cref="CrmDefaultsVersionKey"/>: the build whose defaults (true on Android) the stored values follow.</summary>
+        public const long CrmDefaultsVersion = 40;
+
+        /// <summary>Build 40: at most this many "crm tables: ... fingerprint" lines per process (databases outside a bot room).</summary>
+        public const int CrmFingerprintLineLimit = 16;
+
+        /// <summary>
+        /// Build 40: a fingerprint hashes at most this many cells of one database (then only the tables' names and row counts):
+        /// the cost stays bounded whatever a CRM document names. The same limit in both modes, so the fingerprints stay comparable.
+        /// </summary>
+        public const int CrmFingerprintCellLimit = 250000;
 
         /// <summary>
         /// Build 39: the names of the game's <c>DatabaseLoaded</c> handlers that only set the new database's <c>Changer</c> (they
@@ -621,8 +639,8 @@ namespace McvsOffline
         internal const int MapShrinkRows = 1024;
 
         /// <summary>
-        /// settings.json <see cref="CrmBatchKey"/> and <see cref="CrmIndexedKey"/> (patch 'crmtables', build 39; both default
-        /// false, an A/B of the next device logs; the diagnostics mode does not turn them on). Read at start.
+        /// settings.json <see cref="CrmBatchKey"/> and <see cref="CrmIndexedKey"/> (patch 'crmtables', build 39; false in build 39,
+        /// since build 40 true on Android and false on PC by default; the diagnostics mode does not change them). Read at start.
         /// </summary>
         public static void ConfigureCrmSpeedups(bool batchNewDatabase, bool indexedApply)
         {
@@ -684,6 +702,7 @@ namespace McvsOffline
                     if (InRoomThread()) roomBatchRefused++;
                     if (Interlocked.Increment(ref crmBatchLines) <= CrmBatchLineLimit)
                         Info("crm tables: " + file + ": a new per-user database's DatabaseLoaded handlers run one by one (not batched: " + refusal + ") (" + CrmBatchKey + ")");
+                    else if (InRoomThread()) roomCrmLinesDropped++;   // build 40 (report 6.4): on the room's "not written" summary
                     return false;
                 }
                 return true;
@@ -750,10 +769,244 @@ namespace McvsOffline
                          (stopped ? "ended early (a changer with a GamepadAimAssist table: the game's setter from there on)"
                                   : reload ? "the last changer is applied once now" : "nothing to apply (no CRM cells)") + " (" + CrmBatchKey + ")");
                 }
+                else if (InRoomThread())
+                {
+                    // Build 40 (the tester's build-39 report, 6.4: rooms 2 and 3 had no batch lines and no summary): on the room's
+                    // "not written" summary; outside a room, on the status line's "lines not written".
+                    roomCrmLinesDropped++;
+                }
             }
             catch (Exception)
             {
             }
+        }
+
+        // ------------------------------------------------------------------------------------------------ crmtables, build 40
+
+        // Build 40: the CRM fingerprints. Taken for the bots' databases (inside a CloseRoom's bot loop) only when the host says so
+        // (the diagnostics mode); for every other new per-user database (the player's) always. Status counters (Interlocked).
+        private static volatile bool crmPrintBots;
+        private static int crmPrints, crmPrintsRoom, crmPrintsSkipped, crmPrintLines, crmPrintsCapped, crmPrintsPastLimit;
+        private static long crmPrintTicks, crmPrintMaxTicks, crmPrintCells;
+
+        /// <summary>
+        /// Build 40 (the host, at start): whether the bots' new per-user databases get a CRM fingerprint too (true in the diagnostics
+        /// mode: their cost is inside the bot spawn's pause); the player's (outside a bot room) always get one.
+        /// </summary>
+        public static void ConfigureCrmFingerprints(bool bots)
+        {
+            crmPrintBots = bots;
+        }
+
+        /// <summary>Build 40: whether <see cref="CrmDatabaseLoaded"/> takes the bots' fingerprints (<see cref="ConfigureCrmFingerprints"/>).</summary>
+        public static bool CrmFingerprintBots { get { return crmPrintBots; } }
+
+        /// <summary>Build 40: fingerprints taken (inside and outside bot rooms).</summary>
+        public static int CrmFingerprintCount { get { return Interlocked.CompareExchange(ref crmPrints, 0, 0); } }
+
+        /// <summary>
+        /// Called by the patched <c>PerUserDatabase.GetDatabase</c> (<c>McvsCrmTables.RaiseLoaded</c>) after a NEW per-user database's
+        /// <c>DatabaseLoaded</c> handlers, in both modes: after the batch's one apply or after the game's last reload, so the
+        /// database holds its final rows (a handler that threw: no call). Takes its CRM fingerprint (<see cref="CrmFingerprint"/>),
+        /// timed: inside a bot room (only with <see cref="ConfigureCrmFingerprints"/>'s yes) for the room's line, else one line
+        /// (at most <see cref="CrmFingerprintLineLimit"/> per process). Never throws.
+        /// </summary>
+        public static void CrmDatabaseLoaded(object database)
+        {
+            bool budgeted = false;
+            try
+            {
+                if (database == null) return;
+                bool room = InRoomThread();
+                if (room && !crmPrintBots)
+                {
+                    Interlocked.Increment(ref crmPrintsSkipped);
+                    return;
+                }
+                // Build 40 review: outside a room the line budget is checked before the hash (a fingerprint past the limit would cost
+                // time for no line); the skips are counted on the status line.
+                if (!room)
+                {
+                    budgeted = true;
+                    if (Interlocked.Increment(ref crmPrintLines) > CrmFingerprintLineLimit)
+                    {
+                        Interlocked.Increment(ref crmPrintsPastLimit);
+                        return;
+                    }
+                }
+                long started = Stopwatch.GetTimestamp();
+                CrmPrint print = CrmFingerprint(database);
+                string file = Get(database, "File") as string;
+                long ticks = Stopwatch.GetTimestamp() - started;
+                Interlocked.Increment(ref crmPrints);
+                Interlocked.Add(ref crmPrintTicks, ticks);
+                Interlocked.Add(ref crmPrintCells, print.Cells);
+                MaxLong(ref crmPrintMaxTicks, ticks);
+                if (print.Capped) Interlocked.Increment(ref crmPrintsCapped);
+                if (room)
+                {
+                    Interlocked.Increment(ref crmPrintsRoom);
+                    RoomPrint(KindOf(file), print.Text, ticks, print.Cells);
+                    return;
+                }
+                // Build 40 review: whose database it is is known only before the first bot room (the player's, at the start).
+                int rooms = SpawnRoomsFinished;
+                Info("crm tables: " + file + ": CRM fingerprint " + print.Text + " after its load (a new per-user database outside a bot room, " +
+                     (rooms == 0 ? "before the first one: the player's at the start; "
+                                 : "after " + CountOf(rooms, "bot room") + ": whose is not known; ") +
+                     print.Describe() + "; " + Ms(ticks) + "; " + CrmBatchKey + " " + (crmBatchOn ? "true" : "false") + ", " + CrmIndexedKey + " " +
+                     (crmIndexedOn ? "true" : "false") + ")");
+                budgeted = false;
+            }
+            catch (Exception)
+            {
+                // A foreign object (no line written) gives its line back.
+                if (budgeted) Interlocked.Decrement(ref crmPrintLines);
+            }
+        }
+
+        /// <summary>"MCVS_Meta" for "Design/MCVS_Meta.xlsx" (the database's kind on the room line); "?" without a file.</summary>
+        internal static string KindOf(string file)
+        {
+            if (string.IsNullOrEmpty(file)) return "?";
+            int slash = Math.Max(file.LastIndexOf('/'), file.LastIndexOf('\\'));
+            string name = slash >= 0 ? file.Substring(slash + 1) : file;
+            int dot = name.LastIndexOf('.');
+            return dot > 0 ? name.Substring(0, dot) : name;
+        }
+
+        /// <summary>One database's CRM fingerprint (<see cref="CrmFingerprint"/>).</summary>
+        internal struct CrmPrint
+        {
+            public ulong Hash;
+            public int CrmTables, Tables, Missing;
+            public long Rows, Cells;
+            public bool Capped;
+
+            /// <summary>The 8 hex digits the lines print (the 64-bit hash folded).</summary>
+            public string Text { get { return ((uint)(Hash ^ (Hash >> 32))).ToString("x8", CultureInfo.InvariantCulture); } }
+
+            public string Describe()
+            {
+                // Build 40 review: plurals ("1 named table missing").
+                return CrmTables == 0
+                    ? "no CRM cells: " + CountOf(Tables, "table")
+                    : CountOf(CrmTables, "CRM table") + " of " + Tables.ToString(CultureInfo.InvariantCulture) + ", " +
+                      CountOf(Rows, "row") + ", " + CountOf(Cells, "cell") + " hashed" +
+                      (Missing > 0 ? ", " + CountOf(Missing, "named table") + " missing" : "") +
+                      (Capped ? " (capped at " + CrmFingerprintCellLimit.ToString(CultureInfo.InvariantCulture) + " cells)" : "");
+            }
+        }
+
+        private const ulong PrintPrime = 0x100000001b3UL, PrintBasis = 0xcbf29ce484222325UL;
+
+        /// <summary>
+        /// One value into the hash. Build 40 review: a multiply carries information only upward, so a bare xor-multiply kept a
+        /// difference in bit 63 in bit 63 for ever and two of them cancelled (two doubles' signs flipped gave the same hash); the
+        /// shift after the multiply brings the high half down, so the next multiply spreads it again.
+        /// </summary>
+        private static ulong Mix(ulong h, ulong v)
+        {
+            h = (h ^ v) * PrintPrime;
+            return h ^ (h >> 32);
+        }
+
+        private static ulong MixText(ulong h, string s)
+        {
+            if (s == null) return Mix(h, 0xfeUL);
+            h = Mix(h, (ulong)s.Length + 0x100UL);
+            for (int i = 0; i < s.Length; i++) h = Mix(h, s[i]);
+            return h;
+        }
+
+        /// <summary>A cell: its kind and value, the same bits for the same value whatever the run (no string.GetHashCode).</summary>
+        private static ulong MixCell(ulong h, object cell)
+        {
+            if (cell == null) return Mix(h, 0xf0UL);
+            string s = cell as string;
+            if (s != null) return MixText(Mix(h, 0xf1UL), s);
+            if (cell is long) return Mix(Mix(h, 0xf2UL), (ulong)(long)cell);
+            if (cell is double) return Mix(Mix(h, 0xf3UL), (ulong)BitConverter.DoubleToInt64Bits((double)cell));
+            if (cell is int) return Mix(Mix(h, 0xf4UL), (ulong)(long)(int)cell);
+            if (cell is bool) return Mix(h, (bool)cell ? 0xf5UL : 0xf6UL);
+            if (cell is float) return Mix(Mix(h, 0xf7UL), (ulong)BitConverter.DoubleToInt64Bits((float)cell));
+            // Anything else (decimal, a date, a JSON array cell): its type and invariant text.
+            return MixText(MixText(Mix(h, 0xf8UL), cell.GetType().FullName), Convert.ToString(cell, CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>
+        /// Build 40: a deterministic hash of <paramref name="database"/>'s CRM tables, the ones its final <c>Changer</c> names
+        /// (where the batch and the index do their work): per table, in the changer's order (each name once), its name, its
+        /// field names, its row count and every cell in order (kind and value); then the database's table count. Tables the changer
+        /// does not name are the file's rows in both modes (every reload of the game restores the file first; the batch applies
+        /// no intermediate changer) and are not hashed, to keep the cost down; a database without CRM cells hashes its table count.
+        /// The same final rows give the same hash, with the batch and the index on or off. At most
+        /// <see cref="CrmFingerprintCellLimit"/> cells (then names, row counts and row lengths only). Reflection: the database's Tables and
+        /// Changer, each named table's Fields and Rows (cached FieldInfos), no allocation per cell. Throws on a foreign object.
+        /// </summary>
+        internal static CrmPrint CrmFingerprint(object database)
+        {
+            var print = new CrmPrint();
+            ulong h = PrintBasis;
+            IDictionary tables = Get(database, "Tables") as IDictionary;
+            print.Tables = tables == null ? 0 : tables.Count;
+            object changer = Get(database, "Changer");
+            IList changers = changer == null ? null : Get(changer, "TableChangers") as IList;
+            if (changers != null && tables != null)
+            {
+                // A Dictionary, not a HashSet: the game's trimmed System.Core is not relied on here.
+                var seen = new Dictionary<string, bool>(StringComparer.Ordinal);
+                foreach (object tc in changers)
+                {
+                    string name = tc == null ? null : Get(tc, "TableName") as string;
+                    if (name == null || seen.ContainsKey(name)) continue;
+                    seen[name] = true;
+                    print.CrmTables++;
+                    h = MixText(h, name);
+                    object table = tables.Contains(name) ? tables[name] : null;
+                    if (table == null)
+                    {
+                        print.Missing++;
+                        h = Mix(h, 0xe0UL);
+                        continue;
+                    }
+                    string[] fields = GetField(table, "Fields") as string[];
+                    object[][] rows = GetField(table, "Rows") as object[][];
+                    h = Mix(h, fields == null ? 0xe1UL : (ulong)fields.Length);
+                    if (fields != null)
+                    {
+                        foreach (string f in fields) h = MixText(h, f);
+                    }
+                    if (rows == null)
+                    {
+                        h = Mix(h, 0xe2UL);
+                        continue;
+                    }
+                    h = Mix(h, (ulong)rows.Length + 0x10000UL);
+                    print.Rows += rows.Length;
+                    foreach (object[] row in rows)
+                    {
+                        if (row == null)
+                        {
+                            h = Mix(h, 0xe3UL);
+                            continue;
+                        }
+                        h = Mix(h, (ulong)row.Length + 0x20000UL);
+                        // Build 40 review: past the limit no cell is hashed any more (shorter later rows neither): names, row counts
+                        // and row lengths only, as the docs say.
+                        if (print.Capped || print.Cells + row.Length > CrmFingerprintCellLimit)
+                        {
+                            print.Capped = true;
+                            continue;
+                        }
+                        print.Cells += row.Length;
+                        for (int c = 0; c < row.Length; c++) h = MixCell(h, row[c]);
+                    }
+                }
+            }
+            h = Mix(h, (ulong)print.Tables + 0x30000UL);
+            print.Hash = h;
+            return print;
         }
 
         /// <summary>The patched <c>Database.OnTableLoaded</c>: right before its <c>ApplyCRMTableChanges(Changer)</c> (a full CRM apply).</summary>
@@ -979,11 +1232,11 @@ namespace McvsOffline
                    Ms(Interlocked.Read(ref crmApplyMaxTicks)) + "), " + Interlocked.Read(ref crmCells).ToString(CultureInfo.InvariantCulture) + " cells looked up, " +
                    Interlocked.Read(ref crmRowsWalked).ToString(CultureInfo.InvariantCulture) + " rows walked, " +
                    Interlocked.Read(ref crmIndexLookups).ToString(CultureInfo.InvariantCulture) + " cells by index (" +
-                   Interlocked.Read(ref crmIndexBuilds).ToString(CultureInfo.InvariantCulture) + " index maps); changer sets " +
+                   Interlocked.Read(ref crmIndexBuilds).ToString(CultureInfo.InvariantCulture) + " index maps); changer sets applied " +
                    Interlocked.CompareExchange(ref crmSets, 0, 0).ToString(CultureInfo.InvariantCulture) + "; new per-user databases " +
                    Interlocked.CompareExchange(ref crmNewDatabases, 0, 0).ToString(CultureInfo.InvariantCulture) + ", batches " +
                    Interlocked.CompareExchange(ref crmBatches, 0, 0).ToString(CultureInfo.InvariantCulture) + " (" +
-                   Interlocked.CompareExchange(ref crmBatchDeferred, 0, 0).ToString(CultureInfo.InvariantCulture) + " changer sets stored, " +
+                   Interlocked.CompareExchange(ref crmBatchDeferred, 0, 0).ToString(CultureInfo.InvariantCulture) + " changer sets stored by the batch, " +
                    Interlocked.CompareExchange(ref crmBatchStopped, 0, 0).ToString(CultureInfo.InvariantCulture) + " ended early), not batched " +
                    Interlocked.CompareExchange(ref crmBatchRefused, 0, 0).ToString(CultureInfo.InvariantCulture) +
                    (refusal == null ? "" : " (the last: " + refusal + ")") + "; " + CrmBatchKey + " " + (crmBatchOn ? "true" : "false") + ", " +
@@ -1431,10 +1684,10 @@ namespace McvsOffline
                 string cost = fromObject == 0 ? "" : "; FromObject " + Ms(fromObject) + (toJson == 0 ? "" : ", ToString " + Ms(toJson));
                 string text = same
                     ? "its new gameProfile text is the same as the previous save's (" + Chars(current.Length) + cost + "; " + Ms(now - previousStamp) +
-                      " after the previous one): a skip of this FromObject would have kept the same text"
+                      RepeatAnchor + "): a skip of this FromObject would have kept the same text"
                     : "its new gameProfile text is not the same as the previous save's (" + Chars(current.Length) + ", the previous " + Chars(previous.Length) +
                       ", first difference at char " + FirstDifference(previous, current).ToString(CultureInfo.InvariantCulture) + cost + "; " +
-                      Ms(now - previousStamp) + " after the previous one): a skip of this FromObject would have lost a change";
+                      Ms(now - previousStamp) + RepeatAnchor + "): a skip of this FromObject would have lost a change";
                 string baseline = stale
                     ? "; the previous save's text was not the saved one yet (its POST not answered yet, or it failed), so this save compared with the older saved text (" +
                       Chars(saved == null ? -1 : saved.Length) + "); its own save checks again once the previous one is done"
@@ -1756,6 +2009,16 @@ namespace McvsOffline
         }
 
         /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.6: the same two saves were "319.8 ms" apart on the save line and "261.4 ms" on the
+        /// repeated-save line): each line names its time anchors. The save line measures from the previous save's FromObject end to
+        /// this one's; the repeated-save line from the previous text check to this one (after FromObject and ToString).
+        /// </summary>
+        internal const string SaveAnchor = " after the previous one, from its FromObject's end to this one's";
+
+        /// <summary>Build 40: the repeated-save line's anchors (see <see cref="SaveAnchor"/>).</summary>
+        internal const string RepeatAnchor = " after the previous one's text check (from that check to this one's, after FromObject and ToString)";
+
+        /// <summary>
         /// Build 32 diagnostics (the build-31 log's two overlapping saves on the results screen): <c>TObject.FromObject</c> of a
         /// <c>GameObject</c> is <c>GameProfileSection.FromGameObject</c>, the first thing <c>PlayerProfileComponent.DoSaveProfile</c>
         /// does, before its first await, so the stack still holds the save's callers. One line per such save (at most
@@ -1807,7 +2070,7 @@ namespace McvsOffline
             if (closing != null) Info(closing);
             if (!line) return;
             string after = previous == null ? "the first of this start"
-                : Ms(now - previousStamp) + " after the previous one (" + previous + ")";
+                : Ms(now - previousStamp) + SaveAnchor + " (" + previous + ")";
             string what = chain.IndexOf("DoSaveProfile", StringComparison.Ordinal) >= 0 ? "save" : "TObject.FromObject(GameObject)";
             Info("profile: " + what + " in the " + world + " World, for " + (chain.Length > 0 ? chain : "?") + "; FromObject " + Ms(ticks) +
                  "; " + after);
@@ -2240,15 +2503,47 @@ namespace McvsOffline
                 kept = keptFiles.Count;
                 forgotten = filesForgotten;
             }
-            return "data hooks: crm tables " + crmSkipped.ToString(CultureInfo.InvariantCulture) + " reloads skipped (same cells), " +
+            return "data hooks: crm tables " + CountOf(crmSkipped, "reload") + " skipped (same cells), " +
                    crmChanged.ToString(CultureInfo.InvariantCulture) + " reloaded (other cells), compare total " +
                    Ms(Interlocked.Read(ref crmCompareTicks)) + "; database files " + filesParsed.ToString(CultureInfo.InvariantCulture) +
                    " parsed (" + Ms(Interlocked.Read(ref fileParseTicks)) + "), " + filesRestored.ToString(CultureInfo.InvariantCulture) +
                    " restored from memory (" + Ms(Interlocked.Read(ref fileRestoreTicks)) + "), " + kept.ToString(CultureInfo.InvariantCulture) +
                    " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
-                   DescribeCrmApplies() + "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
+                   DescribeCrmApplies() + DescribeCrmPrints() + "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
-                   DescribeNormalizeSections() + DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns();
+                   DescribeNormalizeSections() + DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns() + DescribeLinesNotWritten();
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.4: line limits that cut lines silently): "; lines not written (their per-start limits
+        /// reached): crm batch 5 (at most 20), …" for every limit of these hooks that left lines out, "" when none did.
+        /// </summary>
+        internal static string DescribeLinesNotWritten()
+        {
+            var sb = new System.Text.StringBuilder();
+            NotWrittenPart(sb, "crm changer", crmLines, CrmLineLimit);
+            NotWrittenPart(sb, "crm file", fileLines, FileLineLimit);
+            NotWrittenPart(sb, "crm batch", crmBatchLines, CrmBatchLineLimit);
+            NotWrittenPart(sb, "crm fingerprint", crmPrintLines, CrmFingerprintLineLimit);
+            NotWrittenPart(sb, "template", templateLines, TemplateLineLimit);
+            NotWrittenPart(sb, "profile", profileLines, ProfileLineLimit);
+            NotWrittenPart(sb, "autosave", autoSaveLines, AutoSaveLineLimit);
+            NotWrittenPart(sb, "fastsave", fastLines, FastSaveLineLimit);
+            NotWrittenPart(sb, "save parameters", paramsLines, LogParametersLineLimit);
+            NotWrittenPart(sb, "repeated save", repeatLines, RepeatSaveLineLimit);
+            NotWrittenPart(sb, "match-end reuse", reuseLines, ReuseLineLimit);
+            NotWrittenPart(sb, "slow bot", slowBotLines, SlowBotLineLimit);
+            NotWrittenPart(sb, "bot room", botRoomLines, BotRoomLineLimit);
+            return sb.Length == 0 ? "" : "; lines not written (their per-start limits reached): " + sb;
+        }
+
+        private static void NotWrittenPart(System.Text.StringBuilder sb, string what, int counted, int limit)
+        {
+            int dropped = counted - limit;
+            if (dropped <= 0) return;
+            if (sb.Length > 0) sb.Append(", ");
+            sb.Append(what).Append(' ').Append(dropped.ToString(CultureInfo.InvariantCulture)).Append(" (at most ")
+              .Append(limit.ToString(CultureInfo.InvariantCulture)).Append(')');
         }
 
         /// <summary>"; templates: none read (no 'templates' patch)" or "; templates: 412 read (...)".</summary>
@@ -2295,6 +2590,9 @@ namespace McvsOffline
             crmApplies = crmTableApplies = 0;
             crmApplyTicks = crmApplyMaxTicks = crmCells = crmRowsWalked = crmIndexLookups = crmIndexBuilds = 0;
             crmLastRefusal = null;
+            crmPrintBots = false;
+            crmPrints = crmPrintsRoom = crmPrintsSkipped = crmPrintLines = crmPrintsCapped = crmPrintsPastLimit = 0;
+            crmPrintTicks = crmPrintMaxTicks = crmPrintCells = 0;
             applyStarted = 0;
             ixRows = null;
             ixFields = null;
@@ -2355,6 +2653,8 @@ namespace McvsOffline
             roomLayersText = roomRefusedText = null;
             roomLayers = false;
             botRooms = botsTimed = botRoomLines = slowBotLines = botReads = botCopies = botRefused = botLayers = botOff = 0;
+            roomsFinished = 0;
+            roomFinishedAt = 0;
             botRoomTicks = botLongestRoomTicks = 0;
             SlowBotThresholdMs = SlowBotMs;
         }
@@ -2465,6 +2765,10 @@ namespace McvsOffline
         private static int roomCrmSets, roomCrmSame, roomCrmOther, roomNewDatabases, roomBatches, roomBatchDeferred, roomBatchRefused,
                            roomApplies, roomCrmLinesDropped;
         private static long roomApplyTicks, roomCells, roomRowsWalked, roomIndexLookups;
+        // Build 40: the room's CRM fingerprints (the room's thread only): per new per-user database its kind and fingerprint, and
+        // their cost (only with the bots' fingerprints on: ConfigureCrmFingerprints).
+        private static readonly List<string> roomPrintKinds = new List<string>(), roomPrintTexts = new List<string>();
+        private static long roomPrintTicks, roomPrintCells;
         private static readonly long[] roomTicks = new long[PhaseCount];
         private static readonly int[] roomEntries = new int[PhaseCount];
         private static readonly long[] botTicks = new long[PhaseCount];
@@ -2532,6 +2836,18 @@ namespace McvsOffline
         /// a hitch inside a room). A volatile read, any thread.
         /// </summary>
         public static bool SpawnRoomActive { get { return roomActive; } }
+
+        private static int roomsFinished;     // build 40: rooms whose line was started (FinishRoom), any thread reads it
+        private static long roomFinishedAt;   // build 40: the last FinishRoom's Stopwatch timestamp
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.3): how many rooms ended so far and when the last one did (a Stopwatch timestamp);
+        /// the hitch dump's line says whether the dump completed inside the room it began in. Any thread.
+        /// </summary>
+        public static int SpawnRoomsFinished { get { return Volatile.Read(ref roomsFinished); } }
+
+        /// <summary>Build 40: the Stopwatch timestamp of the last room's end (0: none yet). Any thread.</summary>
+        public static long SpawnRoomFinishedAt { get { return Interlocked.Read(ref roomFinishedAt); } }
 
         /// <summary>
         /// Build 36 part 4: the number of the room whose bot spawns run on this thread, 0 outside one (patch 'botloadout' checks
@@ -2671,6 +2987,9 @@ namespace McvsOffline
             roomCrmRestoreTicks = roomCrmParseTicks = 0;
             roomCrmSets = roomCrmSame = roomCrmOther = roomNewDatabases = roomBatches = roomBatchDeferred = roomBatchRefused = roomApplies = roomCrmLinesDropped = 0;
             roomApplyTicks = roomCells = roomRowsWalked = roomIndexLookups = 0;
+            roomPrintKinds.Clear();
+            roomPrintTexts.Clear();
+            roomPrintTicks = roomPrintCells = 0;
             roomTextChars = 0;
             roomLayersText = roomRefusedText = null;
             roomLayers = false;
@@ -2719,6 +3038,8 @@ namespace McvsOffline
         private static void FinishRoom(long end, string unended)
         {
             roomActive = false;
+            Interlocked.Exchange(ref roomFinishedAt, Stopwatch.GetTimestamp());
+            Interlocked.Increment(ref roomsFinished);
             string profilePart = null;
             try
             {
@@ -2750,6 +3071,7 @@ namespace McvsOffline
             sb.Append("; inside these: CRM table restores ").Append(roomCrmRestores.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(Ms(roomCrmRestoreTicks))
               .Append("), CRM file parses ").Append(roomCrmParses.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(Ms(roomCrmParseTicks))
               .Append("); ").Append(RoomCrmPart())
+              .Append("; ").Append(RoomPrintPart())
               .Append("; GC gen0 +").Append(gc0.ToString(CultureInfo.InvariantCulture));
             if (max > 0) sb.Append(", gen").Append(max.ToString(CultureInfo.InvariantCulture)).Append(" +").Append(gcMax.ToString(CultureInfo.InvariantCulture));
             sb.Append(" during it");
@@ -2767,7 +3089,8 @@ namespace McvsOffline
             {
                 Info("crm tables: CloseRoom " + roomNumber.ToString(CultureInfo.InvariantCulture) + ": " + roomCrmLinesDropped.ToString(CultureInfo.InvariantCulture) +
                      (roomCrmLinesDropped == 1 ? " line" : " lines") + " not written (the per-start limits: " + CrmLineLimit.ToString(CultureInfo.InvariantCulture) +
-                     " changer lines, " + FileLineLimit.ToString(CultureInfo.InvariantCulture) + " file lines); this room: CRM table restores " +
+                     " changer lines, " + FileLineLimit.ToString(CultureInfo.InvariantCulture) + " file lines, " + CrmBatchLineLimit.ToString(CultureInfo.InvariantCulture) +
+                     " batch lines); this room: CRM table restores " +
                      roomCrmRestores.ToString(CultureInfo.InvariantCulture) + " (" + Ms(roomCrmRestoreTicks) + "), CRM file parses " +
                      roomCrmParses.ToString(CultureInfo.InvariantCulture) + " (" + Ms(roomCrmParseTicks) + "); " + RoomCrmPart());
             }
@@ -2776,7 +3099,7 @@ namespace McvsOffline
         /// <summary>
         /// Build 39: the room's CRM work for its line, apart from the row copies ("CRM table restores") the line already has:
         /// "CRM applies 21 full (35.2 ms; 4,410 cells, 1,234,567 rows walked, 0 cells by index), changer sets 28 (14 other cells:
-        /// the game reloads, 7 the same cells: kept), new per-user databases 21 (batched 0, not batched 0), per bot 3.0 applies
+        /// the game reloads, 7 the same cells: kept); new per-user databases 21 (batched 0, not batched 0), per bot 3.0 applies
         /// (5.0 ms), 630 cells, 176,366 rows walked, 6.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false".
         /// </summary>
         private static string RoomCrmPart()
@@ -2784,11 +3107,15 @@ namespace McvsOffline
             var sb = new System.Text.StringBuilder(320);
             sb.Append("CRM applies ").Append(roomApplies.ToString(CultureInfo.InvariantCulture)).Append(" full (").Append(Ms(roomApplyTicks)).Append("; ")
               .Append(roomCells.ToString(CultureInfo.InvariantCulture)).Append(" cells, ").Append(roomRowsWalked.ToString(CultureInfo.InvariantCulture))
-              .Append(" rows walked, ").Append(roomIndexLookups.ToString(CultureInfo.InvariantCulture)).Append(" cells by index), changer sets ")
+              // Build 40 (the tester's build-39 report, 6.5: "changer sets 0" next to "84 changer sets stored"): the sets the game's setter
+              // applied, then the ones the batch stored instead.
+              .Append(" rows walked, ").Append(roomIndexLookups.ToString(CultureInfo.InvariantCulture)).Append(" cells by index), changer sets applied ")
               .Append(roomCrmSets.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(roomCrmOther.ToString(CultureInfo.InvariantCulture))
-              .Append(" other cells: the game reloads, ").Append(roomCrmSame.ToString(CultureInfo.InvariantCulture)).Append(" the same cells: kept), new per-user databases ")
+              .Append(" other cells: the game reloads, ").Append(roomCrmSame.ToString(CultureInfo.InvariantCulture)).Append(" the same cells: kept)");
+            if (roomBatches > 0) sb.Append("; ").Append(roomBatchDeferred.ToString(CultureInfo.InvariantCulture)).Append(" stored by the batch");
+            // Build 40 review: a semicolon before the new databases too (a comma after "stored by the batch" read oddly).
+            sb.Append("; new per-user databases ")
               .Append(roomNewDatabases.ToString(CultureInfo.InvariantCulture)).Append(" (batched ").Append(roomBatches.ToString(CultureInfo.InvariantCulture));
-            if (roomBatches > 0) sb.Append(", ").Append(roomBatchDeferred.ToString(CultureInfo.InvariantCulture)).Append(" changer sets stored");
             sb.Append(", not batched ").Append(roomBatchRefused.ToString(CultureInfo.InvariantCulture)).Append(')');
             if (roomBots > 0)
             {
@@ -2800,6 +3127,89 @@ namespace McvsOffline
             }
             sb.Append("; ").Append(CrmBatchKey).Append(crmBatchOn ? " true, " : " false, ").Append(CrmIndexedKey).Append(crmIndexedOn ? " true" : " false");
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Build 40: a bot's new per-user database's fingerprint, for the room's line (the room's thread). Build 40 review: its time
+        /// is left out of the room's times (the total, the phase it fell in, the bot's own time), so a room line of the diagnostics
+        /// mode stays comparable with build 39's: the room's start, its last mark and the bot's start move later by it. The line
+        /// prints the fingerprints' time on its own. (The watchdog's hitch times cannot leave it out: the game thread did wait.)
+        /// </summary>
+        private static void RoomPrint(string kind, string text, long ticks, long cells)
+        {
+            roomPrintKinds.Add(kind);
+            roomPrintTexts.Add(text);
+            roomPrintTicks += ticks;
+            roomPrintCells += cells;
+            roomStart += ticks;
+            roomLast += ticks;
+            if (roomBotDepth > 0) roomBotStart += ticks;
+        }
+
+        /// <summary>
+        /// Build 40: the room's CRM fingerprints for its line: "CRM fingerprints (21 databases, 1.2 ms left out of the room's times
+        /// above, 30000 cells hashed): MCVS_Meta
+        /// 1a2b3c4d (7 bots), MCVS_Gameplay 5e6f7a8b (7 bots), MCVS_AI 9c0d1e2f (7 bots)", each kind in the order first seen, its
+        /// distinct fingerprints with how many of the room's new databases of that kind (one per bot) have each ("2 different:"
+        /// before them when they differ). Outside the diagnostics mode: "CRM fingerprints of the bots: only in the diagnostics mode".
+        /// </summary>
+        private static string RoomPrintPart()
+        {
+            if (!crmPrintBots) return "CRM fingerprints of the bots: only in the diagnostics mode";
+            var sb = new System.Text.StringBuilder(160);
+            sb.Append("CRM fingerprints (").Append(roomPrintKinds.Count.ToString(CultureInfo.InvariantCulture))
+              .Append(roomPrintKinds.Count == 1 ? " database, " : " databases, ").Append(Ms(roomPrintTicks))
+              .Append(" left out of the room's times above, ").Append(CountOf(roomPrintCells, "cell")).Append(" hashed)");
+            if (roomPrintKinds.Count == 0) return sb.Append(": none").ToString();
+            var kinds = new List<string>();
+            foreach (string kind in roomPrintKinds)
+            {
+                if (!kinds.Contains(kind)) kinds.Add(kind);
+            }
+            sb.Append(':');
+            for (int k = 0; k < kinds.Count; k++)
+            {
+                var texts = new List<string>();
+                var counts = new List<int>();
+                for (int i = 0; i < roomPrintKinds.Count; i++)
+                {
+                    if (roomPrintKinds[i] != kinds[k]) continue;
+                    int at = texts.IndexOf(roomPrintTexts[i]);
+                    if (at < 0)
+                    {
+                        texts.Add(roomPrintTexts[i]);
+                        counts.Add(1);
+                    }
+                    else
+                    {
+                        counts[at]++;
+                    }
+                }
+                sb.Append(k == 0 ? " " : ", ").Append(kinds[k]).Append(' ');
+                if (texts.Count > 1) sb.Append(texts.Count.ToString(CultureInfo.InvariantCulture)).Append(" different: ");
+                for (int t = 0; t < texts.Count; t++)
+                {
+                    if (t > 0) sb.Append(", ");
+                    sb.Append(texts[t]).Append(" (").Append(counts[t].ToString(CultureInfo.InvariantCulture)).Append(counts[t] == 1 ? " bot)" : " bots)");
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>"; crm fingerprints: ..." for the status line (build 40).</summary>
+        private static string DescribeCrmPrints()
+        {
+            int prints = Interlocked.CompareExchange(ref crmPrints, 0, 0), room = Interlocked.CompareExchange(ref crmPrintsRoom, 0, 0);
+            int skipped = Interlocked.CompareExchange(ref crmPrintsSkipped, 0, 0), capped = Interlocked.CompareExchange(ref crmPrintsCapped, 0, 0);
+            int pastLimit = Interlocked.CompareExchange(ref crmPrintsPastLimit, 0, 0);
+            return "; crm fingerprints: " + prints.ToString(CultureInfo.InvariantCulture) + " (" + (prints - room).ToString(CultureInfo.InvariantCulture) +
+                   " outside bot rooms, " + room.ToString(CultureInfo.InvariantCulture) + " in them" +
+                   (skipped > 0 ? ", " + skipped.ToString(CultureInfo.InvariantCulture) + " bot databases not hashed: only in the diagnostics mode" : "") +
+                   (pastLimit > 0 ? ", " + pastLimit.ToString(CultureInfo.InvariantCulture) + " outside bot rooms not hashed: past the " +
+                                    CrmFingerprintLineLimit.ToString(CultureInfo.InvariantCulture) + "-line limit" : "") +
+                   (capped > 0 ? ", " + capped.ToString(CultureInfo.InvariantCulture) + " capped" : "") + "), " +
+                   Ms(Interlocked.Read(ref crmPrintTicks)) + " in all (longest " + Ms(Interlocked.Read(ref crmPrintMaxTicks)) + ", " +
+                   Interlocked.Read(ref crmPrintCells).ToString(CultureInfo.InvariantCulture) + " cells)";
         }
 
         /// <summary>Build 39: true on the thread whose room's bot spawns run (the room counters are that thread's only).</summary>
@@ -3091,6 +3501,15 @@ namespace McvsOffline
             PropertyInfo p = target.GetType().GetProperty(property, BindingFlags.Instance | BindingFlags.Public);
             if (p == null || !p.CanWrite) throw new InvalidOperationException(target.GetType().FullName + " has no settable property " + property);
             p.SetValue(target, value, null);
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.10): "1 table", "2 tables". Here, not in a shared helper: the tests compile this
+        /// file on its own as the stand-in server.
+        /// </summary>
+        private static string CountOf(long n, string one, string many = null)
+        {
+            return n.ToString(CultureInfo.InvariantCulture) + " " + (n == 1 ? one : many ?? one + "s");
         }
 
         private static string Ms(long ticks)

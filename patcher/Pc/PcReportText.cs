@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using McvsOffline.Patcher.Core;
 
 namespace McvsOffline.Patcher.Pc
@@ -27,19 +28,64 @@ namespace McvsOffline.Patcher.Pc
         }
 
         /// <summary>
-        /// A version as people read it: a bare build number ("37", the version since build 37) gives "build 37"; anything else
-        /// (an install.json of build 36 or older says "0.1.0") stays as it is; null or empty gives "?". The same rule as the
-        /// server's McvsVersion.Describe, which the patcher does not reference.
+        /// A version as people read it: "1.10.0+40" (since build 40: the Semantic Version and the build number) gives
+        /// "1.10.0 (build 40)"; a bare build number ("37", builds 37 to 39) gives "1.7.0 (build 37)" (<see cref="BuildText"/>);
+        /// anything else (an install.json of build 36 or older says "0.1.0") stays as it is; null or empty gives "?". The same rule
+        /// as the server's McvsVersion.Describe, which the patcher does not reference (a test compares the two).
         /// </summary>
         public static string VersionText(string version)
         {
             if (string.IsNullOrEmpty(version)) return "?";
-            foreach (char c in version)
-            {
-                if (c < '0' || c > '9') return version;
-            }
-            return "build " + version;
+            if (Regex.IsMatch(version, "^[0-9]+\\z")) return BuildText(version);
+            Match m = SemanticWithBuild.Match(version);
+            if (m.Success) return m.Groups[1].Value + " (build " + m.Groups[2].Value + ")";
+            return version;
         }
+
+        /// <summary>
+        /// A build number as people read it: an old build (1 to 39) with its version ("37" gives "1.7.0 (build 37)"), any other
+        /// number as "build 41". The server's McvsVersion.DescribeBuild (a test compares the two).
+        /// </summary>
+        public static string BuildText(string build)
+        {
+            int n;
+            string version = Regex.IsMatch(build ?? "", "^[1-9][0-9]?\\z") && int.TryParse(build, NumberStyles.None, CultureInfo.InvariantCulture, out n) &&
+                             n < OldBuilds.Length ? OldBuilds[n] : null;
+            return version == null ? "build " + build : version + " (build " + build + ")";
+        }
+
+        // The version of builds 1 to 39, which carried no Semantic Version: the server's McvsVersion table (a test compares them).
+        private static readonly string[] OldBuilds =
+        {
+            null, "0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.6.1", "0.7.0", "0.8.0",
+            "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.16.1", "0.17.0",
+            "0.17.1", "0.18.0", "0.19.0", "0.20.0", "0.20.1", "0.21.0", "0.22.0", "0.23.0", "0.24.0", "1.0.0",
+            "1.1.0", "1.1.1", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0",
+        };
+
+        /// <summary>
+        /// An informational version without the SDK's source-revision suffix: "1.10.0+40" stays; "1.10.0+40.&lt;commit&gt;" (the SDK
+        /// appends the commit when IncludeSourceRevisionInInformationalVersion is on) gives "1.10.0+40"; metadata that does not start
+        /// with a build number ("0.1.0+&lt;commit&gt;") is dropped, which gives "0.1.0"; an older "37+&lt;commit&gt;" gives "37".
+        /// </summary>
+        public static string WithoutSourceRevision(string version)
+        {
+            if (string.IsNullOrEmpty(version)) return version;
+            int plus = version.IndexOf('+');
+            if (plus < 0) return version;
+            string head = version.Substring(0, plus);
+            if (Regex.IsMatch(head, "^[0-9]+\\z")) return head;
+            int dot = version.IndexOf('.', plus);
+            string build = dot < 0 ? version.Substring(plus + 1) : version.Substring(plus + 1, dot - plus - 1);
+            return Regex.IsMatch(build, "^[0-9]+\\z") ? head + "+" + build : head;
+        }
+
+        // MAJOR.MINOR.PATCH and an optional pre-release, both without leading zeros in numbers (not the old "0.1.0-dev"), then "+"
+        // and the build number (SemVer 2.0.0), to the very end: McvsVersion.TryParse.
+        private static readonly Regex SemanticWithBuild =
+            new Regex("^(?!0\\.1\\.0-dev\\+)((?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)" +
+                      "(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?)\\+([0-9]+)\\z",
+                      RegexOptions.CultureInvariant);
 
         public static List<string> Status(PcStatusReport r)
         {
@@ -54,7 +100,7 @@ namespace McvsOffline.Patcher.Pc
             lines.Add("game running: " + (r.GameRunning ? "yes" : "no"));
             if (r.Manifest != null)
             {
-                lines.Add("installed by: " + r.Manifest.InstallerName + " " + VersionText(r.Manifest.InstallerVersion) + " (server build " + (r.Manifest.ServerBuild ?? "?") + ") at " +
+                lines.Add("installed by: " + r.Manifest.InstallerName + " " + VersionText(r.Manifest.InstallerVersion) + ", server build " + (r.Manifest.ServerBuild ?? "?") + ", at " +
                           r.Manifest.WrittenUtc + "; patches " + string.Join(",", r.Manifest.Patches));
             }
             if (r.ManifestError != null) lines.Add("install.json: " + r.ManifestError);

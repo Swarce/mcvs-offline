@@ -593,7 +593,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Null(BotEmoteHooks.CurrentDirector);
             game.Pump(1);
             Assert.Null(BotEmoteHooks.CurrentDirector);
-            Assert.Contains("bot emotes: 1 matches ended, sent ", BotEmoteHooks.Describe());
+            Assert.Contains("bot emotes: 1 match ended, sent ", BotEmoteHooks.Describe());
         }
 
         /// <summary>

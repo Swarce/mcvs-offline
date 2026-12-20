@@ -1079,7 +1079,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
 </div>
 
 <header id="top" class="g top">
-  <div class="brand"><span class="glyph i i-logo" aria-hidden="true"></span><span class="brand-text"><span class="brand-name">MCVS Encore<span id="hbuild2" class="bnum"></span></span><span class="brand-sub"><span class="stat"><span id="conn" class="dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span></span><span id="hbuild-sep" class="sep bsub-sep" aria-hidden="true">·</span><span id="hbuild" class="bsub">build –</span><span id="hplat-sep" class="sep plat-sep" aria-hidden="true" style="display:none">·</span><span id="hplat"></span></span></span></div>
+  <div class="brand"><span class="glyph i i-logo" aria-hidden="true"></span><span class="brand-text"><span class="brand-name">MCVS Encore<span id="hbuild2" class="bnum"></span></span><span class="brand-sub"><span class="stat"><span id="conn" class="dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span></span><span id="hbuild-sep" class="sep bsub-sep" aria-hidden="true" style="display:none">·</span><span id="hbuild" class="bsub"></span><span id="hplat-sep" class="sep plat-sep" aria-hidden="true" style="display:none">·</span><span id="hplat"></span></span></span></div>
   <div id="hstrip" class="hstrip"><div id="htabs" class="hs-scroll" role="tablist" aria-label="Settings tabs"><span id="lens-h" class="lens" aria-hidden="true"></span></div><span id="hscreen" class="hscreen"></span></div>
   <button id="pill" class="pill press" type="button"><span class="i i-restart"></span><span class="long">Restart needed&nbsp;·&nbsp;</span><span class="short">Restart&nbsp;·&nbsp;</span><span id="pill-n">0</span></button>
   <a id="btn-close" class="hbtn press" href="exit:" aria-label="Close this page"><span class="i i-close"></span></a>
@@ -2281,8 +2281,9 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     S.status = d;
     if (d && d.exit && d.exit.state && d.exit.state !== 'idle') S.restarting = d.exit.state === 'restarting';
     applyPlatformTexts();
-    var b = d && d.build ? 'build ' + d.build : (d && d.version ? d.version : '');
+    var b = d ? shortVersion(d) : '';
     $('hbuild').textContent = b;
+    // The landscape in-game header (next to the name, #hbuild hidden there) shows the same "1.10.0 (build 40)".
     $('hbuild2').textContent = b;
     var h = d ? d.host : null;
     $('hplat').textContent = !h ? 'Standalone server' : h.platform === 'windows' ? 'PC (Steam)' : h.platform === 'android' ? 'Android' : (h.platform || '');
@@ -2314,7 +2315,7 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
       add(who, el('div', 'hs', 'Last save by the game: ' + (p.lastGameSave ? timeAgo(p.lastGameSave) : 'not since the game started')));
       var stats = add(card, el('div', 'stats'));
       var cells = [['Level', typeof p.level === 'number' ? String(p.level) : '–'], ['Save revision', typeof p.revision === 'number' ? fmtNum(p.revision) : '–'],
-                   ['Version', d.build ? 'build ' + d.build : (d.version || '–')]];
+                   ['Version', shortVersion(d) || '–']];
       for (var i = 0; i < cells.length; i++) {
         var c = add(stats, el('div'));
         add(c, el('b', null, cells[i][1]));
@@ -4521,11 +4522,19 @@ body.ap-glass .g{background-color:rgb(20,23,35)}
     }
   }
 
-  // Build 37: the build number is the version ("MCVS Encore build 37"); an older server sends version "0.1.0-dev" and its build.
+  // Since build 40 the server sends semantic "1.10.0", build "40" and display "MCVS Encore 1.10.0 (build 40)". Builds 37 to 39
+  // sent the build number as version and build, older builds version "0.1.0-dev" and their build.
   function versionText(d) {
     if (d.display) return d.display;
-    if (d.build) return 'MCVS Encore build ' + d.build;
-    return 'MCVS Encore ' + (d.version || '');
+    var s = shortVersion(d);
+    return 'MCVS Encore' + (s ? ' ' + s : '');
+  }
+
+  // "1.10.0 (build 40)", "build 37" from an older server, else the version as sent.
+  function shortVersion(d) {
+    if (d.semantic) return d.semantic + (d.build ? ' (build ' + d.build + ')' : '');
+    if (d.build) return 'build ' + d.build;
+    return d.version || '';
   }
 
   function renderAbout() {

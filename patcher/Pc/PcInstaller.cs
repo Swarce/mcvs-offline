@@ -709,13 +709,15 @@ namespace McvsOffline.Patcher.Pc
             build = number == null ? null : number.Constant as string;
         }
 
-        /// <summary>This patcher's informational version (Directory.Build.props' McvsBuild: "37"), without a source-revision suffix.</summary>
+        /// <summary>
+        /// This patcher's informational version (Directory.Build.props' McvsVersion and McvsBuild: "1.10.0+40"), without a
+        /// source-revision suffix (<see cref="PcReportText.WithoutSourceRevision"/>).
+        /// </summary>
         public static string ToolVersion()
         {
             var attribute = typeof(PcInstaller).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
             string version = attribute == null ? typeof(PcInstaller).Assembly.GetName().Version.ToString() : attribute.InformationalVersion;
-            int plus = version.IndexOf('+');
-            return plus < 0 ? version : version.Substring(0, plus);
+            return PcReportText.WithoutSourceRevision(version);
         }
 
         private static void Record(PcInstallReport report, string path, byte[] bytes)

@@ -113,7 +113,7 @@ namespace McvsOffline.Embed.Tests.Embedded
 
                 Assert.Equal(1, GameDataHooks.CrmReloadsSkipped);
                 Assert.Equal(6, GameDataHooks.CrmReloadsKept);
-                Assert.StartsWith("data hooks: crm tables 1 reloads skipped (same cells), 6 reloaded (other cells), compare total ", GameDataHooks.Describe());
+                Assert.StartsWith("data hooks: crm tables 1 reload skipped (same cells), 6 reloaded (other cells), compare total ", GameDataHooks.Describe());
             }
             finally
             {
@@ -672,6 +672,170 @@ namespace McvsOffline.Embed.Tests.Embedded
             {
                 GameDataHooks.Reset();
             }
+        }
+
+        // ------------------------------------------------------------------------------------------------ crmtables, build 40
+
+        /// <summary>Look-alike of a per-user Database for the CRM fingerprint: File, Tables and Changer.</summary>
+        public sealed class PrintDatabase
+        {
+            public string File { get; set; } = "Design/MCVS_Meta.xlsx";
+            public Dictionary<string, Table> Tables { get; } = new Dictionary<string, Table>();
+            public Changer Changer { get; set; }
+        }
+
+        /// <summary>Weapons (named by <see cref="Make"/>'s changer), Bots (named too) and Other (not named).</summary>
+        private static PrintDatabase PrintDb()
+        {
+            var db = new PrintDatabase { Changer = Make() };
+            db.Tables["Weapons"] = new Table { Fields = new[] { "Id", "Damage", "Name" }, Rows = new[]
+            {
+                new object[] { "rifle", 15.0, "Rifle X" }, new object[] { "pistol", 8.0, "Pistol" }, new object[] { "smg", 12.0, null },
+            } };
+            db.Tables["Bots"] = new Table { Fields = new[] { "Name" }, Rows = new[] { new object[] { "Flank Sinatra" }, new object[] { "Kim" } } };
+            db.Tables["Other"] = new Table { Fields = new[] { "Id", "Value" }, Rows = new[] { new object[] { "a", 1L }, new object[] { "b", true } } };
+            return db;
+        }
+
+        /// <summary>
+        /// Build 40: the CRM fingerprint hashes the tables the final changer names (each once), their field names, row counts and
+        /// every cell (kind and value), and the database's table count; the same rows give the same value in every process (no
+        /// string.GetHashCode: pinned), a cell, a cell's kind, a row or a named table's field changes it, a table the changer does
+        /// not name does not.
+        /// </summary>
+        [Fact]
+        public void TheCrmFingerprintFollowsTheNamedTablesCells()
+        {
+            GameDataHooks.CrmPrint print = GameDataHooks.CrmFingerprint(PrintDb());
+            Assert.Equal(print.Hash, GameDataHooks.CrmFingerprint(PrintDb()).Hash);
+            Assert.Equal("f889a5ef", print.Text);
+            Assert.Equal(2, print.CrmTables);
+            Assert.Equal(3, print.Tables);
+            Assert.Equal(5, print.Rows);
+            Assert.Equal(11, print.Cells);
+            Assert.False(print.Capped);
+            Assert.Equal("2 CRM tables of 3, 5 rows, 11 cells hashed", print.Describe());
+
+            var changes = new List<Action<PrintDatabase>>
+            {
+                db => db.Tables["Weapons"].Rows[0][1] = 15.5,                       // a cell
+                db => db.Tables["Weapons"].Rows[0][1] = 15L,                        // the same number as another kind
+                db => db.Tables["Weapons"].Rows[0][1] = "15",                       // or as text
+                db => db.Tables["Weapons"].Rows[2][2] = "",                         // null against an empty string
+                db => db.Tables["Bots"].Rows = db.Tables["Bots"].Rows.Take(1).ToArray(),   // a row less
+                db => db.Tables["Bots"].Fields = new[] { "Nick" },                 // a field name
+                db => { var r = db.Tables["Weapons"].Rows; var t = r[0]; r[0] = r[1]; r[1] = t; },   // the order of the rows
+                db => db.Tables.Remove("Bots"),                                    // a named table missing
+                db => db.Tables["Extra"] = new Table { Fields = new string[0], Rows = new object[0][] },   // the table count
+                db => db.Changer = null,                                           // no CRM cells
+                // Build 40 review: two sign flips (a bare xor-multiply kept bit 63 in bit 63, and two flips cancelled).
+                db => { db.Tables["Weapons"].Rows[0][1] = -15.0; db.Tables["Weapons"].Rows[1][1] = -8.0; },
+                db => { db.Tables["Weapons"].Rows[0][1] = -15.0; db.Tables["Weapons"].Rows[2][1] = -12.0; },
+            };
+            for (int i = 0; i < changes.Count; i++)
+            {
+                PrintDatabase db = PrintDb();
+                changes[i](db);
+                Assert.True(print.Hash != GameDataHooks.CrmFingerprint(db).Hash, "change " + i + " kept the fingerprint");
+            }
+            // A table the changer does not name, and a second changer of the same table: not hashed (again).
+            PrintDatabase other = PrintDb();
+            other.Tables["Other"].Rows[0][1] = 2L;
+            other.Changer.TableChangers.Add(new TableChanger { TableName = "Weapons" });
+            Assert.Equal(print.Hash, GameDataHooks.CrmFingerprint(other).Hash);
+            // Without a changer: the table count only.
+            PrintDatabase none = PrintDb();
+            none.Changer = null;
+            Assert.Equal("no CRM cells: 3 tables", GameDataHooks.CrmFingerprint(none).Describe());
+            // Build 40 review: plurals.
+            PrintDatabase one = PrintDb();
+            one.Changer.TableChangers.RemoveAt(1);
+            one.Tables["Weapons"].Rows = one.Tables["Weapons"].Rows.Take(1).ToArray();
+            one.Tables["Weapons"].Fields = new[] { "Id" };
+            one.Tables["Weapons"].Rows[0] = new object[] { "rifle" };
+            Assert.Equal("1 CRM table of 3, 1 row, 1 cell hashed", GameDataHooks.CrmFingerprint(one).Describe());
+            PrintDatabase missing = PrintDb();
+            missing.Tables.Remove("Bots");
+            Assert.Equal("2 CRM tables of 2, 3 rows, 9 cells hashed, 1 named table missing", GameDataHooks.CrmFingerprint(missing).Describe());
+            Assert.Equal("MCVS_Meta", GameDataHooks.KindOf("Design/MCVS_Meta.xlsx"));
+            Assert.Equal("MCVS_AI", GameDataHooks.KindOf("C:\\data\\MCVS_AI.xlsx"));
+            Assert.Equal("?", GameDataHooks.KindOf(null));
+        }
+
+        /// <summary>
+        /// Build 40: outside a bot room every new per-user database gets one fingerprint line (at most 16 per process), timed and
+        /// counted on the status line; the hook never throws on a foreign object.
+        /// </summary>
+        [Fact]
+        public void ANewDatabaseOutsideABotRoomGetsAFingerprintLine()
+        {
+            var lines = new List<string>();
+            GameDataHooks.Reset();
+            GameDataHooks.Configure(lines.Add);
+            try
+            {
+                GameDataHooks.CrmDatabaseLoaded(PrintDb());
+                GameDataHooks.CrmDatabaseLoaded(null);
+                GameDataHooks.CrmDatabaseLoaded(new object());   // no File, Tables or Changer: nothing, no exception
+                Assert.Single(lines);
+                Assert.Matches(new Regex(@"^crm tables: Design/MCVS_Meta\.xlsx: CRM fingerprint f889a5ef after its load \(a new per-user database outside a bot room, " +
+                                         @"before the first one: the player's at the start; 2 CRM tables of 3, 5 rows, 11 cells hashed; \d+\.\d ms; embedded\.crm\.batchNewDatabase false, " +
+                                         @"embedded\.crm\.indexedApply false\)$"), lines[0]);
+                for (int i = 0; i < 20; i++) GameDataHooks.CrmDatabaseLoaded(PrintDb());
+                Assert.Equal(GameDataHooks.CrmFingerprintLineLimit, lines.Count);
+                // Build 40 review: past the line limit nothing is hashed any more (the budget is checked first); counted.
+                Assert.Equal(GameDataHooks.CrmFingerprintLineLimit, GameDataHooks.CrmFingerprintCount);
+                Assert.Matches(new Regex(@"; crm fingerprints: 16 \(16 outside bot rooms, 0 in them, 5 outside bot rooms not hashed: past the 16-line limit\), " +
+                                         @"\d+\.\d ms in all \(longest \d+\.\d ms, 176 cells\)"), GameDataHooks.Describe());
+                Assert.Contains("crm fingerprint 5 (at most 16)", GameDataHooks.Describe());
+            }
+            finally
+            {
+                GameDataHooks.Configure(null);
+                GameDataHooks.Reset();
+            }
+        }
+
+        /// <summary>
+        /// Build 40: the cost of one fingerprint on a database shaped like the tester's MCVS_Meta (29 CRM tables of 541; the sizes of
+        /// the CRM tables are not in the logs: 29 x 120 rows x 15 cells, 52,200 cells, an assumption). Measured here (.NET 8 on the
+        /// development machine), printed; the phone's cost is printed by the device's own lines. Also: the cell limit.
+        /// </summary>
+        [Fact]
+        public void TheFingerprintsCostIsMeasuredAndBounded()
+        {
+            var db = new PrintDatabase { Changer = new Changer() };
+            var r = new Random(40);
+            for (int t = 0; t < 541; t++)
+            {
+                string name = "T" + t;
+                int rows = t < 29 ? 120 : 30;
+                var table = new Table { Fields = Enumerable.Range(0, 15).Select(f => "F" + f).ToArray(), Rows = new object[rows][] };
+                for (int i = 0; i < rows; i++)
+                {
+                    table.Rows[i] = Enumerable.Range(0, 15).Select(f => f % 3 == 0 ? (object)("text" + r.Next(1000)) : f % 3 == 1 ? (object)(double)r.Next(100) : r.Next(5)).ToArray();
+                }
+                db.Tables[name] = table;
+                if (t < 29) db.Changer.TableChangers.Add(new TableChanger { TableName = name });
+            }
+            GameDataHooks.CrmFingerprint(db);   // warm-up (the reflection caches, the JIT)
+            const int runs = 50;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            GameDataHooks.CrmPrint print = default(GameDataHooks.CrmPrint);
+            for (int i = 0; i < runs; i++) print = GameDataHooks.CrmFingerprint(db);
+            watch.Stop();
+            double ms = watch.Elapsed.TotalMilliseconds / runs;
+            Assert.Equal(52200, print.Cells);
+            Console.WriteLine("CRM fingerprint of a Meta-shaped database (29 tables, 52,200 cells): " + ms.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) +
+                              " ms on this machine, " + (ms * 1e6 / print.Cells).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ns per cell");
+            // The limit: past it only the row lengths are hashed, and the line says so.
+            var big = new PrintDatabase { Changer = new Changer() };
+            big.Tables["Big"] = new Table { Fields = new[] { "A" }, Rows = Enumerable.Range(0, GameDataHooks.CrmFingerprintCellLimit + 10).Select(i => new object[] { (long)i }).ToArray() };
+            big.Changer.TableChangers.Add(new TableChanger { TableName = "Big" });
+            GameDataHooks.CrmPrint capped = GameDataHooks.CrmFingerprint(big);
+            Assert.True(capped.Capped);
+            Assert.Equal(GameDataHooks.CrmFingerprintCellLimit, capped.Cells);
+            Assert.EndsWith("(capped at 250000 cells)", capped.Describe());
         }
     }
 }

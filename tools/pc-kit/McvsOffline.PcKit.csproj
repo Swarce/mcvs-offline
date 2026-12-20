@@ -34,6 +34,10 @@
 
   <ItemGroup>
     <ProjectReference Include="../../patcher/McvsOffline.Patcher.csproj" />
+    <!-- Build order only: the PC server DLL (net452) is built before the kit, which embeds it (below), but not referenced. The
+         kit's RID and self-contained setting stay out of it, so it is the same DLL as the solution build's. -->
+    <ProjectReference Include="../../server/McvsOffline.Server.Pc.csproj" ReferenceOutputAssembly="false" Private="false"
+                      SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 
   <ItemGroup>
@@ -49,10 +53,14 @@
     <Compile Include="../pc-spike/Telemetry.cs" Link="Spike/Telemetry.cs" />
   </ItemGroup>
 
-  <!-- The PC server DLL of this configuration, when it was built; the publish below insists on it. -->
-  <ItemGroup Condition="Exists('$(McvsPcServerDll)')">
-    <EmbeddedResource Include="$(McvsPcServerDll)" LogicalName="McvsOffline.Server.dll" Link="McvsOffline.Server.dll" />
-  </ItemGroup>
+  <!-- The PC server DLL of this configuration, when it was built; the publish below insists on it. Added in a target, after the
+       project references were built, not at evaluation: a fresh or a no-incremental build has no DLL yet when the kit is
+       evaluated (or a clean removes it afterwards), and then built the kit without it. -->
+  <Target Name="McvsPcKitEmbedServer" AfterTargets="ResolveProjectReferences">
+    <ItemGroup Condition="Exists('$(McvsPcServerDll)')">
+      <EmbeddedResource Include="$(McvsPcServerDll)" LogicalName="McvsOffline.Server.dll" Link="McvsOffline.Server.dll" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="McvsOffline.PcKit.Tests" />

@@ -362,6 +362,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 for (int i = 0; i < CrashReporter.ListenerAbortLines + 3; i++) CrashReporter.Unobserved(DisposedReaderFault());
                 Assert.Equal(CrashReporter.ListenerAbortLines, info.Count);
                 Assert.Equal(CrashReporter.ListenerAbortLines + 6, CrashReporter.ListenerAborts);
+                // Build 40 (the tester's build-39 report, 6.4: 15 counted, 10 lines): the status part counts the lines not written.
+                Assert.Equal(", listener reads filtered: 16 (unobserved task faults of listener reads, probably the game's chat/alert listeners, not reported; " +
+                             "6 more listener fault lines not written (at most 10 per start))", CrashReporter.DescribeListenerAborts());
 
                 // A look-alike is reported.
                 CrashReporter.Unobserved(new AggregateException(WithFrames(new ObjectDisposedException("System.IO.StreamReader"), ReadBuffer, ReadLine)));

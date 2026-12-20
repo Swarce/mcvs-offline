@@ -145,8 +145,10 @@ namespace McvsOffline.Embed.Tests.Embedded
         public void ClassifyNeedsTheMcvsServerName()
         {
             Assert.Equal(PortHolderKind.Mcvs, PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-offline\", \"version\": \"0.26\"}").Kind);
-            // Build 37: the version is the build number ("37" reads "MCVS Encore build 37 answers"); an older holder says "0.1.0-dev".
-            Assert.StartsWith("MCVS Encore build 37 answers", PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-offline\", \"version\": \"37\"}").Detail);
+            // Build 40: "1.10.0+40" reads "MCVS Encore 1.10.0 (build 40) answers"; builds 37 to 39 sent the build number ("37" reads
+            // "MCVS Encore 1.7.0 (build 37) answers", with its version); an older holder says "0.1.0-dev".
+            Assert.StartsWith("MCVS Encore 1.10.0 (build 40) answers", PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-offline\", \"version\": \"1.10.0+40\"}").Detail);
+            Assert.StartsWith("MCVS Encore 1.7.0 (build 37) answers", PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-offline\", \"version\": \"37\"}").Detail);
             Assert.StartsWith("MCVS Encore 0.1.0-dev answers", PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-offline\", \"version\": \"0.1.0-dev\"}").Detail);
             Assert.Equal(PortHolderKind.Foreign, PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"nginx\"}").Kind);
             Assert.Equal(PortHolderKind.Foreign, PortProbe.Classify("HTTP/1.1 200 OK\r\n\r\n{\"server\": \"mcvs-off").Kind);

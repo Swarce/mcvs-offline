@@ -19,12 +19,14 @@ version has its own guide: [PLAYER-SETUP.md](PLAYER-SETUP.md).
   does not start without Steam.
 * Modern Combat Versus installed from Steam and started once (Steam's first start installs .NET Framework 4.5.2 or
   later, which the game needs; Windows 10/11 already have 4.8).
-* The kit: one file, `McvsOffline.PcKit.exe` (about 35 MB). No .NET install, nothing else to download.
+* The kit: one file, `McvsOffline.PcKit.exe` (about 35 MB), handed out in a zip named by its version, for example
+  `mcvs-encore-pc-kit-1.10.0.zip`. No .NET install, nothing else to download.
 * Close the game before you install or uninstall.
 
 ## 2. Get the kit
 
-1. Download `McvsOffline.PcKit.exe` into any folder, for example `Downloads`. Its SHA-256 is
+1. Download the kit's zip (for example `mcvs-encore-pc-kit-1.10.0.zip`) and unzip `McvsOffline.PcKit.exe` into any folder,
+   for example `Downloads`. Its SHA-256 is
    `9f7302dde8bc829df1346989a81d1d947ad2e99b7a20d220dabb29dbcdf56089` (PowerShell:
    `Get-FileHash .\McvsOffline.PcKit.exe`).
 2. **SmartScreen warning.** The exe is not code-signed, so Windows may show "Windows protected your PC". Click
@@ -220,10 +222,12 @@ exception while you have not fought again), and on "normal" there are at most 3 
 kills you, for a bug report; since build 38 **Dynamic bots** off turns it off too); each applies at the next start. Since
 build 38 the bot spawn's three speedups (**Faster bot spawn**, **Lighter bot profiles**, **Quicker bot operator unlock**)
 are one switch of their own, **Faster match start** (Gameplay, on), and no longer part of **Dynamic bots**. Since build 39
-Settings › Bot behaviour › Match loading also has two **experimental** rows, off by default, for a comparison in a bug report
-(**Apply a new bot's CRM cells once**, `embedded.crm.batchNewDatabase`; **Find server cell rows through an index**,
+Settings › Bot behaviour › Match loading also has two **experimental** rows, off by default
+(**Apply new tables' CRM cells once**, `embedded.crm.batchNewDatabase`; **Find server cell rows through an index**,
 `embedded.crm.indexedApply`; patch `crmtables`, the same on Steam); Faster match start does not turn them on, and the
-`bots: CloseRoom` line times the work they change either way. The log gets one `[game] bots: emotes match N: ...` line at the
+`bots: CloseRoom` line times the work they change either way. Build 40 turns them on by default on Android only, after a
+tester's comparison on a phone; on PC they stay off, because nobody has tried them on PC yet (nothing in your settings is
+changed). Since build 40 the log gets a short CRM fingerprint of each new design database at the start. The log gets one `[game] bots: emotes match N: ...` line at the
 end of a match (counts only). The patch edits `Game.dll`, which the install already redirects. Not tried on Windows yet.
 
 **Lighter bot profiles (build 36).** The `botloadout` patch (in the default set, the 28th; it needs `botspawn`) makes each
@@ -305,8 +309,9 @@ written: N`).
   logs and its Windows error events (times in UTC). It never takes your saves, accounts, the contents of Gameloft's id
   files or of `MyLocalStorage` (only their names, sizes and times), or the game's crash dump `core.dmp` (it can be
   2 GB: `summary.txt` gives its size and time). `summary.txt` and every command in the kit's log name the kit's
-  version and its own SHA-256 (since build 37 the version is the build: `kit build 37, sha256 …`; `status` starts with
-  `MCVS Encore build 37 - PC kit` and says `installed by: McvsOffline.PcKit build 37 (server build 37)`).
+  version and its own SHA-256 (since build 40 the version and the build: `kit 1.10.0 (build 40), sha256 …`; `status` starts
+  with `MCVS Encore 1.10.0 (build 40) - PC kit` and says `installed by: McvsOffline.PcKit 1.10.0 (build 40), server build 40,
+  at …`; builds 37 to 39 said `kit build 39` and `MCVS Encore build 39 - PC kit`).
 * Logs: `McvsOffline\logs\` (`bootstrap.log`, `server.log`, `game.log`); when the game folder is not writable,
   `%TEMP%\McvsOffline\logs\`. Debug output also goes to `OutputDebugString` (DebugView, or the kit's `watch`).
   Both folders are cleaned at every start: each start begins new log files (the previous start's are usually the `.1` files)

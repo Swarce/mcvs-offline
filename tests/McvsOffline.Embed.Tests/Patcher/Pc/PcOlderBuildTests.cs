@@ -112,6 +112,9 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         [InlineData("16-dev", "17", false)]
         [InlineData(" 16", "17", false)]
         [InlineData("-1", "17", false)]
+        [InlineData("39", "40", true)]          // build 40: a build-39 install under the 1.10.0 kit; serverBuild stays the bare number
+        [InlineData("40", "40", false)]
+        [InlineData("1.9.0+39", "40", false)]   // never a version: serverBuild is McvsVersion.Build
         public void IsOlderBuildComparesBuildNumbers(string installed, string installs, bool older)
         {
             Assert.Equal(older, PcInstaller.IsOlderBuild(installed, installs));
@@ -122,6 +125,7 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
         public void ServerBuildOfReadsTheServersBuildConstant()
         {
             Assert.Equal(McvsVersion.Build, PcInstaller.ServerBuildOf(File.ReadAllBytes(typeof(McvsVersion).Assembly.Location)));
+            Assert.Matches("^[0-9]+$", McvsVersion.Build);   // build 40: the build number stays a bare number; the version is McvsVersion.Current
             Assert.Equal("23", PcInstaller.ServerBuildOf(StandIn("23")));
             Assert.Null(PcInstaller.ServerBuildOf(StandIn(null)));
             Assert.Null(PcInstaller.ServerBuildOf(new byte[] { 1, 2, 3 }));

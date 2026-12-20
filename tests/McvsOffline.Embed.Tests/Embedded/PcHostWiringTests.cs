@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using McvsOffline.Embed.Tests.Support;
 using McvsOffline.Embedded;
 using McvsOffline.Embedded.Notifications;
@@ -115,6 +116,13 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(false, bots["weaponVariety"]);
                 Assert.Equal(true, bots["cheapUnlock"]);
                 Assert.True(BotLoadoutHooks.GeneratedProfile);
+                // Build 40 (the owner: "On for Android only"): the two CRM settings stay off on PC, and nothing is migrated (no marker).
+                var crm = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["crm"];
+                Assert.Equal(new[] { "batchNewDatabase", "indexedApply" }, crm.Keys.ToArray());
+                Assert.Equal(false, crm["batchNewDatabase"]);
+                Assert.Equal(false, crm["indexedApply"]);
+                Assert.False(GameDataHooks.CrmBatchOn);
+                Assert.False(GameDataHooks.CrmIndexedOn);
                 Assert.Contains("\nbots: no MoveTo ramp call", host.DescribeState());
                 Assert.Contains("; settings embedded.bots.moveFromRest true", host.DescribeState());
                 // Build 34: patch 'fastsave' is in the PC default set too; its switch is written on next to gsMatchAutoSave.
@@ -402,10 +410,95 @@ namespace McvsOffline.Embed.Tests.Embedded
                 // Written on Android too (inert without --patch botmove, which the default APK does not have).
                 Assert.Equal(true, ((Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["bots"])["moveFromRest"]);
                 Assert.False(GraphicsHooks.IsWindows);
+                // Build 40 (the owner: "On for Android only"): the two CRM settings on, the marker written for a new file.
+                var crm = (Dictionary<string, object>)((Dictionary<string, object>)settings["embedded"])["crm"];
+                Assert.Equal(true, crm["batchNewDatabase"]);
+                Assert.Equal(true, crm["indexedApply"]);
+                Assert.Equal(40L, Convert.ToInt64(crm["defaultsVersion"], System.Globalization.CultureInfo.InvariantCulture));
+                Assert.True(GameDataHooks.CrmBatchOn);
+                Assert.True(GameDataHooks.CrmIndexedOn);
             }
             finally
             {
                 host.Server?.Dispose();
+                GameDataHooks.ConfigureCrmSpeedups(false, false);
+            }
+        }
+
+        /// <summary>
+        /// Build 40, Android: build 39 wrote both CRM settings as false, so a stored false without the marker
+        /// <c>embedded.crm.defaultsVersion</c> is turned on once, with one line naming it (the owner's build-38 precedent); with the
+        /// marker (turned off again from build 40) it stays off; a stored true stays; a value that is not a bool (only a hand edit
+        /// makes one) is left alone; a new file gets true and the marker, without the line.
+        /// </summary>
+        [Theory]
+        [InlineData("{\"embedded\": {\"crm\": {\"batchNewDatabase\": false, \"indexedApply\": false}}}", true, true, "embedded.crm.batchNewDatabase and embedded.crm.indexedApply turned on once (build 40")]
+        [InlineData("{\"embedded\": {\"crm\": {\"batchNewDatabase\": false, \"indexedApply\": false, \"defaultsVersion\": 40}}}", false, false, null)]
+        [InlineData("{\"embedded\": {\"crm\": {\"batchNewDatabase\": true, \"indexedApply\": false}}}", true, true, "embedded.crm.indexedApply turned on once (build 40")]
+        [InlineData("{\"embedded\": {\"crm\": {\"batchNewDatabase\": false, \"indexedApply\": true, \"defaultsVersion\": 40}}}", false, true, null)]
+        [InlineData("{\"embedded\": {\"crm\": {\"batchNewDatabase\": true, \"indexedApply\": true}}}", true, true, null)]
+        [InlineData("{\"embedded\": {\"crm\": {\"batchNewDatabase\": \"false\"}}}", false, true, null)]
+        [InlineData(null, true, true, null)]
+        public void OnAndroidAStoredFalseOfBuild39IsTurnedOnOnceAndAFalseAfterThatStays(string stored, bool batch, bool index, string line)
+        {
+            string root = TestEnvironment.NewTempDir("androidhost-crm");
+            Directory.CreateDirectory(Path.Combine(root, "Data"));
+            Directory.CreateDirectory(Path.Combine(root, "McvsOffline"));
+            string file = Path.Combine(root, "McvsOffline", "settings.json");
+            if (stored != null) File.WriteAllText(file, stored);
+            EmbeddedHost host = EmbeddedHost.Start(new AndroidLikePlatform(root), new EmbeddedHostOptions { Port = TestEnvironment.FreePort(), Watchdog = false, StatusIntervalMs = 0 });
+            try
+            {
+                Assert.True(host.WaitForServer(30000));
+                var crm = (Dictionary<string, object>)((Dictionary<string, object>)SettingsFile(host)["embedded"])["crm"];
+                bool notABool = stored != null && stored.Contains("\"false\"");
+                if (notABool) Assert.Equal("false", crm["batchNewDatabase"]);   // left as it was (hand-edited; Settings.GetBool reads it as false)
+                else Assert.Equal(batch, crm["batchNewDatabase"]);
+                Assert.Equal(index, crm["indexedApply"]);
+                Assert.Equal(40L, Convert.ToInt64(crm["defaultsVersion"], System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal(batch, GameDataHooks.CrmBatchOn);
+                Assert.Equal(index, GameDataHooks.CrmIndexedOn);
+                Assert.True(host.FlushLogs(10000));
+                string bootstrap = File.ReadAllText(host.Paths.BootstrapLog);
+                Assert.Equal(line == null ? 0 : 1, Regex.Matches(bootstrap, "turned on once \\(build 40").Count);
+                if (line != null) Assert.Contains("settings: " + line + ": on by default on Android, the owner's decision after a tester's build-39 comparison on a phone", bootstrap);
+                Assert.Contains("settings embedded.crm.batchNewDatabase " + (batch ? "true" : "false") + ", embedded.crm.indexedApply " + (index ? "true" : "false") + " (", bootstrap);
+                Assert.Contains("; both on by default on Android since build 40; CRM fingerprints: the player's new databases always, the bots' only in the diagnostics mode)", bootstrap);
+            }
+            finally
+            {
+                host.Server?.Dispose();
+                GameDataHooks.ConfigureCrmSpeedups(false, false);
+            }
+        }
+
+        /// <summary>Build 40, PC: no migration: a stored false or true stays as it is and no marker is written.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void OnPcTheStoredCrmSettingsStayAsTheyAre(bool value)
+        {
+            string root = DepotRoot("pchost-crm");
+            Directory.CreateDirectory(Path.Combine(root, "McvsOffline"));
+            string v = value ? "true" : "false";
+            File.WriteAllText(Path.Combine(root, "McvsOffline", "settings.json"), "{\"embedded\": {\"crm\": {\"batchNewDatabase\": " + v + ", \"indexedApply\": " + v + "}}}");
+            EmbeddedHost host = Boot(Platform(root));
+            try
+            {
+                var crm = (Dictionary<string, object>)((Dictionary<string, object>)SettingsFile(host)["embedded"])["crm"];
+                Assert.Equal(new[] { "batchNewDatabase", "indexedApply" }, crm.Keys.ToArray());
+                Assert.Equal(value, crm["batchNewDatabase"]);
+                Assert.Equal(value, crm["indexedApply"]);
+                Assert.Equal(value, GameDataHooks.CrmBatchOn);
+                Assert.True(host.FlushLogs(10000));
+                string bootstrap = File.ReadAllText(host.Paths.BootstrapLog);
+                Assert.DoesNotContain("turned on once", bootstrap);
+                Assert.Contains("; both off by default here, untested on PC; CRM fingerprints: the player's new databases always, the bots' only in the diagnostics mode)", bootstrap);
+            }
+            finally
+            {
+                host.Server?.Dispose();
+                GameDataHooks.ConfigureCrmSpeedups(false, false);
             }
         }
     }
@@ -562,7 +655,10 @@ namespace McvsOffline.Embed.Tests.Embedded
                 TypeDefinition dump = module.GetType("McvsOffline.Embedded.Diagnostics.ThreadDump");
                 Assert.NotNull(dump);   // the stub
                 Assert.DoesNotContain(dump.Methods, m => m.IsPInvokeImpl);
-                Assert.Equal(5, dump.Methods.Count(m => m.IsPublic && m.IsStatic));   // build 32: Capture with a thread filter, EnteredFromNative
+                // build 32: Capture with a thread filter, EnteredFromNative; build 40 review: Capture with the managed dump's times (and
+                // its ManagedDumpTimes type, never filled on PC).
+                Assert.Equal(6, dump.Methods.Count(m => m.IsPublic && m.IsStatic));
+                Assert.Contains(dump.NestedTypes, t => t.Name == "ManagedDumpTimes");
             }
         }
     }

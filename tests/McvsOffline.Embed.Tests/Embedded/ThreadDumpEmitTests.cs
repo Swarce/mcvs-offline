@@ -44,7 +44,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Equal(2, skipped);   // mcvs-status and the pool worker; the stray "Init_private" is no thread block
             Assert.All(lines, l => Assert.StartsWith("[threaddump] ", l));
             Assert.All(lines, l => Assert.False(l.EndsWith("\n", StringComparison.Ordinal)));
-            string all = string.Join("\n", lines);
+            string all = string.Join("\n", lines.Take(lines.Count - 1));   // the closing line names the left-out blocks
             Assert.DoesNotContain("mcvs-status", all);
             Assert.DoesNotContain("ThreadPool.Worker", all);
             Assert.DoesNotContain("Init_private", all);
@@ -56,7 +56,39 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains("_UpdateWorlds", lines[gameEntries - 1]);
             Assert.Equal(60, lines.Take(gameEntries).Sum(l => CountOf(l, "JsonTemplateReader.ReadNode")));
             Assert.StartsWith("[threaddump] \"RenderThread\"", lines[gameEntries]);
-            Assert.Equal("[threaddump] 2 other thread blocks are only in " + Path, lines.Last());
+            Assert.Equal("[threaddump] 2 other thread blocks are only in " + Path + "; by name: 'mcvs-status' 1, '<unnamed thread>' 1", lines.Last());
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.3: the extract had the render thread's block only): without a block under
+        /// <c>GameApplication._UpdateWorlds</c> the closing line says the game thread's block is not in the extract, and it names the
+        /// left-out blocks by thread name, most first, with how many have no managed frame (bounded); the cause is called inferred.
+        /// </summary>
+        [Fact]
+        public void TheClosingLineNamesTheLeftOutBlocksAndAMissingGameThread()
+        {
+            var sb = new StringBuilder();
+            sb.Append("\"<unnamed thread>\"  at <unknown> <0xffffffff>\n\n");                       // a thread in native code: no managed frame
+            sb.Append("\"<unnamed thread>\"  at <unknown> <0xffffffff>\n  at Gameloft.Util.ThreadPool.Worker () [0x00016] in <73ed>:0\n\n");
+            sb.Append("\"<unnamed thread>\"  at <unknown> <0xffffffff>\n\n");
+            sb.Append("\"<threadpool thread>\"  at (wrapper managed-to-native) System.Threading.Monitor.Wait () <0x7>\n\n");
+            for (int i = 0; i < 9; i++) sb.Append("\"worker-").Append(i).Append("\"  at X.Run () [0x0] in <1>:0\n\n");
+            sb.Append("\"<unnamed thread>\"  at <unknown> <0xffffffff>\n  at (wrapper native-to-managed) Gameloft.Engine.World._OnAfter3DRender (intptr) <0x0004b>\n");
+            var lines = new List<string>();
+            int skipped = ThreadDump.EmitDump(sb.ToString(), Path, lines.Add, ThreadDump.EnteredFromNative);
+            Assert.Equal(13, skipped);
+            Assert.Equal(2, lines.Count);   // the render thread's block and the closing line
+            Assert.Equal("[threaddump] 13 other thread blocks are only in " + Path + "; by name: '<unnamed thread>' 3 (2 with no managed frame), " +
+                         "'<threadpool thread>' 1, 'worker-0' 1, 'worker-1' 1, 'worker-2' 1, 'worker-3' 1, 'worker-4' 1, 'worker-5' 1, 3 more names (3 blocks); " +
+                         "the game thread's block was not recognised in this extract (no block under GameApplication._UpdateWorlds): probably it had no " +
+                         "managed frame entered from native code then (inferred), or Mono's dump left it out or the game thread was under another native " +
+                         "entry (its block would then be above) (Mono names threads only, not their ids; an unnamed one is among the '<unnamed thread>' " +
+                         "blocks of the file)", lines.Last());
+            Assert.Equal(8, ThreadDump.SkippedNamesShown);
+            // Build 40 review: a dump that did not complete says the dump may not have reached the game thread.
+            lines.Clear();
+            ThreadDump.EmitDump(sb.ToString(), Path, lines.Add, ThreadDump.EnteredFromNative, false);
+            Assert.Contains("(inferred), or Mono's dump did not reach it (the dump is NOT complete) (Mono names threads only", lines.Last());
         }
 
         [Fact]

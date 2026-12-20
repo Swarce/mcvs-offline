@@ -491,7 +491,8 @@ namespace McvsOffline.Embedded
             // WARN/ERROR lines of this logger for the settings page's "recent problems" (IAdminHost.RecentProblems).
             problemSink = new MemoryLogSink(LogLevel.Warn, 100);
             Logger.AddSink(problemSink);
-            // "MCVS Encore build 37 embedded host starting (...)"; up to build 36 "MCVS Encore 0.1.0-dev embedded host starting (...)".
+            // "MCVS Encore 1.10.0 (build 40) embedded host starting (...)"; builds 37 to 39 "MCVS Encore build 37 embedded host
+            // starting (...)", up to build 36 "MCVS Encore 0.1.0-dev embedded host starting (...)".
             // Every reader (PcBootActivation, the kit's StallDumps, the tests) keys on " embedded host starting", so both match.
             Log.Info(McvsVersion.Display + " embedded host starting (platform " + platform.Name + HostProcess.Suffix(", ") + ")");
             platformName = platform.Name;
@@ -559,7 +560,7 @@ namespace McvsOffline.Embedded
             // starts.txt and the cutoff (milliseconds); the deleting runs on its own thread once every log file of this start is
             // open (RunServer). Before game.log is opened: its earlier start's file is rotated by its own writer.
             int keepStarts = (int)Num.Clamp(Settings.GetLong("logging.keepStarts", LogRetention.DefaultKeepStarts), 0, LogRetention.MaxKeepStarts);
-            Retention = LogRetention.Begin(Paths.LogsDir, startedUtc, keepStarts, platformName + " build " + McvsVersion.Build, Logger.For("logs"));
+            Retention = LogRetention.Begin(Paths.LogsDir, startedUtc, keepStarts, platformName + " " + McvsVersion.Describe(McvsVersion.Current), Logger.For("logs"));
             GameHooks.Configure(Settings.GetBool("embedded.nativeOnlineSdk", false), Logger.For("game"), Boot);
             Log dataLog = Logger.For("game");
             GameDataHooks.Configure(line => dataLog.Info(line));
@@ -588,6 +589,7 @@ namespace McvsOffline.Embedded
             // Build 34: the matches are the GS Worlds' (MatchClock: from a GS World's creation until the player left it; a volatile
             // read), not the GS lobbyconfigs requests (two per automatch); a match's closing lines are written when it ends.
             MatchClock.Info = line => dataLog.Info(line);
+            MatchClock.Callers = () => GameDataHooks.Callers();   // build 40: the TS World lines' callers
             MatchClock.PeriodChanged = (before, now) =>
             {
                 GameDataHooks.MatchPeriodChanged(before, now);
@@ -962,16 +964,22 @@ namespace McvsOffline.Embedded
                                                                                    "with its own copy; needs patch 'botspawn')"
                                                                                  : "false (the game's read of the human's profile text for every bot; the " +
                                                                                    "bot spawns are still timed)"));
-            // Build 39 (patch 'crmtables'): the two experimental CRM settings of the bot spawn, off by default, an A/B of the next device
-            // logs; the diagnostics mode does not turn them on.
-            bool batchNewDatabase = Settings.GetBool(GameDataHooks.CrmBatchKey, false);
-            bool indexedApply = Settings.GetBool(GameDataHooks.CrmIndexedKey, false);
+            // Build 39 (patch 'crmtables'): the two CRM settings of a new per-user database; build 40: the schema's platform default
+            // (on on Android, off on PC). The diagnostics mode does not change them; it takes the bots' CRM fingerprints (build 40).
+            bool batchNewDatabase = Settings.GetBool(GameDataHooks.CrmBatchKey, (bool)SettingsSchema.DefaultFor(SettingsSchema.CrmBatchNewDatabaseKey, platformName));
+            bool indexedApply = Settings.GetBool(GameDataHooks.CrmIndexedKey, (bool)SettingsSchema.DefaultFor(SettingsSchema.CrmIndexedApplyKey, platformName));
             GameDataHooks.ConfigureCrmSpeedups(batchNewDatabase, indexedApply);
+            GameDataHooks.ConfigureCrmFingerprints(DiagnosticsModeStart > 0);
+            bool crmDefaultsOn = platformName == "android";
             Log.Info("settings " + GameDataHooks.CrmBatchKey + " " + (batchNewDatabase ? "true" : "false") + ", " + GameDataHooks.CrmIndexedKey + " " +
-                     (indexedApply ? "true" : "false") + (batchNewDatabase || indexedApply
-                         ? " (experimental, an A/B: " + (batchNewDatabase ? "a new per-user database's CRM changers are applied once; " : "") +
-                           (indexedApply ? "a CRM apply finds its rows through a map; " : "") + "needs patch 'crmtables' of build 39)"
-                         : " (the game's CRM sequence and row scan; every CRM apply is timed on the 'bots: CloseRoom' line)"));
+                     (indexedApply ? "true" : "false") + " (" +
+                     (batchNewDatabase || indexedApply
+                         ? (batchNewDatabase ? "a new per-user database's CRM changers are applied once; " : "") +
+                           (indexedApply ? "a CRM apply finds its rows through a map; " : "") + "needs patch 'crmtables' of build 39 or later"
+                         : "the game's CRM sequence and row scan; every CRM apply is timed on the 'bots: CloseRoom' line") +
+                     (crmDefaultsOn ? "; both on by default on Android since build 40" : "; both off by default here, untested on PC") +
+                     "; CRM fingerprints: the player's new databases always, the bots' " +
+                     (GameDataHooks.CrmFingerprintBots ? "too (the diagnostics mode)" : "only in the diagnostics mode") + ")");
             bool distinctOperators = Settings.GetBool(BotMercHooks.DistinctKey, true);
             bool avoidPlayer = Settings.GetBool(BotMercHooks.AvoidPlayerKey, true);
             double duplicateChance = Settings.GetDouble(BotMercHooks.DuplicateChanceKey, BotMercHooks.DefaultDuplicateChance);
@@ -1266,6 +1274,60 @@ namespace McvsOffline.Embedded
         /// <summary>Why the watchdog is not running (null while it runs or before the diagnostics start).</summary>
         internal string WatchdogOffReason { get { return Watchdog == null ? watchdogOff : null; } }
 
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.7: the name was in local time next to the logs' UTC stamps, which tells the
+        /// phone's UTC offset): "20261219-130622Z", UTC, for the thread-dump files.
+        /// </summary>
+        internal static string DumpFileStamp(DateTime utc)
+        {
+            return utc.ToUniversalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "Z";
+        }
+
+        /// <summary>
+        /// Build 40 (the tester's build-39 report, 6.3): after a hitch's managed dump that began inside a bot spawn room, whether
+        /// Mono's own dump ran inside that room. Build 40 review: measured against Mono's dump's own window (<paramref name="times"/>:
+        /// from its request to the poll that saw it complete), not from before the native view to after the extract was written;
+        /// null when the capture began outside a room or Mono's dump never ran. <paramref name="roomsEndedBefore"/> is read before
+        /// the room flag (a room clears its flag before it counts itself ended).
+        /// </summary>
+        internal static string HitchDumpRoomLine(bool beganInRoom, int roomsEndedBefore, int roomsEndedAfter, long lastRoomEndedAt, ThreadDump.ManagedDumpTimes times)
+        {
+            if (!beganInRoom || times == null || !times.Ran) return null;
+            int ended = roomsEndedAfter - roomsEndedBefore;
+            if (ended <= 0)
+            {
+                return "the managed dump above ran inside a bot spawn room: its CloseRoom was still running when Mono's dump " +
+                       (times.Finished ? "completed" : "was given up (NOT complete)") + "; the game thread's block shows the room's code if it had managed frames then";
+            }
+            if (ended > 1)
+            {
+                return "the managed dump above began in a bot spawn room, and " + ended.ToString(CultureInfo.InvariantCulture) + " rooms ended before its poll " +
+                       (times.Finished ? "saw it complete" : "gave up") + " (the last " + Rel(lastRoomEndedAt, times.Started) + " Mono's dump began): the game thread may " +
+                       "have left the room's code before Mono's dump reached it";
+            }
+            if (lastRoomEndedAt > 0 && lastRoomEndedAt < times.Started)
+            {
+                return "the managed dump above began in a bot spawn room, but the room ended " + Rel(lastRoomEndedAt, times.Started) + " Mono's dump began (during the " +
+                       "native view; its 'bots: CloseRoom' line is above): the game thread's block shows it after the room";
+            }
+            if (lastRoomEndedAt > times.Ended)
+            {
+                return "the managed dump above ran inside a bot spawn room: the room ended " + Rel(lastRoomEndedAt, times.Ended) + " Mono's dump's poll " +
+                       (times.Finished ? "saw it complete" : "gave up") + " (while the extract was written); the game thread's block shows the room's code if it had " +
+                       "managed frames then";
+            }
+            return "the managed dump above began in a bot spawn room, and the room ended " + Rel(lastRoomEndedAt, times.Started) + " Mono's dump began and " +
+                   Rel(lastRoomEndedAt, times.Ended) + " its poll " + (times.Finished ? "saw it complete" : "gave up") +
+                   " (its 'bots: CloseRoom' line is above): the game thread may have left the room's code before Mono's dump reached it";
+        }
+
+        /// <summary>"3.0 ms after" or "2.5 ms before" (<paramref name="at"/> against <paramref name="mark"/>, Stopwatch timestamps).</summary>
+        private static string Rel(long at, long mark)
+        {
+            double ms = (at - mark) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            return Math.Abs(ms).ToString("0.0", CultureInfo.InvariantCulture) + (ms >= 0 ? " ms after" : " ms before");
+        }
+
         /// <summary>"[watchdog] x" → "x": the logger's category says it already.</summary>
         internal static string WithoutTag(string line, string tag)
         {
@@ -1308,7 +1370,7 @@ namespace McvsOffline.Embedded
                         if (Settings.GetBool("diagnostics.threadDump", true))
                         {
                             threadDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
-                                Path.Combine(logsDir, "threaddump-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt"),
+                                Path.Combine(logsDir, "threaddump-" + DumpFileStamp(DateTime.UtcNow) + ".txt"),
                                 10000, s => dumpLog.Warn(WithoutTag(s, "[threaddump] ")));
                         }
                         // A hitch (build 30) is no problem: the native view only (no Mono managed dump, which suspends every managed
@@ -1320,16 +1382,29 @@ namespace McvsOffline.Embedded
                         // time before the last 50 ms poll): the first hitches of a start get
                         // one too (every thread in logs/threaddump-hitch-*.txt; in the log only the threads native code entered,
                         // the game thread among them), at INFO.
-                        hitchManagedDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
-                            Path.Combine(logsDir, "threaddump-hitch-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt"),
-                            3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative);
+                        // Build 40 (the tester's build-39 report, 6.3): a line after the dump says whether it completed inside the bot
+                        // spawn room it began in (the build-39 dump completed 3 ms after its room's line, and its extract had no game
+                        // thread block); 6.7: the file's name in UTC, as every other time in the logs.
+                        hitchManagedDump = (tid, comm) =>
+                        {
+                            // Build 40 review: the count before the flag (FinishRoom clears the flag, then counts), and the line measured
+                            // against Mono's dump's own window.
+                            int roomsBefore = GameDataHooks.SpawnRoomsFinished;
+                            bool inRoom = GameDataHooks.SpawnRoomActive;
+                            var times = new ThreadDump.ManagedDumpTimes();
+                            ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
+                                Path.Combine(logsDir, "threaddump-hitch-" + DumpFileStamp(DateTime.UtcNow) + ".txt"),
+                                3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative, times);
+                            string roomLine = HitchDumpRoomLine(inRoom, roomsBefore, GameDataHooks.SpawnRoomsFinished, GameDataHooks.SpawnRoomFinishedAt, times);
+                            if (roomLine != null) dumpLog.Info(roomLine);
+                        };
                     }
                     string noDumps = isWindows ? "not on PC" : diagnostics == null ? "not on this platform" : null;
                     if (noDumps != null) hitchDumps = 0;
                     HitchDumpsThisStart = hitchDumps;
                     watchdogLog.Info("hitch probe on (HITCH and hitch over lines, a frame-time summary per match); " +
                                      (noDumps != null ? "no hitch dumps (" + noDumps + ")"
-                                      : hitchDumps > 0 ? "thread dumps of the first " + hitchDumps.ToString(CultureInfo.InvariantCulture) + " hitches of this start" +
+                                      : hitchDumps > 0 ? "thread dumps of the first " + (hitchDumps == 1 ? "hitch" : hitchDumps.ToString(CultureInfo.InvariantCulture) + " hitches") + " of this start" +
                                                          (DiagnosticsModeStart > 0 ? " (diagnostics mode)" : " (settings diagnostics.hitchDumps)")
                                       : "no hitch dumps (settings diagnostics.hitchDumps 0)") +
                                      "; stall dumps " + (threadDump != null ? "on" : noDumps ?? "off (settings diagnostics.threadDump false)"));
@@ -1645,10 +1720,13 @@ namespace McvsOffline.Embedded
             changed |= AddDefault(BotLoadoutHooks.VarietyKey, true);
             changed |= AddDefault(BotLoadoutHooks.WeaponVarietyKey, false);
             changed |= AddDefault(BotLoadoutHooks.CheapUnlockKey, true);
-            // Build 39 (patch 'crmtables'): both platforms; two experimental A/B settings, off by default (the owner: the CRM chain of a
-            // bot's spawn may change only behind settings that are off, for an A/B of the next device logs).
-            changed |= AddDefault(GameDataHooks.CrmBatchKey, false);
-            changed |= AddDefault(GameDataHooks.CrmIndexedKey, false);
+            // Build 39 (patch 'crmtables'): both platforms; two A/B settings, off in build 39. Build 40 (the owner: "On for Android
+            // only", after a tester's build-39 A/B on a phone): the schema's platform default, true on Android, false on PC and the
+            // test hosts. Build 39 wrote false into every settings.json, so on Android a stored false without the marker is turned on
+            // once (the owner's build-38 precedent, dataDiagnostics); turned off again on the page it stays off. PC: no migration.
+            changed |= AddDefault(GameDataHooks.CrmBatchKey, SettingsSchema.DefaultFor(SettingsSchema.CrmBatchNewDatabaseKey, platformName));
+            changed |= AddDefault(GameDataHooks.CrmIndexedKey, SettingsSchema.DefaultFor(SettingsSchema.CrmIndexedApplyKey, platformName));
+            if (android) changed |= TurnOnCrmSpeedupsOnce();
             // Build 26: false pins settings.port (no fallback to another port when it is busy at start; docs/design/port-fallback.md).
             changed |= AddDefault("embedded.portFallback", true);
 #if !MCVS_WINDOWS
@@ -1690,6 +1768,35 @@ namespace McvsOffline.Embedded
             {
                 Log.Warn("cannot save " + Paths.SettingsFile, ex);
             }
+        }
+
+        /// <summary>
+        /// Build 40, Android: a stored <c>false</c> of <see cref="GameDataHooks.CrmBatchKey"/> or <see cref="GameDataHooks.CrmIndexedKey"/>
+        /// without the marker <see cref="GameDataHooks.CrmDefaultsVersionKey"/> (build 39 wrote false with its default) is turned on
+        /// once, with one line; the marker is then written, so a later false (turned off on the page) stays. A stored true, a
+        /// value that is not a bool, or the marker: unchanged. True when settings changed.
+        /// </summary>
+        private bool TurnOnCrmSpeedupsOnce()
+        {
+            if (Settings.Get(GameDataHooks.CrmDefaultsVersionKey) != null) return false;
+            var turned = new List<string>();
+            foreach (string key in new[] { GameDataHooks.CrmBatchKey, GameDataHooks.CrmIndexedKey })
+            {
+                if (Settings.Get(key) is bool on && !on)
+                {
+                    Settings.Set(key, true);
+                    turned.Add(key);
+                }
+            }
+            if (turned.Count > 0)
+            {
+                Log.Info("settings: " + string.Join(" and ", turned.ToArray()) + " turned on once (build 40: on by default on Android, the owner's " +
+                         "decision after a tester's build-39 comparison on a phone; build 39 stored false with its default). To keep " +
+                         (turned.Count == 1 ? "it" : "them") + " off, turn " + (turned.Count == 1 ? "it" : "them") +
+                         " off again in Settings, Bot behaviour, Match loading: that stays.");
+            }
+            Settings.Set(GameDataHooks.CrmDefaultsVersionKey, GameDataHooks.CrmDefaultsVersion);
+            return true;
         }
 
         private bool AddDefault(string key, object value)

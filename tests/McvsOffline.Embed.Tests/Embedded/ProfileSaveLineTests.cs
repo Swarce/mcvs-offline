@@ -166,9 +166,9 @@ namespace Game
                 Assert.StartsWith("profile: save in the GS World, for " + chain + "GameplayComponent.OnMatchOverAsync; FromObject ", saves[0]);
                 Assert.EndsWith("; the first of this start", saves[0]);
                 Assert.StartsWith("profile: save in the TS World, for " + chain + "OfflineBotsGameplayComponent.OnControlMessageReceived", saves[1]);
-                Assert.Contains(" after the previous one (GS: " + chain + "GameplayComponent.OnMatchOverAsync", saves[1]);
+                Assert.Contains(" after the previous one, from its FromObject's end to this one's (GS: " + chain + "GameplayComponent.OnMatchOverAsync", saves[1]);
                 Assert.StartsWith("profile: save in the client World, for " + chain + "GameplayComponent.OnMatchOverAsync", saves[2]);
-                Assert.Contains(" after the previous one (TS: ", saves[2]);
+                Assert.Contains(" after the previous one, from its FromObject's end to this one's (TS: ", saves[2]);
                 string read = lines.Find(l => l.StartsWith("templates: DefaultProfile.tx read in ", StringComparison.Ordinal));
                 Assert.NotNull(read);
                 Assert.EndsWith("(patch 'templates'); for GameProfileSection.GetTemplate <- ProfileManagerComponent.LoadProfile", read);

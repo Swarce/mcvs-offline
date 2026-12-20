@@ -30,7 +30,8 @@ namespace McvsOffline.Tests.Admin
             var body = AdminTestClient.Json(response);
             Assert.Equal(McvsVersion.Current, body["version"]);
             Assert.Equal(McvsVersion.Build, body["build"]);
-            Assert.Equal("MCVS Encore build " + McvsVersion.Build, body["display"]);   // build 37: what people see
+            Assert.Equal(McvsVersion.Semantic, body["semantic"]);
+            Assert.Equal("MCVS Encore " + McvsVersion.Semantic + " (build " + McvsVersion.Build + ")", body["display"]);   // build 40: what people see
             Assert.Null(body["host"]);
             Assert.Null(body["player"]);
             Assert.Equal(server.Context.InstanceId, JsonPath.Get(body, "server.instance"));

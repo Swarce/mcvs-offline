@@ -126,14 +126,19 @@ What the patches do:
   31 the patch also keeps a copy of a database file the game has read twice and gives every later load that copy instead
   of reading the file again: during agent selection every bot the match adds made the game read and parse the same 1.6 MB
   file three times, a stutter about every 5 seconds. Since build 39 the patch times every application of the server's
-  cells to a design database and counts its work on the `bots: CloseRoom` line, and has two **experimental** settings, off
-  by default, for a comparison in a bug report (Settings › Bot behaviour › Match loading, marked "Experimental"): **Apply a
-  new bot's CRM cells once** (`embedded.crm.batchNewDatabase`: each new bot's copy of the tables gets the server's cells
-  once instead of three times; used only when every part of the game that listens is one the app knows, the log says when
-  not) and **Find server cell rows through an index** (`embedded.crm.indexedApply`). Both give the same tables as the game in
-  the tests; whether they shorten the start pause on a phone is not measured yet. To help: play 2 or 3 matches with both off,
-  then turn both on, Save and restart, wait a few minutes, play 2 or 3 matches on the same map, and send both logs. Faster
-  match start and the diagnostics mode do not turn them on.
+  cells to a design database and counts its work on the `bots: CloseRoom` line, and has two settings (Settings › Bot
+  behaviour › Match loading): **Apply new tables' CRM cells once** (`embedded.crm.batchNewDatabase`: each new copy of the
+  design tables, yours at the start and each bot's when a match adds bots, gets the server's cells once instead of up to
+  three times; used only when every part of the game that listens is one the app knows, the log says when not) and **Find
+  server cell rows through an index** (`embedded.crm.indexedApply`). Both give the same tables as the game in the tests.
+  **Since build 40 both are on by default** (the owner's decision after a tester's comparison on a phone with build 39: with
+  both on, a match's bot spawn took about 510 ms instead of 890 ms, and none of its 3 spawns hitched, against 3 of 3 with both
+  off; one phone, three matches each). If you had build 39, the
+  first start of build 40 turns them on once (the log says so); to keep them off, turn them off again in Match loading and
+  restart: that stays. Faster match start and the diagnostics mode do not change them. Since build 40 the log also gets a
+  short **CRM fingerprint** of each new design database at the start (and of each bot's, on the `bots: CloseRoom` line, in
+  the diagnostics mode): a tester willing to help can play one session with both settings off and one with both on, on the
+  same map, with the diagnostics mode on, and send both logs; the fingerprints of each kind should be the same.
 - **jsonnorm** (build 30): every save of a big profile (for example after `UNLOCKALL`) compared the old and the new profile
   four times in full on the game thread, which froze the game for a few seconds on the results screen, when you press Play
   and back in the menu. With the patch the game reuses what it already worked out for the same profile text.
@@ -320,7 +325,10 @@ mirror made with `tools/cdn-mirror` works the same way. Details, the checks it m
 screen stalls: [INSTALL-OFFLINE.md](INSTALL-OFFLINE.md).
 
 Later updates of the offline build install over the existing one, keeping everything, as long as you use the same key:
-`adb install -r mcvs-offline.apk`.
+`adb install -r mcvs-offline.apk`. A build handed out ready-made is named by its version, for example
+`mcvs-encore-1.10.0.apk` (the page and the log say "MCVS Encore 1.10.0 (build 40)"); it installs over an earlier build only
+when both are signed with the same key. What each
+version changed: [CHANGELOG.md](../CHANGELOG.md).
 
 **Other Gameloft games on the same phone.** The original game declares a permission that every Gameloft game shares
 (`glshare.permission.ACCESS_SHARED_DATA`). Android refuses to install an app that redeclares a permission owned by an
@@ -552,8 +560,8 @@ cannot be rearranged, it stays as the game draws it and
 one-time links go only to the game's own browser.
 
 **The page** (build 37's "Liquid glass" redesign; in the game's landscape browser a glass header with the tabs and a rail
-on the left, on a phone in portrait a tab bar at the bottom, on a desktop browser a sidebar): **Home** (the build, "MCVS
-Encore build 37"; the player and the last save by the game; what needs attention; quick actions; the details of the
+on the left, on a phone in portrait a tab bar at the bottom, on a desktop browser a sidebar): **Home** (the version, "MCVS
+Encore 1.10.0 (build 40)"; the player and the last save by the game; what needs attention; quick actions; the details of the
 server and the game host, recent problems, storage usage), **Settings**, **Saves**, **Logs** and **More** (Actions and
 About). Settings has four main tabs, Gameplay, Graphics & performance, Progress and System, with one switch per feature.
 Some switches drive several settings at once: **Dynamic bots** (how bots play: operators, personalities, emotes, skins;
@@ -730,8 +738,8 @@ in-game host:
 | `embedded.physics.stepGateMode` | `"always"` | Build 33, for testing only: `always` (the default, unchanged since device test 2) makes every world's physics step wait for the one running; `auto` does so only once two worlds with the game's multithreaded physics exist (with the defaults only the game's own world is expected to have it, so `auto` is expected to let the worlds step together; the `[status]` lines' `physics: N Havok worlds built (..., M multithreaded)` say how many were built); `off` never waits. Whatever the mode, the `[status]` lines count the steps on the game thread and on other threads (their time, the waits, the steps that overlapped) for the whole start and the current match, and each match ends with one `physics: (match N ended ...)` line. |
 | `embedded.physics.stepGateTimeoutMs` | `2000` | How long one world's physics waits for another's before it goes ahead anyway (logged). Since build 39 the gate's summary in the `[status]` lines is measured to the microsecond (it was counted in 4 ms steps on some phones), split by thread, with a count of waits by length; the frame lines say how many of the sampled frames came after a game-thread wait of 1 ms or more and how many of those were late. |
 | `diagnostics.watchdog` | `true` | Report what the game waits for when it stops responding. Since build 31 a start with this off logs one `[watchdog] off: ...` line, and the `[status]` lines say `watchdog: off: ...`. Since build 30 also a `HITCH` line (INFO) when the game has not finished a frame for 0.7 s or more (where the game thread was at that moment), then `hitch over` with about how long it took. Armed at the first match of a start (the loading blocks before are only counted); the first 20 hitches before arming get one `hitch before the probe was armed` line each (build 32). Since build 33 hitches get no thread dump by default (`diagnostics.hitchDumps`), and `hitch over` ends with `dumped: ...` or `not dumped (...)`. Since build 33 the watchdog also samples the game's last frame time at each 100 ms poll (no work on the game thread) and logs one `frames:` line per match (since build 34 a match is the match server's World, from its creation until you leave it, and its line comes when you leave it, the last match's too; the menu after it gets an `after match N` line): samples, mean, longest, and the share over 10.0, 13.3, 20.0 and 40.0 ms (1.2 times the frame time of 120, 90, 60 and 30 FPS, so that on-time frames whose time jitters a little are not counted; the game's frame time may itself be smoothed by the engine); the `[status]` lines show the current match's. These are samples (about one frame in 6-12), not every frame. Since build 34 the watchdog also reads the phone's thermal status (`none`, `light`, `moderate`, `severe`, ...; Android 10 and later, and its headroom on Android 11 and later) and the CPU frequency of each cluster (when the system lets the game read them) every 5 s: the `[status]` lines have a `device: thermal ..., cpu MHz now of most` part, each `HITCH` snapshot a `device:` line, and each `frames:` line the thermal status at the start and the end of the match, the highest, and the CPUs' mean and lowest MHz. One `[watchdog] device: ...` line at the start says what could be read. Since build 39: the watchdog no longer stays paused for up to 45 s after the MCVS Encore page closes (it resumes when a match begins, or when the game has run for 3 s with the page's browser closed: `[watchdog] resumed: the page's pause ended early, ...`); a `frames:` line says when the watchdog was paused for part of its match; the frame lines name the FPS cap (`fps cap 120`) with the share of frames late against it, and say `(100.0 ms looks like a cap on the engine's frame time (inferred, not checked) ...)` when the longest is 100.0 ms (the cap is inferred from the logs: it would be in the native engine, which was not checked); the `[status]` lines' frames part counts since the previous status line (as their CPU part); and the status line comes every minute during a match (every 10 minutes in the menus after the first 10). |
-| `diagnostics.threadDump` | `true` | When the game has not responded for 15 s (and again at 180 s), write where every thread is (managed and native stacks) to the log and `logs/threaddump-*.txt`. Since build 33 only these STALL dumps; hitches have `diagnostics.hitchDumps`. |
-| `diagnostics.hitchDumps` | `0` | Build 33: the first N hitches of a start (after the first match began) get a thread dump: Mono's managed dump (every thread in `logs/threaddump-hitch-*.txt`, at least 5 s apart; it pauses every managed thread, the game included, while it runs) or else the game thread's native stacks, the two kinds counted together. 0 (the default) takes none: a dump runs during the hitch it describes and can make it longer. The diagnostics mode uses at least 3. Android only. Each dump's header lines say how many ms into the capture they were written and the garbage collections meanwhile. |
+| `diagnostics.threadDump` | `true` | When the game has not responded for 15 s (and again at 180 s), write where every thread is (managed and native stacks) to the log and `logs/threaddump-*.txt`. Since build 33 only these STALL dumps; hitches have `diagnostics.hitchDumps`. Since build 40 the file names are in UTC, like the log's times (`threaddump-20261219-130622Z.txt`). |
+| `diagnostics.hitchDumps` | `0` | Build 33: the first N hitches of a start (after the first match began) get a thread dump: Mono's managed dump (every thread in `logs/threaddump-hitch-*.txt`, at least 5 s apart; it pauses every managed thread, the game included, while it runs) or else the game thread's native stacks, the two kinds counted together. 0 (the default) takes none: a dump runs during the hitch it describes and can make it longer. The diagnostics mode uses at least 3. Android only. Each dump's header lines say how many ms into the capture they were written and the garbage collections meanwhile. Since build 40 the dump files' names are in UTC, like the log's times (`threaddump-hitch-20261219-130622Z.txt`), and a line after a dump that began inside a bot spawn says where the spawn ended against Mono's dump (before it began, while it ran, or after it finished). |
 | `diagnostics.publicLogCopy` | `true` | Copies of the logs in Downloads > MCVS-Offline (Android 11+). |
 
 ### args.txt

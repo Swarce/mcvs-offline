@@ -270,6 +270,8 @@ namespace Gameloft.Engine
             public List<string> LastSeen = new List<string>();        // the snapshot TablesLoaded saw last (watching databases)
             public List<int> Seen = new List<int>();
             public List<string> Errors = new List<string>();
+            public List<string> Prints = new List<string>();          // build 40: each database's CRM fingerprint (the test's own hash)
+            public List<string> Edited = new List<string>();          // ... after one cell of its first CRM table was changed
             public int Reads, Applies = -1, Batches = -1, Refused = -1, NewDatabases = -1;
             public List<string> Lines;
             public Variant Variant;
@@ -281,12 +283,15 @@ namespace Gameloft.Engine
         /// record its rows, which handler's object its Changer is, the handler calls, TablesLoaded's last snapshot and any error.
         /// </summary>
         private BatchRun RunBatch(string refs, Images images, Variant variant, string file, int bots,
-                                  Func<Engine, Dictionary<string, object>, List<string>, List<object>> make, Action<Engine, GameContext> before = null)
+                                  Func<Engine, Dictionary<string, object>, List<string>, List<object>> make, Action<Engine, GameContext> before = null,
+                                  bool indexed = false, bool edit = false)
         {
             var run = new BatchRun { Variant = variant };
             using (GameContext game = Context(refs, images, variant))
             {
                 var e = new Engine(game, variant);
+                // Build 40: the index too (the switch of the batch stays the variant's).
+                if (indexed && e.Hooks != null) e.Hooks.GetMethod("ConfigureCrmSpeedups").Invoke(null, new object[] { variant == Variant.On, true });
                 before?.Invoke(e, game);
                 for (int b = 1; b <= bots; b++)
                 {
@@ -318,6 +323,18 @@ namespace Gameloft.Engine
                     run.Calls.Add(string.Join(",", e.Calls));
                     run.Seen.Add(seen.Count);
                     run.LastSeen.Add(seen.Count == 0 ? null : seen[seen.Count - 1]);
+                    // Build 40: the CRM fingerprint of the final rows (this test's McvsOffline.GameDataHooks, by reflection on the engine's
+                    // objects, so also for the shipped engine), and with edit one cell of the first named table changed.
+                    run.Prints.Add(McvsOffline.GameDataHooks.CrmFingerprint(database).Text);
+                    if (edit)
+                    {
+                        IList named = (IList)e.ChangerType.GetProperty("TableChangers").GetValue(current);
+                        string first = (string)named[0].GetType().GetProperty("TableName").GetValue(named[0]);
+                        object table = ((IDictionary)e.Tables.GetValue(database))[first];
+                        object[][] rows = (object[][])e.Table.GetField("Rows").GetValue(table);
+                        rows[rows.Length - 1][rows[rows.Length - 1].Length - 1] = "an edited cell";
+                        run.Edited.Add(McvsOffline.GameDataHooks.CrmFingerprint(database).Text);
+                    }
                 }
                 run.Reads = (int)game.Get("Gameloft.Engine").GetType("Gameloft.Engine.AssetStream", true).GetField(RealHitchPatchTests.ReadsField, All).GetValue(null);
                 run.Applies = e.Count("CrmApplyCount");
@@ -491,6 +508,51 @@ namespace Gameloft.Engine
             Assert.Equal(2, onA.Lines.Count(l => l.Contains("ended early (a changer with a GamepadAimAssist table")));
         }
 
+        /// <summary>
+        /// Build 40: the CRM fingerprint of a new per-user database's final rows (taken by the patched <c>RaiseLoaded</c>'s Loaded
+        /// hook after the handlers, and by this test's own copy of the hash on the shipped engine) is the same with the batch and the
+        /// index on or off, and the shipped engine's; another final changer or one changed cell gives another one. The hook's line
+        /// (outside a bot room) carries the same value.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TheCrmFingerprintIsTheSameWithTheBatchAndTheIndexOnOrOffAndDiffersWithACell(bool pc)
+        {
+            string refs = Folder(pc);
+            if (refs == null) return;
+            Images images = Build(refs, pc);
+            string file = NewFile("crm-print");
+            BatchRun shipped = RunBatch(refs, images, Variant.Shipped, file, 3, SpawnHandlers, edit: true);
+            Assert.Single(shipped.Prints.Distinct());   // the three databases have the same final rows
+            var others = new List<Tuple<string, BatchRun>>
+            {
+                Tuple.Create("batch off, index off", RunBatch(refs, images, Variant.Off, file, 3, SpawnHandlers)),
+                Tuple.Create("batch off, index on", RunBatch(refs, images, Variant.Off, file, 3, SpawnHandlers, indexed: true)),
+                Tuple.Create("batch on, index off", RunBatch(refs, images, Variant.On, file, 3, SpawnHandlers)),
+                Tuple.Create("batch on, index on", RunBatch(refs, images, Variant.On, file, 3, SpawnHandlers, indexed: true)),
+                Tuple.Create("no server", RunBatch(refs, images, Variant.NoServer, file, 3, SpawnHandlers)),
+            };
+            foreach (var other in others)
+            {
+                AssertSame(shipped, other.Item2, other.Item1);
+                Assert.Equal(shipped.Prints, other.Item2.Prints);
+                if (other.Item2.Variant == Variant.NoServer) continue;
+                // The hook's own lines: one per database, after its handlers, with the same value.
+                List<string> printLines = other.Item2.Lines.Where(l => l.Contains(": CRM fingerprint ")).ToList();
+                foreach (string l in printLines) output.WriteLine(other.Item1 + ": " + l);
+                Assert.Equal(3, printLines.Count);
+                Assert.All(printLines, l => Assert.Contains(": CRM fingerprint " + shipped.Prints[0] + " after its load (a new per-user database outside a bot room, " +
+                                                            "before the first one: the player's at the start; 3 CRM tables of 2, 7 rows, 19 cells hashed, 1 named table missing; ", l));
+            }
+            // Another final changer (B: one value differs), and one changed cell: other fingerprints.
+            Func<Engine, Dictionary<string, object>, List<string>, List<object>> endsWithB = (e, c, seen) =>
+                new List<object> { e.Look("h1", c["E"]), e.Look("h2", c["A"]), e.Look("h3", c["B"]) };
+            BatchRun b = RunBatch(refs, images, Variant.On, file, 1, endsWithB, indexed: true);
+            Assert.NotEqual(shipped.Prints[0], b.Prints[0]);
+            Assert.All(shipped.Edited, x => Assert.NotEqual(shipped.Prints[0], x));
+        }
+
         // ------------------------------------------------------------------------------------------------ the indexed lookup
 
         private static readonly object[] KeyPool = { "a", "b", "", "1", "2", "1.5", "True", "zz", 1L, 2L, 1.5, 2.0, true, "A" };
@@ -660,7 +722,14 @@ namespace Gameloft.Engine
                 Assert.DoesNotContain(table, i => i.Operand is MethodReference m && m.Name == "GetRowByFieldValue");
                 // The helper's RowFor falls back to the game's GetRowByFieldValue<string>; every hook goes through the latch.
                 Assert.Contains(helper.Methods.Single(m => m.Name == "RowFor").Body.Instructions, i => i.Operand is GenericInstanceMethod g && g.Name == "GetRowByFieldValue");
-                foreach (string name in new[] { "BatchBegin", "BatchEnd", "ApplyBegin", "ApplyEnd", "TableApplyBegin", "Scanned", "RowFor" })
+                // Build 40: RaiseLoaded ends both its paths with "ldloc.0; call Loaded; ret" (the database's final rows, its CRM fingerprint).
+                var raiseIl = helper.Methods.Single(m => m.Name == "RaiseLoaded").Body.Instructions;
+                List<Instruction> loadedCalls = raiseIl.Where(i => i.OpCode == OpCodes.Call && ((MethodReference)i.Operand).Name == "Loaded").ToList();
+                Assert.Equal(2, loadedCalls.Count);
+                Assert.All(loadedCalls, i => Assert.True(i.Previous.OpCode == OpCodes.Ldloc_0 && i.Next.OpCode == OpCodes.Ret));
+                Assert.Equal(2, raiseIl.Count(i => i.OpCode == OpCodes.Ret));
+                Assert.Equal("Loaded", ((MethodReference)raiseIl.Last(i => i.Operand is MethodReference m && m.Name == "Invoke").Next.Next.Operand).Name);
+                foreach (string name in new[] { "BatchBegin", "BatchEnd", "ApplyBegin", "ApplyEnd", "TableApplyBegin", "Scanned", "RowFor", "Loaded" })
                     Assert.Contains(helper.Methods.Single(m => m.Name == name).Body.Instructions, i => i.OpCode == OpCodes.Stsfld && ((FieldReference)i.Operand).Name == "hooksMissing");
                 Assert.Contains(database.Methods.Single(m => m.Name == "McvsFlushBatch").Body.Instructions, i => i.Operand is MethodReference m && m.Name == "OnTableLoaded");
             }

@@ -104,6 +104,7 @@ namespace McvsOffline.Embedded.Diagnostics
         private int armedHitches;
         private int longestHitchMs;
         private int earlyLines;                // watchdog thread only
+        private volatile int earlyLinesDropped;   // build 40: early hitches past EarlyHitchLines (their lines not written), written by the watchdog thread
         private int managedHitchDumps;         // watchdog thread only
         private int lastManagedHitchDump;      // watchdog thread only: Environment.TickCount of the last one
         private string hitchDumped;            // watchdog thread only: what the open hitch got ("dumped: a native thread dump", ...)
@@ -137,7 +138,13 @@ namespace McvsOffline.Embedded.Diagnostics
         private int leaseBackgroundSince;      // watchdog thread only: when that poll first saw it (Environment.TickCount)
         private int leaseBackgroundMs;         // watchdog thread only: background time during the lease that already ended (back before it ended)
         private int leaseBackgrounds;          // watchdog thread only: times the game went to the background during the lease
+        private int leaseBackgroundBeforeMs = -1;  // watchdog thread only (build 40): the background the lease began in started this long before it (-1: none)
         private bool afterLease;               // watchdog thread only (build 38 review): the lease ended less than LeaseGraceMs ago
+        // Watchdog thread only (build 40 review): a background still set when a lease ended behind the open in-game browser, or the one
+        // carried into the lease and still set: its line waits for the grace (pendingSince: its start; pendingBeforeMs: how long before
+        // the lease it began, -1: during it).
+        private bool pendingBackground;
+        private int pendingSince, pendingBeforeMs = -1;
         private int leaseEndedAt;              // watchdog thread only: when (Environment.TickCount)
         private int pauseGrantedAt;            // under pauseGate (build 39): Environment.TickCount of the last PauseFor grant
         private int leasePeriod = -1;          // watchdog thread only (build 39): the match period when the pause began
@@ -419,7 +426,9 @@ namespace McvsOffline.Embedded.Diagnostics
             string hitchText = HitchMs > 0
                 ? ", " + hitches.ToString(CultureInfo.InvariantCulture) + (hitches == 1 ? " hitch of " : " hitches of ") + HitchMs.ToString(CultureInfo.InvariantCulture) +
                   " ms or more (" + (hitchOpen ? "1 in progress, its length not counted yet; " : "") +
-                  (beforeArmed > 0 ? beforeArmed.ToString(CultureInfo.InvariantCulture) + " before the probe was armed; " : "") +
+                  (beforeArmed > 0 ? beforeArmed.ToString(CultureInfo.InvariantCulture) + " before the probe was armed" +
+                                     (earlyLinesDropped > 0 ? " (" + McvsOffline.Embedded.LogWords.Count(earlyLinesDropped, "line") + " of them not written: at most " +
+                                                             EarlyHitchLines.ToString(CultureInfo.InvariantCulture) + " per start)" : "") + "; " : "") +
                   "longest " + longestHitchMs.ToString(CultureInfo.InvariantCulture) + " ms)"
                 : "";
             string frames = statusLine ? TakeFrameWindow()
@@ -578,6 +587,27 @@ namespace McvsOffline.Embedded.Diagnostics
                             leaseBackground = false;
                             leaseBackgroundMs = 0;
                             leaseBackgrounds = 0;
+                            leaseBackgroundBeforeMs = -1;
+                            if (pendingBackground)
+                            {
+                                // Build 40 review: a background whose line waited for the grace, and a new pause began first: carried on.
+                                pendingBackground = false;
+                                leaseBackground = true;
+                                leaseBackgroundSince = pendingSince;
+                                leaseBackgrounds = 1;
+                                leaseBackgroundBeforeMs = Math.Max(0, unchecked(pausedNow - pendingSince));
+                            }
+                            else if (wentToBackground)
+                            {
+                                // Build 40 (the tester's build-39 report, 6.2: "background for 0.1 s … back before the pause ended" and
+                                // "back from the background after 25.1 s" in the same millisecond): a background that began before this
+                                // pause is carried into the lease's own count, from its real start, and ends with the lease's one line.
+                                wentToBackground = false;
+                                leaseBackground = true;
+                                leaseBackgroundSince = backgroundSince;
+                                leaseBackgrounds = 1;
+                                leaseBackgroundBeforeMs = Math.Max(0, unchecked(pausedNow - backgroundSince));
+                            }
                             afterLease = false;
                             leasePeriod = ReadPeriod();
                             leaseTotal = ReadTotal(app);
@@ -643,7 +673,20 @@ namespace McvsOffline.Embedded.Diagnostics
                     bool sinceLease = false;
                     if (afterLease)
                     {
-                        if (!background) afterLease = false;
+                        if (!background)
+                        {
+                            afterLease = false;
+                            if (pendingBackground)
+                            {
+                                // Build 40 review: back within the grace; when exactly is not known (the browser was open, or the
+                                // activity resumed just after the pause): one line, with the upper bound.
+                                pendingBackground = false;
+                                Note("[watchdog] the game was in the background from " +
+                                     (pendingBeforeMs >= 0 ? Seconds(pendingBeforeMs) + " s before the page's pause began" : "during the page's pause") +
+                                     " until at most " + Seconds(unchecked(now - leaseEndedAt)) + " s after it ended (at most " + Seconds(unchecked(now - pendingSince)) +
+                                     " s; the in-game browser was open or the game's activity resumed after the pause, so its return was not seen)");
+                            }
+                        }
                         else if (unchecked(now - leaseEndedAt) >= LeaseGraceMs)
                         {
                             afterLease = false;
@@ -658,7 +701,18 @@ namespace McvsOffline.Embedded.Diagnostics
                         {
                             wentToBackground = true;
                             backgroundSince = sinceLease ? leaseEndedAt : now;
-                            if (sinceLease)
+                            if (sinceLease && pendingBackground)
+                            {
+                                // Build 40 review: the background whose line waited for the grace is still there: one line from its
+                                // real start, then "back from the background after N s" at the return.
+                                pendingBackground = false;
+                                backgroundSince = pendingSince;
+                                Note("[watchdog] the game went to the background " +
+                                     (pendingBeforeMs >= 0 ? Seconds(pendingBeforeMs) + " s before the page's pause began" : "during the page's pause") +
+                                     " (" + Seconds(unchecked(now - pendingSince)) + " s ago) and is still there " + Seconds(unchecked(now - leaseEndedAt)) +
+                                     " s after the pause ended");
+                            }
+                            else if (sinceLease)
                             {
                                 Note("[watchdog] the game is still in the background " +
                                      (unchecked(now - leaseEndedAt) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) +
@@ -820,7 +874,11 @@ namespace McvsOffline.Embedded.Diagnostics
             if (stood > longestHitchMs) longestHitchMs = stood;
             if (!hitchReported)
             {
-                if (earlyLines >= EarlyHitchLines) return;
+                if (earlyLines >= EarlyHitchLines)
+                {
+                    if (EarlyHitchLines > 0) earlyLinesDropped++;   // build 40 (report 6.4): on the status line (0: the lines are off, no limit)
+                    return;
+                }
                 earlyLines++;
                 Note("[watchdog] hitch before the probe was armed: " + (background ? "the game went to the background after " : "the frame clock stood about ") +
                      stood.ToString(CultureInfo.InvariantCulture) + " ms, until now (early hitch " + hitches.ToString(CultureInfo.InvariantCulture) +
@@ -991,21 +1049,51 @@ namespace McvsOffline.Embedded.Diagnostics
         /// </summary>
         private void EndLeaseBackground(object app, int now)
         {
-            if (!IsBrowserOpen()) TrackLeaseBackground(app, now);
-            if (leaseBackground)
+            bool browserOpen = IsBrowserOpen();
+            if (!browserOpen) TrackLeaseBackground(app, now);
+            pendingBackground = false;
+            if (leaseBackground && (browserOpen || (leaseBackgroundBeforeMs >= 0 && leaseBackgrounds == 1)))
+            {
+                // Build 40 review: behind the open in-game browser the flag is the browser's own pause, and a carried background still
+                // set may be the activity resuming a moment after the pause: the line waits for LeaseGraceMs (the build-38 grace), then
+                // says "still there" (from the background's real start) or "back … at most N s after it ended".
+                pendingBackground = true;
+                pendingSince = leaseBackgroundSince;
+                pendingBeforeMs = leaseBackgrounds == 1 ? leaseBackgroundBeforeMs : -1;
+                leaseBackground = false;
+                wentToBackground = false;
+            }
+            else if (leaseBackground)
             {
                 inBackground = true;
                 wentToBackground = true;
                 backgroundSince = leaseBackgroundSince;
-                Note("[watchdog] the game went to the background during the page's pause " +
-                     (unchecked(now - leaseBackgroundSince) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) +
-                     " s ago and is still there now that the pause ended");
+                if (leaseBackgroundBeforeMs >= 0 && leaseBackgrounds == 1)
+                {
+                    Note("[watchdog] the game went to the background " + Seconds(leaseBackgroundBeforeMs) + " s before the page's pause began (" +
+                         Seconds(unchecked(now - leaseBackgroundSince)) + " s ago) and is still there now that the pause ended");
+                }
+                else
+                {
+                    Note("[watchdog] the game went to the background during the page's pause " + Seconds(unchecked(now - leaseBackgroundSince)) +
+                         " s ago and is still there now that the pause ended" + BeforePart());
+                }
             }
             else if (leaseBackgrounds > 0)
             {
-                Note("[watchdog] the game was in the background for " + (leaseBackgroundMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) +
-                     " s during the page's pause (" + leaseBackgrounds.ToString(CultureInfo.InvariantCulture) +
-                     (leaseBackgrounds == 1 ? " time" : " times") + "; back before the pause ended)");
+                if (leaseBackgroundBeforeMs >= 0)
+                {
+                    // Build 40: one line for a background that began before the pause and ended during it (with any later ones).
+                    Note("[watchdog] the game was in the background for " + Seconds(leaseBackgroundMs) + " s, from " + Seconds(leaseBackgroundBeforeMs) +
+                         " s before the page's pause began (" + leaseBackgrounds.ToString(CultureInfo.InvariantCulture) +
+                         (leaseBackgrounds == 1 ? " time" : " times") + "; back before the pause ended)");
+                }
+                else
+                {
+                    Note("[watchdog] the game was in the background for " + Seconds(leaseBackgroundMs) +
+                         " s during the page's pause (" + leaseBackgrounds.ToString(CultureInfo.InvariantCulture) +
+                         (leaseBackgrounds == 1 ? " time" : " times") + "; back before the pause ended)");
+                }
             }
             if (!leaseBackground && !wentToBackground)
             {
@@ -1018,6 +1106,19 @@ namespace McvsOffline.Embedded.Diagnostics
             leaseBackground = false;
             leaseBackgroundMs = 0;
             leaseBackgrounds = 0;
+            leaseBackgroundBeforeMs = -1;
+        }
+
+        /// <summary>Build 40: " (the first of 2 backgrounds began 12.3 s before the pause)" when the lease began in a background, or "".</summary>
+        private string BeforePart()
+        {
+            return leaseBackgroundBeforeMs < 0 ? "" : " (the first of " + leaseBackgrounds.ToString(CultureInfo.InvariantCulture) +
+                   " backgrounds began " + Seconds(leaseBackgroundBeforeMs) + " s before the pause)";
+        }
+
+        private static string Seconds(int ms)
+        {
+            return (ms / 1000.0).ToString("0.0", CultureInfo.InvariantCulture);
         }
 
         /// <summary>Build 35: a pause began (<see cref="Paused"/>). Never throws.</summary>
@@ -1224,15 +1325,18 @@ namespace McvsOffline.Embedded.Diagnostics
         /// One frame-time histogram (build 33; build 39: a class, for the match period's line and the status window, with the late share
         /// against the FPS cap and the gate-wait split of item 7).
         /// </summary>
-        private sealed class FrameStats
+        internal sealed class FrameStats
         {
             public int Samples;
             public double SumMs;
             public double MaxMs;
             public readonly int[] Over = new int[4];   // samples over FrameLimitsMs[i]
             public int CapSamples, CapLate;            // samples with a known cap, and those over 1.2 times its frame time
-            public int WaitSamples, WaitLate;          // samples after a poll with a game-thread gate wait of 1 ms or more, late vs the cap
-            public int NoWaitSamples, NoWaitLate;      // samples after a poll without one
+            public int WaitSamples, WaitLate;          // cap-known samples after a poll with a game-thread gate wait of 1 ms or more, late vs the cap
+            public int NoWaitSamples, NoWaitLate;      // cap-known samples after a poll without one
+            // Build 40 (the tester's build-39 report, 6.1: the split mixed the cap with the 13.3 ms fallback): the same split for the
+            // samples taken while the cap was not known, judged against 13.3 ms; printed only when no sample knew the cap.
+            public int FbWaitSamples, FbWaitLate, FbNoWaitSamples, FbNoWaitLate;
 
             public void Add(double dtMs, double capLimitMs, int wait)
             {
@@ -1250,21 +1354,35 @@ namespace McvsOffline.Embedded.Diagnostics
                     CapSamples++;
                     if (late) CapLate++;
                 }
-                if (wait == 1)
+                if (capLimitMs > 0)
                 {
-                    WaitSamples++;
-                    if (late) WaitLate++;
+                    if (wait == 1)
+                    {
+                        WaitSamples++;
+                        if (late) WaitLate++;
+                    }
+                    else if (wait == 0)
+                    {
+                        NoWaitSamples++;
+                        if (late) NoWaitLate++;
+                    }
+                }
+                else if (wait == 1)
+                {
+                    FbWaitSamples++;
+                    if (late) FbWaitLate++;
                 }
                 else if (wait == 0)
                 {
-                    NoWaitSamples++;
-                    if (late) NoWaitLate++;
+                    FbNoWaitSamples++;
+                    if (late) FbNoWaitLate++;
                 }
             }
 
             public void Clear()
             {
                 Samples = CapSamples = CapLate = WaitSamples = WaitLate = NoWaitSamples = NoWaitLate = 0;
+                FbWaitSamples = FbWaitLate = FbNoWaitSamples = FbNoWaitLate = 0;
                 SumMs = MaxMs = 0;
                 for (int i = 0; i < Over.Length; i++) Over[i] = 0;
             }
@@ -1275,6 +1393,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 {
                     Samples = Samples, SumMs = SumMs, MaxMs = MaxMs, CapSamples = CapSamples, CapLate = CapLate,
                     WaitSamples = WaitSamples, WaitLate = WaitLate, NoWaitSamples = NoWaitSamples, NoWaitLate = NoWaitLate,
+                    FbWaitSamples = FbWaitSamples, FbWaitLate = FbWaitLate, FbNoWaitSamples = FbNoWaitSamples, FbNoWaitLate = FbNoWaitLate,
                 };
                 Array.Copy(Over, c.Over, Over.Length);
                 return c;
@@ -1307,18 +1426,36 @@ namespace McvsOffline.Embedded.Diagnostics
                           .Append(CapLate.ToString(CultureInfo.InvariantCulture)).Append(" of ").Append(CapSamples.ToString(CultureInfo.InvariantCulture)).Append(')');
                     }
                 }
-                if (WaitSamples + NoWaitSamples > 0)
+                // Build 40 (the tester's build-39 report, 6.1): the split counts the samples that knew the cap (its counts add up to the
+                // cap's "of N", but for polls whose wait was not known), and names the ones before the cap was known; without any
+                // sample that knew it, the split of all samples against the 13.3 ms fallback, named as such.
+                int fallback = FbWaitSamples + FbNoWaitSamples;
+                if (CapSamples > 0 && WaitSamples + NoWaitSamples > 0)
                 {
-                    string limit = CapSamples > 0 ? "the cap" : "13.3 ms";
-                    sb.Append("; game-thread gate waits of 1 ms or more (per ").Append(HitchPollMs.ToString(CultureInfo.InvariantCulture))
-                      .Append(" ms poll, not per frame): ").Append(WaitSamples.ToString(CultureInfo.InvariantCulture))
-                      .Append(" samples after a poll with one, late vs ").Append(limit).Append(' ').Append(Percent(WaitLate, WaitSamples))
-                      .Append("; ").Append(NoWaitSamples.ToString(CultureInfo.InvariantCulture)).Append(" without, late ")
-                      .Append(Percent(NoWaitLate, NoWaitSamples));
+                    AppendSplit(sb, "the cap", WaitSamples, WaitLate, NoWaitSamples, NoWaitLate);
+                    if (fallback > 0)
+                    {
+                        sb.Append(" (").Append(fallback.ToString(CultureInfo.InvariantCulture))
+                          .Append(fallback == 1 ? " sample" : " samples").Append(" before the cap was known not in the split)");
+                    }
+                }
+                else if (CapSamples <= 0 && fallback > 0)
+                {
+                    AppendSplit(sb, "13.3 ms (1.2 times 90 FPS, used without a known cap)", FbWaitSamples, FbWaitLate, FbNoWaitSamples, FbNoWaitLate);
                 }
                 sb.Append("; ").Append(hitchCount.ToString(CultureInfo.InvariantCulture)).Append(hitchCount == 1 ? " hitch" : " hitches")
                   .Append(" of ").Append(hitchMs.ToString(CultureInfo.InvariantCulture)).Append(" ms or more");
                 return sb.ToString();
+            }
+
+            private static void AppendSplit(StringBuilder sb, string limit, int wait, int waitLate, int noWait, int noWaitLate)
+            {
+                sb.Append("; game-thread gate waits of 1 ms or more (per ").Append(HitchPollMs.ToString(CultureInfo.InvariantCulture))
+                  .Append(" ms poll, not per frame): ").Append(wait.ToString(CultureInfo.InvariantCulture))
+                  .Append(wait == 1 ? " sample" : " samples").Append(" after a poll with one, late vs ").Append(limit).Append(' ')
+                  .Append(Percent(waitLate, wait))
+                  .Append("; ").Append(noWait.ToString(CultureInfo.InvariantCulture)).Append(" without, late ")
+                  .Append(Percent(noWaitLate, noWait));
             }
 
             private static string Percent(int part, int whole)

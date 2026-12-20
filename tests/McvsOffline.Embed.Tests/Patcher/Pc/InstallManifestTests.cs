@@ -53,6 +53,29 @@ namespace McvsOffline.Embed.Tests.Patcher.Pc
             Assert.Equal("a note with \"quotes\", a back\\slash and ü", back.Notes.Single());
         }
 
+        /// <summary>
+        /// Build 40: install.json carries "1.10.0+40" as the installer's version and the server's, and "40" as serverBuild. One of
+        /// build 39 ("39" in all three) and one of build 36 or older ("0.1.0", "0.1.0-dev") read as before, and the status line
+        /// names their versions as people read them (build 39 with its version, 1.9.0).
+        /// </summary>
+        [Theory]
+        [InlineData("1.10.0+40", "1.10.0+40", "40", "1.10.0 (build 40)")]
+        [InlineData("39", "39", "39", "1.9.0 (build 39)")]
+        [InlineData("0.1.0", "0.1.0-dev", "13", "0.1.0")]
+        public void ManifestsOfEveryVersionSchemeRead(string installer, string server, string serverBuild, string shown)
+        {
+            InstallManifest m = Sample();
+            m.InstallerVersion = installer;
+            m.ServerBuild = serverBuild;
+            m.FindWritten("McvsOffline/bin/McvsOffline.Server.dll").ServerVersion = server;
+            InstallManifest back = InstallManifest.Parse(m.ToJson());
+            Assert.Equal(installer, back.InstallerVersion);
+            Assert.Equal(serverBuild, back.ServerBuild);
+            Assert.Equal(server, back.FindWritten("McvsOffline/bin/McvsOffline.Server.dll").ServerVersion);
+            Assert.Equal(new Version(0, 0, 0, 0), back.FindWritten("McvsOffline/bin/McvsOffline.Server.dll").Version);   // the assembly version never changes
+            Assert.Equal(shown, PcReportText.VersionText(back.InstallerVersion));
+        }
+
         [Fact]
         public void KeysAreInTheDesignsOrderAndTheBytesHaveNoBom()
         {

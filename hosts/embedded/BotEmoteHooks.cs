@@ -1585,14 +1585,14 @@ namespace McvsOffline
                     sent += n;
                     counts[e] = (int)Math.Min(n, 0x7fffffff);
                 }
-                sb.Append("bot emotes: ").Append(matchesClosed.ToString(CultureInfo.InvariantCulture)).Append(" matches ended, sent ").Append(sent.ToString(CultureInfo.InvariantCulture));
+                sb.Append("bot emotes: ").Append(matchesClosed.ToString(CultureInfo.InvariantCulture) + (matchesClosed == 1 ? " match" : " matches")).Append(" ended, sent ").Append(sent.ToString(CultureInfo.InvariantCulture));
                 AppendCounts(sb, counts);
                 // Build 38: only "sent" adds the match in progress; the other totals are the ended matches'.
                 if (current != null) sb.Append(" (this match included)");
                 sb.Append(", broadcast on the GS ").Append(totalBroadcast.ToString(CultureInfo.InvariantCulture)).Append(", seen on the player's World ")
                   .Append(totalSeen.ToString(CultureInfo.InvariantCulture)).Append(", suppressed ").Append(totalSuppressed.ToString(CultureInfo.InvariantCulture))
-                  .Append(" (ended matches); the player's World subscribed ").Append(seenHooks.ToString(CultureInfo.InvariantCulture))
-                  .Append(" times, client emote events outside a match ").Append(seenOutsideMatch.ToString(CultureInfo.InvariantCulture))
+                  .Append(" (ended matches); the player's World subscribed ").Append(seenHooks.ToString(CultureInfo.InvariantCulture) + (seenHooks == 1 ? " time" : " times"))
+                  .Append(", client emote events outside a match ").Append(seenOutsideMatch.ToString(CultureInfo.InvariantCulture))
                   .Append(", client BT_Root first ticks ").Append(clientRootTicks.ToString(CultureInfo.InvariantCulture)).Append("; ").Append(settings);
                 return sb.ToString();
             }

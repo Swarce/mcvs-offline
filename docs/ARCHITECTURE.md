@@ -161,8 +161,14 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   notes whether the game would have reloaded, without the reload; in a finally `Database.McvsFlushBatch` (new) applies the
   last changer once (`OnTableLoaded(null)` on the new database's untouched file rows, which raises `TablesLoaded`). A
   changer with a table named like `GamepadAimAssist` (the PC build's `Database.ApplyCRMTableChanges` sets a global flag from
-  such a table) first applies what is pending and ends the batch. Settings both false by default (an A/B; not members of
-  Faster match start; the diagnostics mode does not touch them). Log: the `bots: CloseRoom` line's `CRM applies N full (…;
+  such a table) first applies what is pending and ends the batch. Settings both false by default in build 39 (an A/B; not
+  members of Faster match start; the diagnostics mode does not touch them); since build 40 true on Android and false on PC
+  (`SettingsSchema.ForPlatform`/`DefaultFor`, the host's `AddEmbeddedDefaults` writes the platform's value; on Android a stored
+  false without `embedded.crm.defaultsVersion` is turned on once). Build 40: `RaiseLoaded` ends both its paths with
+  `McvsCrmTables.Loaded(database)` (`GameDataHooks.CrmDatabaseLoaded`): a deterministic hash of the new database's final CRM
+  tables (the ones its final `Changer` names: names, fields, row counts, cells in order; and the table count), one line per
+  database outside a bot room (the player's), the bots' (on the `bots: CloseRoom` line, per kind with how many bots share
+  each fingerprint) only in the diagnostics mode, a status part `crm fingerprints: …`. Log: the `bots: CloseRoom` line's `CRM applies N full (…;
   cells, rows walked, cells by index), changer sets …, new per-user databases … (batched …, not batched …), per bot …`;
   `crm tables: <file>: a new per-user database's DatabaseLoaded handlers ran as one batch: …` or `… run one by one (not
   batched: <reason>)` (at most 20 per start); `crm tables: CloseRoom N: <n> lines not written (…); this room: …` when the
@@ -186,7 +192,7 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   `[game] templates: DefaultProfile.tx read in X ms (JSON A ms, nodes B ms); N objects of 8+ names indexed, the largest M names`,
   `templates: TObject.FromObject(GameObject) took X ms` (the save's writer), `templates: TObject.ToString("j") wrote N chars in
   X ms` (its text), and per profile save `[game] profile: save in the TS|GS|client World, for <the game methods on the stack>;
-  FromObject X ms; N ms after the previous one (...)` (the read line of a profile text ends with `; for <callers>`);
+  FromObject X ms; N ms after the previous one, from its FromObject's end to this one's (...)` (build 40: it names its anchors; the read line of a profile text ends with `; for <callers>`);
   status `templates: N read (...)`; a template read inside another on the same thread (a base template) is
   left out of the outer read's time and counted once. Second part (build 32): the writer `DefaultConverter.ConvertToTemplate`
   (`McvsConvertBegin`/`McvsConvertAdd`), `TNode.Copy` (`McvsCopyAdd`) and `TNode.MergeWith` (`McvsMergeFrom`) no longer scan a
@@ -607,11 +613,14 @@ the owner's "Liquid glass" look: glass header, navigation, Save bar and dialogs 
 game's landscape browser, a phone in portrait, a desktop), light and dark from the device, no browser storage. Its
 file check (build 37 part 3) treats a save made by the same process through the same `Settings` object (the game's
 PERFORMANCE page, the host; `Settings.LastSaveStamp`) as no conflict; 409 `file_changed` is for edits outside the process.
-Version (build 37): the build number is the version. `McvsVersion.Build` ("37") is also `McvsVersion.Current` (GET /,
-the `Server: McvsOffline/37` header, save bundles, the PC install manifest) and people see `McvsVersion.Display`, "MCVS
-Encore build 37" (the page, the start lines `MCVS Encore build 37 embedded host starting` and `MCVS Encore server build
-37, data directory …`, the PC kit); old "0.1.0-dev" labels are still read. Directory.Build.props keeps the assembly version 0.1.0 and
-carries the build as `McvsBuild`, the tools' informational version.
+Version (build 40, docs/RELEASING.md): Semantic Versioning 2.0.0 with build 29 as 1.0.0; build 40 is 1.10.0, the owner's
+"Use 1.10.0". `McvsVersion.Semantic` ("1.10.0") and `McvsVersion.Build` ("40") give `McvsVersion.Current`, "1.10.0+40" (GET /,
+the `Server: McvsOffline/1.10.0+40` header, the status API, save bundles, the PC install manifest), and people see
+`McvsVersion.Display`, "MCVS Encore 1.10.0 (build 40)" (the page, the start lines `MCVS Encore 1.10.0 (build 40) embedded host
+starting` and `MCVS Encore server 1.10.0 (build 40), data directory …`, the PC kit). Old labels are still read: "0.1.0-dev"
+(up to build 36) and the bare build number (builds 37 to 39). Directory.Build.props carries `McvsVersion` and `McvsBuild`
+(the tools' informational version "1.10.0+40", file version 1.10.0.40) and pins the tools' assembly version 0.1.0.0; the
+shipped server DLLs stay 0.0.0.0, which the patched game DLLs reference.
 Diagnostics (build 33, issue #21): `logging.fileLevel` defaults to `info` (a stored `debug` without the marker
 `logging.fileLevelVersion` becomes `info` once, `Settings.MigrateDefaults`); the embedded host's watchdog keeps its STALL
 reports, STALL thread dumps (`diagnostics.threadDump`), HITCH lines and a per-match frame-time histogram sampled from

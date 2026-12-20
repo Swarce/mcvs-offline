@@ -114,8 +114,11 @@ namespace McvsOffline.Embed.Tests.Embedded
                 });
                 pump.Start();
                 pump.Join();
-                SpinWait.SpinUntil(() => reports.Count(r => r.Contains("STALL")) >= 2, 10000);
-                List<string> stalls = reports.Where(r => r.Contains("STALL")).ToList();
+                // Build 40 review (a flake under load): a drain later than the first threshold gives a STALL before the game thread is
+                // known ("game thread: unknown"); only the stalls after it are the ones this test is about.
+                Func<string, bool> known = r => r.Contains("STALL") && !r.Contains("  game thread: unknown");
+                SpinWait.SpinUntil(() => reports.Count(known) >= 2, 10000);
+                List<string> stalls = reports.Where(known).ToList();
                 Assert.True(stalls.Count >= 2, string.Join("\n", reports));
                 Assert.Contains("  game thread " + watchdog.GameTid + ": Wait (UserRequest), cpu 10 ms\n", stalls[0]);
                 Assert.Contains("  threads by processor time since the last snapshot (game thread first):\n", stalls[0]);

@@ -60,12 +60,14 @@ namespace McvsOffline.PcKit.Tests
         }
 
         /// <summary>
-        /// Build 37: a new process's start line ends the stall it follows, whether it is the old "MCVS Encore 0.1.0-dev embedded host
-        /// starting" (up to build 36) or the new "MCVS Encore build 37 embedded host starting".
+        /// A new process's start line ends the stall it follows, whether it is the old "MCVS Encore 0.1.0-dev embedded host starting"
+        /// (up to build 36), "MCVS Encore build 37 embedded host starting" (builds 37 to 39) or "MCVS Encore 1.10.0 (build 40)
+        /// embedded host starting" (build 40 on).
         /// </summary>
         [Theory]
         [InlineData("2026-10-29T19:10:00.000Z INFO  [embedded] MCVS Encore 0.1.0-dev embedded host starting (platform windows, pid 999)")]
         [InlineData("2026-12-17T19:10:00.000Z INFO  [embedded] MCVS Encore build 37 embedded host starting (platform windows, pid 999)")]
+        [InlineData("2026-12-20T19:10:00.000Z INFO  [embedded] MCVS Encore 1.10.0 (build 40) embedded host starting (platform windows, pid 999)")]
         public void TheOldAndTheNewStartLinesBothEndAStall(string startLine)
         {
             using (var box = new KitSandbox())

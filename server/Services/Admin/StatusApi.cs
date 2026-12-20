@@ -44,9 +44,12 @@ namespace McvsOffline.Server.Services.Admin
             ServerContext context = api.Context;
             DateTime now = context.Clock.UtcNow;
             var body = new Dictionary<string, object>(StringComparer.Ordinal);
+            // Build 40: version "1.10.0+40" (the Semantic Version and the build number), semantic "1.10.0", build "40", and what
+            // people see, display "MCVS Encore 1.10.0 (build 40)". Builds 37 to 39 sent the bare number as version, older builds
+            // "0.1.0-dev"; neither sent semantic (a field only added).
             body["version"] = McvsVersion.Current;
+            body["semantic"] = McvsVersion.Semantic;
             body["build"] = McvsVersion.Build;
-            // Build 37: what people see ("MCVS Encore build 37"); version and build are the bare number since build 37.
             body["display"] = McvsVersion.Display;
 
             var server = new Dictionary<string, object>(StringComparer.Ordinal);
