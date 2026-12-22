@@ -14,7 +14,7 @@ No download: you turn your own copy of the game into the offline version on your
 ![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)
 ![Platform: Steam](https://img.shields.io/badge/platform-Steam%20(Windows)-1b2838?logo=steam&logoColor=white)
 ![Game: 1.17.32](https://img.shields.io/badge/game-1.17.32-555555)
-[![Release: 1.10.0](https://img.shields.io/badge/release-1.10.0%20(build%2040)-brightgreen)](CHANGELOG.md)
+[![Release: 1.10.1-rc.1](https://img.shields.io/badge/release-1.10.1--rc.1%20(build%2041)-brightgreen)](CHANGELOG.md)
 [![CI](https://github.com/Swarce/mcvs-offline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Swarce/mcvs-offline/actions/workflows/ci.yml)
 [![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-brightgreen)](LICENSE)
 
@@ -130,8 +130,8 @@ the shop, the MCVS Encore page and the HD textures. A few newer features are bui
 ## Versions
 
 MCVS Encore uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Build 29 was the 1.0 release, 1.0.0; the
-current version is **1.10.0 (build 40)**, not yet released. Every build handed to a device test also gets a build number,
-shown next to the version: "MCVS Encore 1.10.0 (build 40)". A new MAJOR version would mean that something you rely on
+current version is **1.10.1-rc.1 (build 41)**, a release candidate of a fix for 1.10.0, not yet released. Every build handed
+to a device test also gets a build number, shown next to the version: "MCVS Encore 1.10.1-rc.1 (build 41)". A new MAJOR version would mean that something you rely on
 breaks: an APK that cannot install over the previous one, saves or settings that no longer read, a setting removed
 without a migration, the settings page's API losing a field, or a PC kit that cannot install over or uninstall an older
 install. That has not happened since 1.0.0. Every version and what it changed: [CHANGELOG.md](CHANGELOG.md). The rules,
@@ -377,6 +377,9 @@ comparison on a phone (the bot spawn took about 510 ms instead of 890 ms, with n
 turned on once, and turning them off again stays. On PC they stay off and experimental. The log gets a short fingerprint of
 each new design database, and the fixes of the tester's build-39 log report. Every version since the first build is now in
 [CHANGELOG.md](CHANGELOG.md). Not tried on a phone or on Windows yet.
+Build 41 is version 1.10.1-rc.1 (in progress), log fixes only after a tester's build-40 logs: the slowest CRM apply of a
+match is shown with what came before it, and the fingerprints of design databases without server cells say that they only
+count tables. No setting or default changes. Not tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, GitHub Releases with the patcher and the PC kit, made from [CHANGELOG.md](CHANGELOG.md)).

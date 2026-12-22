@@ -17,13 +17,14 @@ namespace McvsOffline.Server.Core
     public static class McvsVersion
     {
         /// <summary>MAJOR.MINOR.PATCH, Directory.Build.props' McvsVersion (a test checks both).</summary>
-        public const string Core = "1.10.0";
+        public const string Core = "1.10.1";
 
         /// <summary>
-        /// The pre-release of a release candidate ("rc.1", which makes the version "1.11.0-rc.1"), Directory.Build.props'
-        /// McvsPrerelease; empty for a release. 1.10.0 (build 40) has none: the owner's "Use 1.10.0".
+        /// The pre-release of a release candidate ("rc.1", which makes the version "1.10.1-rc.1"), Directory.Build.props'
+        /// McvsPrerelease; empty for a release. 1.10.0 (build 40) had none: the owner's "Use 1.10.0". Build 41 is a fix build handed
+        /// out before its branch is merged: 1.10.1-rc.1 (docs/RELEASING.md).
         /// </summary>
-        public const string Prerelease = "";
+        public const string Prerelease = "rc.1";
 
         /// <summary>The Semantic Version: <see cref="Core"/>, and "-" and <see cref="Prerelease"/> for a release candidate.</summary>
         public const string Semantic = Prerelease == "" ? Core : Core + "-" + Prerelease;
@@ -32,7 +33,7 @@ namespace McvsOffline.Server.Core
         /// The build number (docs/STATUS.md "Build N"), bumped for every build handed to a device test, Directory.Build.props'
         /// McvsBuild (a test checks both).
         /// </summary>
-        public const string Build = "40";
+        public const string Build = "41";
 
         /// <summary>
         /// The machine version, "1.10.0+40" (GET /, the Server header, the status API's <c>version</c>, save bundles'
@@ -47,18 +48,21 @@ namespace McvsOffline.Server.Core
         /// <summary>The version label of old builds (0.1 up to build 36), as old saves, manifests and logs carry it.</summary>
         public const string LegacyVersion = "0.1.0-dev";
 
-        // The version of builds 1 to 39, which carried no Semantic Version (CHANGELOG.md, docs/RELEASING.md; a test checks both).
+        // The version of builds 1 to 39, which carried no Semantic Version, and of build 40, whose version is known from its build
+        // number alone where only that is stored (CHANGELOG.md, docs/RELEASING.md; a test checks both).
         private static readonly string[] OldBuilds =
         {
             null, "0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.6.1", "0.7.0", "0.8.0",
             "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.16.1", "0.17.0",
             "0.17.1", "0.18.0", "0.19.0", "0.20.0", "0.20.1", "0.21.0", "0.22.0", "0.23.0", "0.24.0", "1.0.0",
             "1.1.0", "1.1.1", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0",
+            "1.10.0",
         };
 
         /// <summary>
-        /// The version of an old build (1 to 39): "37" gives "1.7.0", "29" gives "1.0.0"; null for anything else (a later or unknown
-        /// build, not a number). Builds 40 and later carry their version themselves.
+        /// The version of an old build (1 to 40): "37" gives "1.7.0", "29" gives "1.0.0", "40" gives "1.10.0"; null for anything else
+        /// (a later or unknown build, not a number). Builds 40 and later carry their version themselves; build 40 is listed for the
+        /// places that store only a build number.
         /// </summary>
         public static string OfBuild(string build)
         {
@@ -68,8 +72,8 @@ namespace McvsOffline.Server.Core
         }
 
         /// <summary>
-        /// A build number as people read it: an old build with its version ("37" gives "1.7.0 (build 37)"), any other number as
-        /// "build 41".
+        /// A build number as people read it: an old build with its version ("37" gives "1.7.0 (build 37)", "40" gives "1.10.0 (build
+        /// 40)"), any other number as "build 42".
         /// </summary>
         public static string DescribeBuild(string build)
         {

@@ -138,7 +138,10 @@ What the patches do:
   restart: that stays. Faster match start and the diagnostics mode do not change them. Since build 40 the log also gets a
   short **CRM fingerprint** of each new design database at the start (and of each bot's, on the `bots: CloseRoom` line, in
   the diagnostics mode): a tester willing to help can play one session with both settings off and one with both on, on the
-  same map, with the diagnostics mode on, and send both logs; the fingerprints of each kind should be the same.
+  same map, with the diagnostics mode on, and send both logs; the fingerprints of each kind should be the same. Since build
+  41 a database without server cells (MCVS_Gameplay, MCVS_AI, MCVS_Notifications) says `table count only …, nothing to
+  compare`: its fingerprint counts only tables, so only MCVS_Meta and MCVS_System really compare content. The log also shows
+  the slowest CRM apply of each bot spawn, and gives an apply of 20 ms or more a line of its own; send those lines too.
 - **jsonnorm** (build 30): every save of a big profile (for example after `UNLOCKALL`) compared the old and the new profile
   four times in full on the game thread, which froze the game for a few seconds on the results screen, when you press Play
   and back in the menu. With the patch the game reuses what it already worked out for the same profile text.

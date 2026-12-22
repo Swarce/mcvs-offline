@@ -280,7 +280,7 @@ namespace McvsOffline.Embedded
                 sb.Append(MatchClock.Describe()).Append('\n');
                 sb.Append(GameHooks.DescribePhysics());
                 sb.Append('\n').Append(GameHooks.DescribeBots());
-                sb.Append('\n').Append(GameDataHooks.Describe());
+                sb.Append('\n').Append(GameDataHooks.DescribeStatus(statusLine));
                 sb.Append('\n').Append(BotMercHooks.Describe());
                 sb.Append('\n').Append(BotPersonaHooks.Describe());
                 sb.Append('\n').Append(BotEmoteHooks.Describe());

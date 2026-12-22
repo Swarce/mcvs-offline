@@ -432,14 +432,19 @@ namespace McvsOffline.Embed.Tests.Embedded
             Mark(BotSpawnPatch.MarkRoomEnd);
             string line = RoomLine();
             Assert.Contains("; CRM applies 4 full (", line);
-            Assert.Contains(" ms; 8 cells, 56 rows walked, 0 cells by index), changer sets applied 0 (0 other cells: the game reloads, 0 the same cells: kept); " +
-                            "new per-user databases 2 (batched 0, not batched 0), per bot 2.0 applies (", line);
+            // Build 41: the room's longest apply (no restore, parse or batch named its database here; the switch off: scanned).
+            Assert.Matches(new Regex(@" ms; 8 cells, 56 rows walked, 0 cells by index\), the longest \d+\.\d ms \(a database not known, bot [12]; 2 cells, 14 rows walked, " +
+                                     @"scanned, no cell by index; (no GC during it|GC gen0 \+\d+(, gen1 \+\d+)?(, gen2 \+\d+)? during it)\), changer sets applied 0 \(0 other cells: the game reloads, " +
+                                     @"0 the same cells: kept\); new per-user databases 2 \(batched 0, not batched 0\), per bot 2\.0 applies \("), line);
             Assert.Contains("), 4 cells, 28 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; CRM fingerprints of the " +
                             "bots: only in the diagnostics mode; GC gen0 +", line);
             lock (lines) Assert.DoesNotContain(lines, l => l.StartsWith("crm tables: CloseRoom ", StringComparison.Ordinal));   // no line was dropped
             string status = GameDataHooks.Describe();
             Assert.Contains("; crm applies: 5 full (", status);
-            Assert.Contains("10 cells looked up, 70 rows walked, 0 cells by index (0 index maps); changer sets applied 0; new per-user databases 2, batches 0 " +
+            Assert.Contains("10 cells looked up, 70 rows walked, 0 cells by index (0 index maps); the longest apply ", status);
+            Assert.Contains(" full applies, the longest ", status);
+            Assert.Matches(new Regex(@"; \d+ of 20 ms or more; changer sets applied 0; "), status);
+            Assert.Contains("; changer sets applied 0; new per-user databases 2, batches 0 " +
                             "(0 changer sets stored by the batch, 0 ended early), not batched 0; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false", status);
         }
 
@@ -472,14 +477,15 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Mark(BotSpawnPatch.MarkBalance);
                 Mark(BotSpawnPatch.MarkRoomEnd);
                 string line = RoomLine();
+                // Build 41: the AI databases have no CRM cells: in the group of their own, after the ones compared by content.
                 Assert.Matches(new Regex(@"; CRM fingerprints \(6 databases, \d+\.\d ms left out of the room's times above, 3 cells hashed\): MCVS_Meta 2 different: [0-9a-f]{8} \(2 bots\), " +
-                                         @"[0-9a-f]{8} \(1 bot\), MCVS_AI [0-9a-f]{8} \(3 bots\); GC gen0 \+"), line);
+                                         @"[0-9a-f]{8} \(1 bot\); table count only \(no CRM cells, nothing to compare\): MCVS_AI [0-9a-f]{8} \(3 bots\); GC gen0 \+"), line);
                 lock (lines) Assert.DoesNotContain(lines, l => l.Contains("CRM fingerprint ") && l.StartsWith("crm tables: ", StringComparison.Ordinal));
-                Assert.Contains("; crm fingerprints: 6 (0 outside bot rooms, 6 in them), ", GameDataHooks.Describe());
+                Assert.Contains("; crm fingerprints: 6 (0 outside bot rooms, 6 in them), 3 compared by content, 3 by table count only, ", GameDataHooks.Describe());
                 // Build 40 review: a new database outside a room after a room: its origin is not known (not "the player's").
                 GameDataHooks.CrmDatabaseLoaded(new GameDataHooksTests.PrintDatabase());
                 lock (lines) Assert.Contains(lines, l => l.StartsWith("crm tables: Design/MCVS_Meta.xlsx: CRM fingerprint ", StringComparison.Ordinal) &&
-                                                         l.Contains(" after its load (a new per-user database outside a bot room, after 1 bot room: whose is not known; no CRM cells: 0 tables; "));
+                                                         l.Contains(" after its load (a new per-user database outside a bot room, after 1 bot room: whose is not known; table count only (no CRM cells: 0 tables), nothing to compare; "));
                 // Outside the diagnostics mode: not hashed in a room, counted.
                 lock (lines) lines.Clear();
                 GameDataHooks.ConfigureCrmFingerprints(false);
@@ -510,6 +516,97 @@ namespace McvsOffline.Embed.Tests.Embedded
                 double totalMs = double.Parse(total.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
                 double hashedMs = double.Parse(hashed.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
                 Assert.True(hashedMs >= 0.5 && totalMs < hashedMs, bigLine);
+            }
+            finally
+            {
+                GameDataHooks.ConfigureCrmFingerprints(false);
+            }
+        }
+
+        /// <summary>
+        /// Build 41 (the tester's build-40 report, section 4 and 6.8: one apply of 35-96 ms per log hid among applies of about 2 ms): the
+        /// room line and the status line name the longest full apply (its database, the bot, its cells and rows, indexed or scanned,
+        /// the GCs during it); an apply of 20 ms or more gets a line with what came right before it, at most 8 per start, then one line
+        /// says so; the status window's longest starts again at each status line, not at another description.
+        /// </summary>
+        [Fact]
+        public void TheLongestApplyIsNamedAndASlowApplyGetsALine()
+        {
+            Action<int, bool> apply = (ms, collect) =>
+            {
+                GameDataHooks.CrmApplyBegin();
+                if (collect) GC.Collect();
+                Thread.Sleep(ms);
+                GameDataHooks.CrmApplyEnd();
+            };
+            Mark(BotSpawnPatch.MarkRoomBegin);
+            Mark(BotSpawnPatch.MarkLoop);
+            Bot(true, null, () =>
+            {
+                GameDataHooks.CrmBatchEnd(new LookAlikeDatabase(), 4, true, false);   // the batch's end names the database of its one apply
+                apply(25, true);
+            });
+            Bot(false, null, () => apply(1, false));
+            Mark(BotSpawnPatch.MarkBalance);
+            Mark(BotSpawnPatch.MarkRoomEnd);
+            string line = RoomLine();
+            Assert.Matches(new Regex(@"; CRM applies 2 full \(\d+\.\d ms; 0 cells, 0 rows walked, 0 cells by index\), the longest (2[5-9]|[3-9]\d|\d{3,})\.\d ms \(MCVS_Meta, bot 1; " +
+                                     @"0 cells, 0 rows walked, no cell looked up; GC gen0 \+[1-9]\d*(, gen1 \+\d+)?(, gen2 \+\d+)? during it\), changer sets applied 0 "), line);
+            string slow;
+            lock (lines) slow = Assert.Single(lines, l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+            Assert.Matches(new Regex(@"^crm tables: a full CRM apply took \d+\.\d ms \(20 ms or more, line 1 of at most 8 per start\): Design/MCVS_Meta\.xlsx, CloseRoom 1, bot 1, " +
+                                     @"on thread .+; 0 cells, 0 rows walked, no cell looked up; GC gen0 \+[1-9].* during it; right before it: the end of a new per-user database's batch " +
+                                     @"\(its one apply\), which ended \d+\.\d ms before it; no earlier full apply on this thread; no CRM fingerprint on this thread yet " +
+                                     @"\(embedded\.crm\.batchNewDatabase false, embedded\.crm\.indexedApply false\)$"), slow);
+
+            // The status: the start's longest, the window's (since the last status line), the slow count. A status line starts the next
+            // window; a description that is not a status line (the page) does not.
+            string status = GameDataHooks.DescribeStatus(true);
+            Assert.Matches(new Regex(@"\(0 index maps\); the longest apply \d+\.\d ms \(MCVS_Meta, CloseRoom 1, bot 1; 0 cells, 0 rows walked, no cell looked up; GC gen0 \+[1-9][^)]*\); " +
+                                     @"since the last status line: 2 full applies, the longest \d+\.\d ms \(MCVS_Meta, CloseRoom 1, bot 1; [^)]*\); 1 of 20 ms or more; changer sets applied 0"), status);
+            Assert.Contains("; since the last status line: no full apply; 1 of 20 ms or more; ", GameDataHooks.DescribeStatus(true));
+            apply(1, false);   // outside a room, after it; nothing named its database
+            Assert.Contains("; since the last status line: 1 full apply, the longest ", GameDataHooks.Describe());
+            Assert.Contains("; since the last status line: 1 full apply, the longest ", GameDataHooks.Describe());
+            Assert.Contains(" (a database not known, outside a bot room, after 1 bot room; 0 cells, ", GameDataHooks.Describe());
+            Assert.Contains("; the longest apply ", GameDataHooks.DescribeStatus(true));
+            Assert.Contains(" (MCVS_Meta, CloseRoom 1, bot 1; ", GameDataHooks.Describe());   // the start's longest stays
+
+            // Slow applies outside the room: what came before (another apply), then the limit and its one line.
+            for (int i = 0; i < 9; i++) apply(21, false);
+            lock (lines)
+            {
+                var slowLines = lines.Where(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal)).ToList();
+                Assert.Equal(GameDataHooks.SlowApplyLineLimit, slowLines.Count);
+                Assert.Contains("(20 ms or more, line 2 of at most 8 per start): a database not known, outside a bot room, after 1 bot room, on thread ", slowLines[1]);
+                Assert.Contains("; right before it: another full apply, which ended ", slowLines[1]);
+                Assert.Contains("; the previous full apply on this thread ended ", slowLines[1]);
+                Assert.Contains("(20 ms or more, line 8 of at most 8 per start)", slowLines[7]);
+                Assert.Single(lines, l => l == "crm tables: more than 8 full CRM applies of 20 ms or more this start: no more lines (the status line's 'crm applies' part has their count and the longest)");
+            }
+            Assert.Contains("; 10 of 20 ms or more; ", GameDataHooks.Describe());
+            lock (lines) Assert.Equal(GameDataHooks.SlowApplyLineLimit + 1, lines.Count(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal) ||
+                                                                                       l.StartsWith("crm tables: more than 8 ", StringComparison.Ordinal)));
+        }
+
+        /// <summary>
+        /// Build 41 (the tester's build-40 report, 6.4): a room whose fingerprinted databases all have no CRM cells lists them only in the
+        /// table-count-only group.
+        /// </summary>
+        [Fact]
+        public void ARoomWithOnlyTableCountFingerprintsSaysSo()
+        {
+            GameDataHooks.ConfigureCrmFingerprints(true);
+            try
+            {
+                Mark(BotSpawnPatch.MarkRoomBegin);
+                Mark(BotSpawnPatch.MarkLoop);
+                Bot(true, null, () => GameDataHooks.CrmDatabaseLoaded(new GameDataHooksTests.PrintDatabase { File = "Design/MCVS_Gameplay.xlsx" }));
+                Mark(BotSpawnPatch.MarkBalance);
+                Mark(BotSpawnPatch.MarkRoomEnd);
+                Assert.Matches(new Regex(@"; CRM fingerprints \(1 database, \d+\.\d ms left out of the room's times above, 0 cells hashed\): table count only " +
+                                         @"\(no CRM cells, nothing to compare\): MCVS_Gameplay [0-9a-f]{8} \(1 bot\); GC gen0 \+"), RoomLine());
+                Assert.Contains("; crm fingerprints: 1 (0 outside bot rooms, 1 in them), 0 compared by content, 1 by table count only, ", GameDataHooks.Describe());
             }
             finally
             {

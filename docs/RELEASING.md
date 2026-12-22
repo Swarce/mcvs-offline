@@ -15,7 +15,8 @@ MCVS Encore uses [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html
   owner's wish for proper versions. Builds 1 to 36 said "0.1.0-dev". Old saves, logs and PC installs that carry either
   label still read and import as before. Where the build is known, they are shown with its version: a save of build 37
   reads "MCVS Encore 1.7.0 (build 37)", one of build 36 "MCVS Encore 1.6.0 (build 36)". The table of old builds is in
-  `McvsConstants.cs` and the patcher's `PcReportText.cs`; a test checks both against CHANGELOG.md.
+  `McvsConstants.cs` and the patcher's `PcReportText.cs`; a test checks both against CHANGELOG.md. Since build 41 it also
+  lists build 40 (1.10.0), for the places that store only a build number.
 
 The table of every build and its version is in [CHANGELOG.md](../CHANGELOG.md): each entry reads "## [version] - build N".
 
@@ -35,10 +36,10 @@ Two builds that were handed out never share a version: a released version's cont
 
 ## One source
 
-- `Directory.Build.props`: `McvsVersion` (MAJOR.MINOR.PATCH, 1.10.0), `McvsPrerelease` (empty; "rc.1" for a release
-  candidate) and `McvsBuild` (40). The tools' informational version is the version, "+" and the build ("1.10.0+40", a
-  release candidate "1.11.0-rc.1+41"; no git commit after it). Their file version is `1.10.0.40`: a Windows file version
-  is four numbers, so it never carries the pre-release.
+- `Directory.Build.props`: `McvsVersion` (MAJOR.MINOR.PATCH: 1.10.0 in build 40, 1.10.1 in build 41), `McvsPrerelease`
+  (empty for a release; "rc.1" for a release candidate, as in build 41) and `McvsBuild` (40, then 41). The tools' informational version is the version, "+" and the build ("1.10.0+40", a
+  release candidate "1.10.1-rc.1+41"; no git commit after it). Their file version is `1.10.0.40` (`1.10.1.41` for build 41):
+  a Windows file version is four numbers, so it never carries the pre-release.
 - `server/Core/McvsConstants.cs`: `McvsVersion.Core`, `.Prerelease`, `.Build`, and from them `.Semantic` ("1.10.0"),
   `.Current` ("1.10.0+40") and `.Display`. The server DLLs cannot carry assembly attributes (the game's trimmed BCL), so
   the version lives there as constants. A test checks that both files agree, and that CHANGELOG.md's newest entry and the
@@ -80,15 +81,17 @@ new setting and no default change.
   branch is not merged yet. Release candidates start with the next version. A fix of build 40 is 1.10.1 (1.11.0 if
   it adds a setting or changes a default).
 - From then on, a build handed out before its branch is merged is a release candidate: `McvsPrerelease` is `rc.1`, the
-  version reads "1.11.0-rc.1 (build 41)" (machine fields "1.11.0-rc.1+41"), and it may be tagged `v1.11.0-rc.1`.
+  version reads "1.10.1-rc.1 (build 41)" (machine fields "1.10.1-rc.1+41"), and it may be tagged `v1.10.1-rc.1`.
+- **Build 41 is 1.10.1-rc.1.** It is a fix-only build after the handed-out 1.10.0 (log lines and their wording; no setting,
+  no default change), handed out before `wip/b41` is merged. A later fix on the same open branch is 1.10.1-rc.2.
 - A fix build after a handed-out build always gets a new version: the next `rc.N` while the branch is still open
-  (1.11.0-rc.2), or the next PATCH once the version was released (1.10.1, for a fix after 1.10.0). Its build number goes
-  up as always.
-- The final release of a release candidate clears `McvsPrerelease` ("1.11.0") under a new build number, even when its
+  (1.10.1-rc.2 after 1.10.1-rc.1), or the next PATCH once the version was released (1.10.1, for a fix after 1.10.0). Its
+  build number goes up as always.
+- The final release of a release candidate clears `McvsPrerelease` ("1.10.1") under a new build number, even when its
   code is otherwise the same.
 - No release tags (`vX.Y.Z`) are pushed yet; the stray `test` tag on the remote is not a release. Whether to tag the
-  releases already on main (v1.0.0 for build 29 to v1.2.0 for build 32) is the owner's call. Builds 33 to 40 are on
-  stacked branches (PRs #23 to #29 and `wip/b40`); merge them with merge commits, not squash, so the commits they were
+  releases already on main (v1.0.0 for build 29 to v1.2.0 for build 32) is the owner's call. Builds 33 to 41 are on
+  stacked branches (PRs #23 to #29, `wip/b40` and `wip/b41`); merge them with merge commits, not squash, so the commits they were
   built from stay in main's history and can be tagged.
 
 ## Names of the deliverables
@@ -98,7 +101,8 @@ From build 40 on, the files handed out are named by version:
 - the APK: `mcvs-encore-1.10.0.apk`;
 - the PC kit: `mcvs-encore-pc-kit-1.10.0.zip`, with `McvsOffline.PcKit.exe` inside.
 
-A release candidate's files carry its pre-release, for example `mcvs-encore-1.11.0-rc.1.apk`. As no two handed-out
+A release candidate's files carry its pre-release: build 41's are `mcvs-encore-1.10.1-rc.1.apk` and
+`mcvs-encore-pc-kit-1.10.1-rc.1.zip`. As no two handed-out
 builds share a version, no two files share a name. Builds 33 to 39 were named `mcvs-offline-buildN.apk` and
 `McvsOffline.PcKit-buildN.zip`; earlier builds by commit (`mcvs-offline-<commit>.apk`, `McvsOffline.PcKit-<commit>.exe`).
 
@@ -109,5 +113,5 @@ builds share a version, no two files share a name. Builds 33 to 39 were named `m
    `Prerelease`): MINOR for a feature, a setting or a default change, PATCH for fixes only, MAJOR only for a break of the
    list above; on an open branch, the next `rc.N` (see release candidates above).
 3. Add its entry at the top of CHANGELOG.md and update the README badge (in a shields.io badge a "-" is written "--", so
-   a release candidate's badge reads `release-1.11.0--rc.1%20(build%2041)`).
+   a release candidate's badge reads `release-1.10.1--rc.1%20(build%2041)`).
 4. Name the deliverables by version.

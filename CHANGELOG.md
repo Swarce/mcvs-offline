@@ -7,6 +7,22 @@ Builds 1-36 called themselves "0.1.0-dev" and builds 37-39 called themselves "bu
 Every build installs over the previous one with the same signing key and keeps your saves and settings.
 What counts as a breaking change, the build number and the tags: [docs/RELEASING.md](docs/RELEASING.md).
 
+## [1.10.1-rc.1] - build 41 - not yet released
+
+A release candidate of a fix for 1.10.0, on the `wip/b41` branch. Not merged to main and not tagged yet. Log fixes only: no
+setting, no default and no game patch changes. Not tried on a phone or on Windows yet.
+
+### Fixed
+- Match logs now show the slowest CRM apply of each bot spawn and of the session: its time, its database, which bot, how
+  many cells it looked up, whether it used the index, and the garbage collections during it. An apply of 20 ms or more gets
+  a line of its own, with what ran right before it (at most 8 per start). A tester's build-40 logs each had one such apply
+  that the old lines could not explain.
+- The CRM fingerprint lines of databases without server cells now say "table count only ..., nothing to compare". The bot
+  spawn line lists them apart, and the status line counts how many were compared by content. The fingerprint values are
+  unchanged, so they still compare with build 40's.
+- The status line's fingerprint cells are the total, no longer shown as if they were the longest one's.
+- Build 41 part 2: (to be filled in by part 2).
+
 ## [1.10.0] - build 40 - not yet released
 
 The version on the `wip/b40` branch. Not merged to main and not tagged yet. Not tried on a phone or on Windows yet.

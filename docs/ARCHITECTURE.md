@@ -168,8 +168,12 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   `McvsCrmTables.Loaded(database)` (`GameDataHooks.CrmDatabaseLoaded`): a deterministic hash of the new database's final CRM
   tables (the ones its final `Changer` names: names, fields, row counts, cells in order; and the table count), one line per
   database outside a bot room (the player's), the bots' (on the `bots: CloseRoom` line, per kind with how many bots share
-  each fingerprint) only in the diagnostics mode, a status part `crm fingerprints: …`. Log: the `bots: CloseRoom` line's `CRM applies N full (…;
-  cells, rows walked, cells by index), changer sets …, new per-user databases … (batched …, not batched …), per bot …`;
+  each fingerprint) only in the diagnostics mode, a status part `crm fingerprints: …`; build 41: a database without CRM cells
+  is marked `table count only` (its own group on the room line, counted apart on the status line). Build 41: each full apply's
+  record (its time, the database named by the restore, parse or batch right before it on the same thread, where it ran, its
+  cells and rows, indexed or scanned, the GC count change), read outside the timed bracket; the longest per room, per status
+  window and per start, and a line per apply of 20 ms or more (at most 8 per start). Log: the `bots: CloseRoom` line's `CRM applies N full (…;
+  cells, rows walked, cells by index), the longest … (…), changer sets …, new per-user databases … (batched …, not batched …), per bot …`;
   `crm tables: <file>: a new per-user database's DatabaseLoaded handlers ran as one batch: …` or `… run one by one (not
   batched: <reason>)` (at most 20 per start); `crm tables: CloseRoom N: <n> lines not written (…); this room: …` when the
   per-start limits of the other crm lines hid some; status `crm applies: …`.
