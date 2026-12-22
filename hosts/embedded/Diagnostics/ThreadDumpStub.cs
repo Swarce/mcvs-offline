@@ -32,6 +32,7 @@ namespace McvsOffline.Embedded.Diagnostics
             public bool Finished;
             public long Started;
             public long Ended;
+            public bool? GameThreadRecognised;   // build 41
         }
 
         public static bool EnteredFromNative(string threadBlock)

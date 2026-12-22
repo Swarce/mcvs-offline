@@ -463,7 +463,14 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(line == null ? 0 : 1, Regex.Matches(bootstrap, "turned on once \\(build 40").Count);
                 if (line != null) Assert.Contains("settings: " + line + ": on by default on Android, the owner's decision after a tester's build-39 comparison on a phone", bootstrap);
                 Assert.Contains("settings embedded.crm.batchNewDatabase " + (batch ? "true" : "false") + ", embedded.crm.indexedApply " + (index ? "true" : "false") + " (", bootstrap);
-                Assert.Contains("; both on by default on Android since build 40; CRM fingerprints: the player's new databases always, the bots' only in the diagnostics mode)", bootstrap);
+                // Build 41 (the tester's build-40 report, 6.11): whether each value is the platform default; the turn-on line no longer
+                // names the build before.
+                Func<string, bool, string> part = (name, on) => name + " " + (on ? "true" : "false") + (on ? " (the platform default)" : " (not the platform default, true)");
+                string batchPart = notABool ? "batchNewDatabase false (stored as a value that is not true or false, read as false)" : part("batchNewDatabase", batch);
+                Assert.Contains("; both on by default on Android since build 40; stored: " + batchPart + ", " + part("indexedApply", index) +
+                                "; CRM fingerprints: the player's new databases always, the bots' only in the diagnostics mode)", bootstrap);
+                if (line != null) Assert.Contains("an earlier build stored false with its default). To keep", bootstrap);
+                Assert.DoesNotContain("build 39 stored false", bootstrap);
             }
             finally
             {
@@ -493,7 +500,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(host.FlushLogs(10000));
                 string bootstrap = File.ReadAllText(host.Paths.BootstrapLog);
                 Assert.DoesNotContain("turned on once", bootstrap);
-                Assert.Contains("; both off by default here, untested on PC; CRM fingerprints: the player's new databases always, the bots' only in the diagnostics mode)", bootstrap);
+                Assert.Contains("; both off by default here, untested on PC; stored: batchNewDatabase " + v + (value ? " (not the platform default, false)" : " (the platform default)") +
+                                ", indexedApply " + v + (value ? " (not the platform default, false)" : " (the platform default)") +
+                                "; CRM fingerprints: the player's new databases always, the bots' only in the diagnostics mode)", bootstrap);
             }
             finally
             {

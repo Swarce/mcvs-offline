@@ -21,7 +21,21 @@ setting, no default and no game patch changes. Not tried on a phone or on Window
   spawn line lists them apart, and the status line counts how many were compared by content. The fingerprint values are
   unchanged, so they still compare with build 40's.
 - The status line's fingerprint cells are the total, no longer shown as if they were the longest one's.
-- Build 41 part 2: (to be filled in by part 2).
+- The frame lines' count of samples taken before the FPS cap was known was one short: the first sample of a start has no
+  gate reading and was in no count. It is now counted, and named as having no gate reading.
+- The status line kept the paused time of the MCVS Encore page but lost its reason after a match start ("paused: no frame
+  samples"). It now keeps the page as the reason.
+- The page's early resume line said "the page's last request was N s ago", but it measured the last lease renewal, which the
+  page's report does not renew. It now says "the page's last lease renewal".
+- With batching off, the bot spawn line and the status line say "(batching off)" instead of "batched 0, not batched 0".
+- A hitch dump marks the game thread's block "(the game thread)" in the log, and its closing lines say whether that block was
+  recognised.
+- A new database after a bot spawn (a pair after every room in the tester's logs) now says whether it is the player's or a
+  bot's, by comparing the game's own key of the database with the ones seen at the start and in the rooms. The key is never
+  written to the log.
+- "1 GS World candidates", "1 slow or large ones", "0 of 1 matches" and a few other counts now use the singular for 1.
+- The settings line says whether each CRM value is the platform default. The once-only turn-on line no longer names build
+  39 as the build before (any earlier build may have stored false).
 
 ## [1.10.0] - build 40 - not yet released
 

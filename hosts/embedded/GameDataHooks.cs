@@ -754,7 +754,13 @@ namespace McvsOffline
             try
             {
                 Interlocked.Increment(ref crmNewDatabases);
-                if (InRoomThread()) roomNewDatabases++;
+                if (InRoomThread())
+                {
+                    roomNewDatabases++;
+                    // Build 41 (the tester's build-40 report, 6.9): kept for the room's end, which reads their credentials (one list
+                    // add here; nothing is read inside the room).
+                    if (database != null && roomDatabases.Count < RoomDatabaseLimit) roomDatabases.Add(database);
+                }
                 if (!crmBatchOn || database == null) return false;
                 Delegate list = handlers as Delegate;
                 if (list == null) return false;
@@ -922,11 +928,16 @@ namespace McvsOffline
                     RoomPrint(KindOf(file), print.Text, ticks, print.Cells, print.TableCountOnly);
                     return;
                 }
-                // Build 40 review: whose database it is is known only before the first bot room (the player's, at the start).
+                // Build 40 review: whose database it is is known for sure only before the first bot room (the player's, at the start).
+                // Build 41 (the tester's build-40 report, 6.9): after a room, its credential (the game's key of the database) is
+                // compared with the ones of the player's databases at the start and of the bots' databases in the rooms. The
+                // credential itself is never written.
                 int rooms = SpawnRoomsFinished;
+                string owner = rooms == 0 ? null : OwnerAfterRooms(database);
+                if (rooms == 0) NotePlayerCredential(database);
                 Info("crm tables: " + file + ": CRM fingerprint " + print.Text + " after its load (a new per-user database outside a bot room, " +
                      (rooms == 0 ? "before the first one: the player's at the start; "
-                                 : "after " + CountOf(rooms, "bot room") + ": whose is not known; ") +
+                                 : "after " + CountOf(rooms, "bot room") + ": " + owner + "; ") +
                      print.Describe() + "; " + Ms(ticks) + "; " + CrmBatchKey + " " + (crmBatchOn ? "true" : "false") + ", " + CrmIndexedKey + " " +
                      (crmIndexedOn ? "true" : "false") + ")");
                 budgeted = false;
@@ -936,6 +947,128 @@ namespace McvsOffline
                 // A foreign object (no line written) gives its line back.
                 if (budgeted) Interlocked.Decrement(ref crmPrintLines);
             }
+        }
+
+        // Build 41 (the tester's build-40 report, 6.9: a Gameplay and Meta pair after each room said "whose is not known"): the
+        // credentials of the player's databases at the start and of the bots' new databases in the rooms, from the game's own map
+        // of per-user databases (PerUserDatabase.databases, key "path@credential"), by reflection: no IL. Compared only, never
+        // written to a log.
+        private static readonly object ownerGate = new object();
+        private static readonly Dictionary<string, bool> playerCredentials = new Dictionary<string, bool>(StringComparer.Ordinal);   // under ownerGate
+        private static readonly Dictionary<string, bool> botCredentials = new Dictionary<string, bool>(StringComparer.Ordinal);      // under ownerGate
+        private static readonly List<object> roomDatabases = new List<object>();   // the room's thread: its new per-user databases
+        internal const int RoomDatabaseLimit = 64;          // per room (7 bots make about 21)
+        private const int OwnerCredentialLimit = 256;       // per set
+        private static volatile Tuple<Type, FieldInfo> perUserMap;   // the database type it was found for, and the field (null: none)
+
+        /// <summary>
+        /// The game's key of a per-user database ("Design/MCVS_Meta.xlsx@&lt;credential&gt;"), found by reference in
+        /// <c>PerUserDatabase.databases</c> of the database's own assembly and namespace; null when there is no such map or the database is not in
+        /// it. Never throws.
+        /// </summary>
+        internal static string PerUserKeyOf(object database)
+        {
+            try
+            {
+                IDictionary map = PerUserMap(database);
+                if (map == null) return null;
+                foreach (DictionaryEntry entry in map)
+                {
+                    if (ReferenceEquals(entry.Value, database)) return entry.Key as string;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return null;
+        }
+
+        private static IDictionary PerUserMap(object database)
+        {
+            if (database == null) return null;
+            Type type = database.GetType();
+            Tuple<Type, FieldInfo> cached = perUserMap;
+            if (cached == null || !ReferenceEquals(cached.Item1, type))
+            {
+                // The game's PerUserDatabase is in its Database's namespace (Gameloft.Engine); a stand-in's in its own.
+                Type perUser = type.Assembly.GetType((type.Namespace == null ? "" : type.Namespace + ".") + "PerUserDatabase");
+                cached = Tuple.Create(type, perUser == null ? null : perUser.GetField("databases", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public));
+                perUserMap = cached;
+            }
+            return cached.Item2 == null ? null : cached.Item2.GetValue(null) as IDictionary;
+        }
+
+        /// <summary>The credential part of a key: after its first '@' (the game takes the path as the part before it).</summary>
+        private static string CredentialOfKey(string key)
+        {
+            if (key == null) return null;
+            int at = key.IndexOf('@');
+            return at < 0 || at == key.Length - 1 ? null : key.Substring(at + 1);
+        }
+
+        /// <summary>Before the first bot room: the credential of a database of the player's (the start's lines say so).</summary>
+        private static void NotePlayerCredential(object database)
+        {
+            string credential = CredentialOfKey(PerUserKeyOf(database));
+            if (credential == null) return;
+            lock (ownerGate)
+            {
+                if (playerCredentials.Count < OwnerCredentialLimit) playerCredentials[credential] = true;
+            }
+        }
+
+        /// <summary>At a room's end (its thread): the credentials of the room's new per-user databases, the bots'. Never throws.</summary>
+        private static void NoteBotCredentials()
+        {
+            if (roomDatabases.Count == 0) return;
+            try
+            {
+                IDictionary map = PerUserMap(roomDatabases[0]);
+                if (map == null) return;
+                var found = new List<string>();
+                foreach (DictionaryEntry entry in map)
+                {
+                    foreach (object database in roomDatabases)
+                    {
+                        if (!ReferenceEquals(entry.Value, database)) continue;
+                        string credential = CredentialOfKey(entry.Key as string);
+                        if (credential != null) found.Add(credential);
+                        break;
+                    }
+                }
+                lock (ownerGate)
+                {
+                    foreach (string credential in found)
+                    {
+                        if (botCredentials.Count >= OwnerCredentialLimit) break;
+                        botCredentials[credential] = true;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            finally
+            {
+                roomDatabases.Clear();
+            }
+        }
+
+        /// <summary>
+        /// After a bot room, whose a new database outside a room is: "the player's (the credential of the player's databases at the
+        /// start)", "a bot's (the credential of a bot's database in a bot room)", or "whose is not known" (no key, or a credential
+        /// seen in neither).
+        /// </summary>
+        internal static string OwnerAfterRooms(object database)
+        {
+            string credential = CredentialOfKey(PerUserKeyOf(database));
+            if (credential == null) return "whose is not known";
+            lock (ownerGate)
+            {
+                if (playerCredentials.ContainsKey(credential)) return "the player's (the credential of the player's databases at the start)";
+                if (botCredentials.ContainsKey(credential)) return "a bot's (the credential of a bot's database in a bot room)";
+            }
+            return "whose is not known (its credential is neither the player's at the start nor a bot's in a room)";
         }
 
         /// <summary>"MCVS_Meta" for "Design/MCVS_Meta.xlsx" (the database's kind on the room line); "?" without a file.</summary>
@@ -1458,13 +1591,23 @@ namespace McvsOffline
                    "; " + Interlocked.CompareExchange(ref slowApplies, 0, 0).ToString(CultureInfo.InvariantCulture) + " of " +
                    SlowApplyMs.ToString("0", CultureInfo.InvariantCulture) + " ms or more; changer sets applied " +
                    Interlocked.CompareExchange(ref crmSets, 0, 0).ToString(CultureInfo.InvariantCulture) + "; new per-user databases " +
-                   Interlocked.CompareExchange(ref crmNewDatabases, 0, 0).ToString(CultureInfo.InvariantCulture) + ", batches " +
-                   Interlocked.CompareExchange(ref crmBatches, 0, 0).ToString(CultureInfo.InvariantCulture) + " (" +
+                   Interlocked.CompareExchange(ref crmNewDatabases, 0, 0).ToString(CultureInfo.InvariantCulture) + ", batches " + BatchCounts(refusal) + "; " + CrmBatchKey + " " + (crmBatchOn ? "true" : "false") + ", " +
+                   CrmIndexedKey + " " + (crmIndexedOn ? "true" : "false");
+        }
+
+        /// <summary>
+        /// The status line's batch counts: "3 (84 changer sets stored by the batch, 0 ended early), not batched 1 (the last: …)"; build 41
+        /// (the tester's build-40 report, 6.6): "0 (batching off)" with the switch off and nothing counted.
+        /// </summary>
+        private static string BatchCounts(string refusal)
+        {
+            int batches = Interlocked.CompareExchange(ref crmBatches, 0, 0);
+            int refused = Interlocked.CompareExchange(ref crmBatchRefused, 0, 0);
+            if (!crmBatchOn && batches == 0 && refused == 0) return "0 (batching off)";
+            return batches.ToString(CultureInfo.InvariantCulture) + " (" +
                    Interlocked.CompareExchange(ref crmBatchDeferred, 0, 0).ToString(CultureInfo.InvariantCulture) + " changer sets stored by the batch, " +
                    Interlocked.CompareExchange(ref crmBatchStopped, 0, 0).ToString(CultureInfo.InvariantCulture) + " ended early), not batched " +
-                   Interlocked.CompareExchange(ref crmBatchRefused, 0, 0).ToString(CultureInfo.InvariantCulture) +
-                   (refusal == null ? "" : " (the last: " + refusal + ")") + "; " + CrmBatchKey + " " + (crmBatchOn ? "true" : "false") + ", " +
-                   CrmIndexedKey + " " + (crmIndexedOn ? "true" : "false");
+                   refused.ToString(CultureInfo.InvariantCulture) + (refusal == null ? "" : " (the last: " + refusal + ")");
         }
 
         /// <summary>Build 41: "35.0 ms (MCVS_Meta, CloseRoom 1, bot 1; 1594 cells, …; GC gen0 +1, gen1 +1 during it)".</summary>
@@ -2007,7 +2150,7 @@ namespace McvsOffline
             {
                 if (repeatNew == 0) return "; repeated saves: none yet (no second large gameProfile text of a section, or no 'fastsave' patch)";
                 string shadow = reuseCandidates == 0 ? "" :
-                    "; match-end reuse (shadow mode, nothing skipped): " + reuseCandidates.ToString(CultureInfo.InvariantCulture) + " GS World candidates, the guard would reuse " +
+                    "; match-end reuse (shadow mode, nothing skipped): " + CountOf(reuseCandidates, "GS World candidate") + ", the guard would reuse " +
                     reuseWould.ToString(CultureInfo.InvariantCulture) + " (" + reuseRight.ToString(CultureInfo.InvariantCulture) + " right, " +
                     Ms(reuseRightTicks) + " saved; " + reuseWrong.ToString(CultureInfo.InvariantCulture) + " wrong), would not " +
                     reuseNot.ToString(CultureInfo.InvariantCulture) + " (" + reuseNotSame.ToString(CultureInfo.InvariantCulture) + " of them the same text)";
@@ -2747,8 +2890,7 @@ namespace McvsOffline
                    crmChanged.ToString(CultureInfo.InvariantCulture) + " reloaded (other cells), compare total " +
                    Ms(Interlocked.Read(ref crmCompareTicks)) + "; database files " + filesParsed.ToString(CultureInfo.InvariantCulture) +
                    " parsed (" + Ms(Interlocked.Read(ref fileParseTicks)) + "), " + filesRestored.ToString(CultureInfo.InvariantCulture) +
-                   " restored from memory (" + Ms(Interlocked.Read(ref fileRestoreTicks)) + "), " + kept.ToString(CultureInfo.InvariantCulture) +
-                   " files kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
+                   " restored from memory (" + Ms(Interlocked.Read(ref fileRestoreTicks)) + "), " + CountOf(kept, "file") + " kept" + (forgotten > 0 ? " (" + forgotten.ToString(CultureInfo.InvariantCulture) + " forgotten: data changed)" : "") +
                    DescribeCrmApplies(statusLine) + DescribeCrmPrints() + "; json normalize " + misses.ToString(CultureInfo.InvariantCulture) +
                    " large ones computed (" + Ms(missTicks) + "), " + hits.ToString(CultureInfo.InvariantCulture) + " from the cache" +
                    DescribeNormalizeSections() + DescribeTemplates() + DescribeSaves() + DescribeAutoSaves() + DescribeFastSave() + DescribeRepeats() + DescribeBotSpawns() + DescribeLinesNotWritten();
@@ -2793,8 +2935,7 @@ namespace McvsOffline
             int converted = Interlocked.CompareExchange(ref fromObjects, 0, 0);
             if (reads == 0 && converted == 0 && Interlocked.CompareExchange(ref jsonTexts, 0, 0) == 0) return "; templates: none read yet (or no 'templates' patch)";
             return "; templates: " + reads.ToString(CultureInfo.InvariantCulture) + " read (" + Ms(Interlocked.Read(ref templateReadTicks)) +
-                   ", longest " + Ms(Interlocked.Read(ref templateMaxReadTicks)) + "; " + Interlocked.CompareExchange(ref templateLargeReads, 0, 0).ToString(CultureInfo.InvariantCulture) +
-                   " slow or large ones, " + Ms(Interlocked.Read(ref templateLargeReadTicks)) + "), " +
+                   ", longest " + Ms(Interlocked.Read(ref templateMaxReadTicks)) + "; " + CountOf(Interlocked.CompareExchange(ref templateLargeReads, 0, 0), "slow or large one", "slow or large ones") + ", " + Ms(Interlocked.Read(ref templateLargeReadTicks)) + "), " +
                    Interlocked.CompareExchange(ref templateIndexed, 0, 0).ToString(CultureInfo.InvariantCulture) + " objects indexed (largest " +
                    Interlocked.CompareExchange(ref templateLargest, 0, 0).ToString(CultureInfo.InvariantCulture) + " names); FromObject " +
                    converted.ToString(CultureInfo.InvariantCulture) + " (" + Interlocked.CompareExchange(ref fromObjectsLarge, 0, 0).ToString(CultureInfo.InvariantCulture) +
@@ -2834,6 +2975,12 @@ namespace McvsOffline
             crmPrints = crmPrintsRoom = crmPrintsSkipped = crmPrintLines = crmPrintsCapped = crmPrintsPastLimit = 0;
             crmPrintTicks = crmPrintMaxTicks = crmPrintCells = 0;
             crmPrintsCountOnly = 0;
+            lock (ownerGate)
+            {
+                playerCredentials.Clear();
+                botCredentials.Clear();
+            }
+            roomDatabases.Clear();
             applyStarted = 0;
             lock (applyGate)
             {
@@ -3241,6 +3388,7 @@ namespace McvsOffline
             roomCrmSets = roomCrmSame = roomCrmOther = roomNewDatabases = roomBatches = roomBatchDeferred = roomBatchRefused = roomApplies = roomCrmLinesDropped = 0;
             roomApplyTicks = roomCells = roomRowsWalked = roomIndexLookups = 0;
             roomLongest = null;
+            roomDatabases.Clear();
             roomPrintKinds.Clear();
             roomPrintTexts.Clear();
             roomPrintCountOnly.Clear();
@@ -3293,6 +3441,8 @@ namespace McvsOffline
         private static void FinishRoom(long end, string unended)
         {
             roomActive = false;
+            // Build 41: the room's new per-user databases' credentials, read after the room's end time was taken (not in its times).
+            NoteBotCredentials();
             Interlocked.Exchange(ref roomFinishedAt, Stopwatch.GetTimestamp());
             Interlocked.Increment(ref roomsFinished);
             string profilePart = null;
@@ -3354,7 +3504,7 @@ namespace McvsOffline
         /// <summary>
         /// Build 39: the room's CRM work for its line, apart from the row copies ("CRM table restores") the line already has:
         /// "CRM applies 21 full (35.2 ms; 4,410 cells, 1,234,567 rows walked, 0 cells by index), changer sets 28 (14 other cells:
-        /// the game reloads, 7 the same cells: kept); new per-user databases 21 (batched 0, not batched 0), per bot 3.0 applies
+        /// the game reloads, 7 the same cells: kept); new per-user databases 21 (batching off), per bot 3.0 applies
         /// (5.0 ms), 630 cells, 176,366 rows walked, 6.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false".
         /// </summary>
         private static string RoomCrmPart()
@@ -3375,9 +3525,12 @@ namespace McvsOffline
               .Append(" other cells: the game reloads, ").Append(roomCrmSame.ToString(CultureInfo.InvariantCulture)).Append(" the same cells: kept)");
             if (roomBatches > 0) sb.Append("; ").Append(roomBatchDeferred.ToString(CultureInfo.InvariantCulture)).Append(" stored by the batch");
             // Build 40 review: a semicolon before the new databases too (a comma after "stored by the batch" read oddly).
-            sb.Append("; new per-user databases ")
-              .Append(roomNewDatabases.ToString(CultureInfo.InvariantCulture)).Append(" (batched ").Append(roomBatches.ToString(CultureInfo.InvariantCulture));
-            sb.Append(", not batched ").Append(roomBatchRefused.ToString(CultureInfo.InvariantCulture)).Append(')');
+            // Build 41 (the tester's build-40 report, 6.6: "(batched 0, not batched 0)" with batching off read like a counting bug, as
+            // "not batched" counts only the refusals while the switch is on): "(batching off)".
+            sb.Append("; new per-user databases ").Append(roomNewDatabases.ToString(CultureInfo.InvariantCulture));
+            if (!crmBatchOn && roomBatches == 0 && roomBatchRefused == 0) sb.Append(" (batching off)");
+            else sb.Append(" (batched ").Append(roomBatches.ToString(CultureInfo.InvariantCulture))
+                   .Append(", not batched ").Append(roomBatchRefused.ToString(CultureInfo.InvariantCulture)).Append(')');
             if (roomBots > 0)
             {
                 double bots = roomBots;
@@ -3480,7 +3633,7 @@ namespace McvsOffline
             int countOnly = Interlocked.CompareExchange(ref crmPrintsCountOnly, 0, 0);
             return "; crm fingerprints: " + prints.ToString(CultureInfo.InvariantCulture) + " (" + (prints - room).ToString(CultureInfo.InvariantCulture) +
                    " outside bot rooms, " + room.ToString(CultureInfo.InvariantCulture) + " in them" +
-                   (skipped > 0 ? ", " + skipped.ToString(CultureInfo.InvariantCulture) + " bot databases not hashed: only in the diagnostics mode" : "") +
+                   (skipped > 0 ? ", " + CountOf(skipped, "bot database", "bot databases") + " not hashed: only in the diagnostics mode" : "") +
                    (pastLimit > 0 ? ", " + pastLimit.ToString(CultureInfo.InvariantCulture) + " outside bot rooms not hashed: past the " +
                                     CrmFingerprintLineLimit.ToString(CultureInfo.InvariantCulture) + "-line limit" : "") +
                    (capped > 0 ? ", " + capped.ToString(CultureInfo.InvariantCulture) + " capped" : "") + "), " +
@@ -3554,7 +3707,7 @@ namespace McvsOffline
             }
             if (reads == 0 && copies == 0)
             {
-                sb.Append(calls == 0 ? "no GetProfileTemplate call" : calls.ToString(CultureInfo.InvariantCulture) + " GetProfileTemplate calls, no read seen (generated profiles, patch 'botloadout', or the hook's latch)");
+                sb.Append(calls == 0 ? "no GetProfileTemplate call" : CountOf(calls, "GetProfileTemplate call") + ", no read seen (generated profiles, patch 'botloadout', or the hook's latch)");
                 return sb.ToString();
             }
             sb.Append(reads.ToString(CultureInfo.InvariantCulture)).Append(reads == 1 ? " read" : " reads");
@@ -3699,7 +3852,7 @@ namespace McvsOffline
             int refused = Interlocked.CompareExchange(ref botRefused, 0, 0), layers = Interlocked.CompareExchange(ref botLayers, 0, 0),
                 off = Interlocked.CompareExchange(ref botOff, 0, 0);
             return "; bot spawns: " + rooms.ToString(CultureInfo.InvariantCulture) + (rooms == 1 ? " CloseRoom, " : " CloseRooms, ") +
-                   Interlocked.CompareExchange(ref botsTimed, 0, 0).ToString(CultureInfo.InvariantCulture) + " bots, " + Ms(Interlocked.Read(ref botRoomTicks)) +
+                   CountOf(Interlocked.CompareExchange(ref botsTimed, 0, 0), "bot") + ", " + Ms(Interlocked.Read(ref botRoomTicks)) +
                    " (the longest room " + Ms(Interlocked.Read(ref botLongestRoomTicks)) + ")" +
                    (roomActive ? " (CloseRoom " + roomNumber.ToString(CultureInfo.InvariantCulture) + " in progress: its bots so far are counted, its time is not)" : "") +
                    "; profile template reads " +

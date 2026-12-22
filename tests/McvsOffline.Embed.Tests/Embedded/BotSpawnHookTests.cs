@@ -197,7 +197,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains(", the loop itself (Bots.Count) ", line);
             Assert.Contains(", BalanceTeams ", line);
             Assert.Contains("; inside these: CRM table restores 0 (0.0 ms), CRM file parses 0 (0.0 ms); CRM applies 0 full (0.0 ms; 0 cells, 0 rows walked, 0 cells by index), " +
-                            "changer sets applied 0 (0 other cells: the game reloads, 0 the same cells: kept); new per-user databases 0 (batched 0, not batched 0), per bot 0.0 applies (0.0 ms), " +
+                            "changer sets applied 0 (0 other cells: the game reloads, 0 the same cells: kept); new per-user databases 0 (batching off), per bot 0.0 applies (0.0 ms), " +
                             "0 cells, 0 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; CRM fingerprints of the bots: only in the " +
                             "diagnostics mode; GC gen0 +", line);
             Assert.Contains(" during it; a bot ", line);
@@ -277,7 +277,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             Mark(BotSpawnPatch.MarkRoomEnd);
             Mark(BotSpawnPatch.MarkRoomFailed);
             RoomLine();                                        // still one line
-            Assert.Contains("; bot spawns: 1 CloseRoom, 1 bots, ", GameDataHooks.Describe());   // the bot that threw is not timed
+            Assert.Contains("; bot spawns: 1 CloseRoom, 1 bot, ", GameDataHooks.Describe());   // the bot that threw is not timed; build 41: singular
         }
 
         [Fact]
@@ -435,7 +435,7 @@ namespace McvsOffline.Embed.Tests.Embedded
             // Build 41: the room's longest apply (no restore, parse or batch named its database here; the switch off: scanned).
             Assert.Matches(new Regex(@" ms; 8 cells, 56 rows walked, 0 cells by index\), the longest \d+\.\d ms \(a database not known, bot [12]; 2 cells, 14 rows walked, " +
                                      @"scanned, no cell by index; (no GC during it|GC gen0 \+\d+(, gen1 \+\d+)?(, gen2 \+\d+)? during it)\), changer sets applied 0 \(0 other cells: the game reloads, " +
-                                     @"0 the same cells: kept\); new per-user databases 2 \(batched 0, not batched 0\), per bot 2\.0 applies \("), line);
+                                     @"0 the same cells: kept\); new per-user databases 2 \(batching off\), per bot 2\.0 applies \("), line);
             Assert.Contains("), 4 cells, 28 rows walked, 0.0 restores; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false; CRM fingerprints of the " +
                             "bots: only in the diagnostics mode; GC gen0 +", line);
             lock (lines) Assert.DoesNotContain(lines, l => l.StartsWith("crm tables: CloseRoom ", StringComparison.Ordinal));   // no line was dropped
@@ -444,8 +444,67 @@ namespace McvsOffline.Embed.Tests.Embedded
             Assert.Contains("10 cells looked up, 70 rows walked, 0 cells by index (0 index maps); the longest apply ", status);
             Assert.Contains(" full applies, the longest ", status);
             Assert.Matches(new Regex(@"; \d+ of 20 ms or more; changer sets applied 0; "), status);
-            Assert.Contains("; changer sets applied 0; new per-user databases 2, batches 0 " +
-                            "(0 changer sets stored by the batch, 0 ended early), not batched 0; embedded.crm.batchNewDatabase false, embedded.crm.indexedApply false", status);
+            // Build 41 (the tester's build-40 report, 6.6): with batching off, "(batching off)" instead of counts that are 0 by definition.
+            Assert.Contains("; changer sets applied 0; new per-user databases 2, batches 0 (batching off); embedded.crm.batchNewDatabase false, " +
+                            "embedded.crm.indexedApply false", status);
+            Assert.DoesNotContain("not batched", status);
+        }
+
+        /// <summary>
+        /// Build 41 (the tester's build-40 report, 6.9: a pair of databases after each room said "whose is not known"): the game's key
+        /// of a new database ("path@credential", in <c>PerUserDatabase.databases</c>) is compared with the ones of the player's
+        /// databases at the start and the bots' in the rooms (also outside the diagnostics mode); the credential is never written.
+        /// Synthetic credentials.
+        /// </summary>
+        [Fact]
+        public void ADatabaseAfterARoomIsThePlayersOrABotsByItsCredential()
+        {
+            var made = new List<string>();
+            Func<string, string, GameDataHooksTests.PrintDatabase> db = (file, credential) =>
+            {
+                var d = new GameDataHooksTests.PrintDatabase { File = file };
+                PerUserDatabase.Add(file + "@" + credential, d);
+                made.Add(file + "@" + credential);
+                return d;
+            };
+            try
+            {
+                // At the start: the player's databases (their credential is noted).
+                GameDataHooks.CrmDatabaseLoaded(db("Design/MCVS_Meta.xlsx", "anonymous:synthetic-player"));
+                // A room of two bots, each with a new database (the batch hook sees it; no fingerprint outside the diagnostics mode).
+                Mark(BotSpawnPatch.MarkRoomBegin);
+                Mark(BotSpawnPatch.MarkLoop);
+                for (int b = 1; b <= 2; b++)
+                {
+                    int bot = b;
+                    Bot(b == 1, null, () => GameDataHooks.CrmBatchBegin(db("Design/MCVS_AI.xlsx", "bot:synthetic-" + bot), null));
+                }
+                Mark(BotSpawnPatch.MarkBalance);
+                Mark(BotSpawnPatch.MarkRoomEnd);
+                Assert.Contains("new per-user databases 2 (batching off)", RoomLine());
+                lock (lines) lines.Clear();
+                // After the room: the player's, a bot's, another credential, and a database the game's map does not have.
+                GameDataHooks.CrmDatabaseLoaded(db("Design/MCVS_Gameplay.xlsx", "anonymous:synthetic-player"));
+                GameDataHooks.CrmDatabaseLoaded(db("Design/MCVS_Gameplay.xlsx", "bot:synthetic-2"));
+                GameDataHooks.CrmDatabaseLoaded(db("Design/MCVS_Gameplay.xlsx", "someone:else"));
+                GameDataHooks.CrmDatabaseLoaded(new GameDataHooksTests.PrintDatabase());
+                List<string> got;
+                lock (lines) got = lines.ToList();
+                Assert.Equal(4, got.Count);
+                Assert.Contains("outside a bot room, after 1 bot room: the player's (the credential of the player's databases at the start); ", got[0]);
+                Assert.Contains("outside a bot room, after 1 bot room: a bot's (the credential of a bot's database in a bot room); ", got[1]);
+                Assert.Contains("outside a bot room, after 1 bot room: whose is not known (its credential is neither the player's at the start nor a bot's in a room); ", got[2]);
+                Assert.Contains("outside a bot room, after 1 bot room: whose is not known; ", got[3]);
+                Assert.All(got, l => Assert.DoesNotContain("synthetic", l));
+                Assert.All(got, l => Assert.DoesNotContain("someone:else", l));
+                Assert.Equal("Design/MCVS_Gameplay.xlsx@someone:else", GameDataHooks.PerUserKeyOf(PerUserDatabase.Get("Design/MCVS_Gameplay.xlsx@someone:else")));
+                Assert.Null(GameDataHooks.PerUserKeyOf(new GameDataHooksTests.PrintDatabase()));
+                Assert.Null(GameDataHooks.PerUserKeyOf(null));
+            }
+            finally
+            {
+                foreach (string key in made) PerUserDatabase.Remove(key);
+            }
         }
 
         /// <summary>
@@ -495,7 +554,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Mark(BotSpawnPatch.MarkBalance);
                 Mark(BotSpawnPatch.MarkRoomEnd);
                 Assert.Contains("; CRM fingerprints of the bots: only in the diagnostics mode; GC gen0 +", RoomLine());
-                Assert.Contains("; crm fingerprints: 7 (1 outside bot rooms, 6 in them, 1 bot databases not hashed: only in the diagnostics mode), ", GameDataHooks.Describe());
+                Assert.Contains("; crm fingerprints: 7 (1 outside bot rooms, 6 in them, 1 bot database not hashed: only in the diagnostics mode), ", GameDataHooks.Describe());
 
                 // Build 40 review: the fingerprints' time is left out of the room's times (its total, its phases, the bot's own
                 // time), so a diagnostics-mode room line stays comparable with build 39's: a bot whose only work is a big fingerprint.
@@ -720,5 +779,25 @@ namespace McvsOffline.Embed.Tests.Embedded
             Mark(BotSpawnPatch.MarkRoomEnd);
             Assert.StartsWith("bots: CloseRoom 1 spawned 1000 bots", RoomLine());
         }
+    }
+}
+
+namespace McvsOffline.Embed.Tests.Embedded
+{
+    /// <summary>
+    /// Build 41: a stand-in for the game's map of per-user databases (a private static "databases", key "path@credential"), which
+    /// <see cref="McvsOffline.GameDataHooks.PerUserKeyOf"/> reads by reflection in the namespace of the database's type (the
+    /// game's Gameloft.Engine; here the one of <see cref="GameDataHooksTests.PrintDatabase"/>).
+    /// </summary>
+    public static class PerUserDatabase
+    {
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> databases =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, object>();
+
+        public static void Add(string key, object database) { databases[key] = database; }
+
+        public static object Get(string key) { object d; return databases.TryGetValue(key, out d) ? d : null; }
+
+        public static void Remove(string key) { object d; databases.TryRemove(key, out d); }
     }
 }

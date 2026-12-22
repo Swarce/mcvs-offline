@@ -319,7 +319,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string status = GameDataHooks.Describe();
                 Assert.Contains("; database files 4 parsed (", status);
                 Assert.Contains(" 3 restored from memory (", status);
-                Assert.Contains(" 1 files kept; crm applies: 0 full (", status);
+                Assert.Contains(" 1 file kept; crm applies: 0 full (", status);
 
                 // Game_DataChanged: nothing kept is used again, and the counts start over.
                 GameDataHooks.ForgetDatabaseFiles();
@@ -327,7 +327,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.False(Load(new FileDatabase()));
                 Assert.False(Load(new FileDatabase()));
                 Assert.True(Load(new FileDatabase()));
-                Assert.Contains(" 1 files kept (1 forgotten: data changed); crm applies: ", GameDataHooks.Describe());
+                Assert.Contains(" 1 file kept (1 forgotten: data changed); crm applies: ", GameDataHooks.Describe());
             }
             finally
             {

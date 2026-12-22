@@ -2021,8 +2021,9 @@ match): on Android a lease whose reason is the page's (`GameThreadWatchdog.PageL
 share target's lease never) ends as soon as the game clearly runs again: a match period begins (its GS World was created),
 or `BrowserOpen` is false and the frame clock moved at every poll for `LeaseGraceMs` (3 s). A frozen clock (the game in the
 background) or an open browser keeps the pause. One line: `[watchdog] resumed: the page's pause ended early, <why>; the
-page's last request was N s ago (its lease would have run N s more)`. A page that is really open renews the lease with its
-next request. Windows is unchanged (the page is in the player's browser and the game keeps running). A `frames:` line
+page's last request was N s ago (its lease would have run N s more)`; build 41: `the page's last lease renewal was N s ago
+(its requests renew it, the report it sends while it hides does not; its lease would have run N s more)`, the same time under
+its right name. A page that is really open renews the lease with its next request. Windows is unchanged (the page is in the player's browser and the game keeps running). A `frames:` line
 whose period the watchdog was paused in says `; the watchdog was paused for N s of it (<reason>: no frame samples, hitches or
 stalls then)`.
 Build 38 review: the in-game browser pauses the game's activity (the build-37 logcat: `XamarinMainActivity` stopped and its

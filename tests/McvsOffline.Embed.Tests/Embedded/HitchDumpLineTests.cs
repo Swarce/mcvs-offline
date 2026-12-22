@@ -59,6 +59,16 @@ namespace McvsOffline.Embed.Tests.Embedded
             // Two rooms ended.
             Assert.Contains(", and 2 rooms ended before its poll saw it complete (the last 3.0 ms after Mono's dump began)",
                             EmbeddedHost.HitchDumpRoomLine(true, 3, 5, t0 + Ms(3), times));
+            // Build 41 (the tester's build-40 report, 6.7): the line says whether the extract recognised the game thread's block.
+            times.GameThreadRecognised = true;
+            Assert.Equal("the managed dump above ran inside a bot spawn room: its CloseRoom was still running when Mono's dump completed; the game " +
+                         "thread's block (marked '(the game thread)' above) shows the room's code if it had managed frames then",
+                         EmbeddedHost.HitchDumpRoomLine(true, 3, 3, 0, times));
+            Assert.EndsWith("the game thread's block (marked '(the game thread)' above) shows it after the room", EmbeddedHost.HitchDumpRoomLine(true, 3, 4, t0 - Ms(20), times));
+            times.GameThreadRecognised = false;
+            Assert.EndsWith("; the game thread's block was not recognised in the extract (see the line above), so it cannot show the room's code",
+                            EmbeddedHost.HitchDumpRoomLine(true, 3, 3, 0, times));
+            times.GameThreadRecognised = null;
             // A dump that did not complete says so.
             times.Finished = false;
             Assert.Contains("when Mono's dump was given up (NOT complete)", EmbeddedHost.HitchDumpRoomLine(true, 3, 3, 0, times));

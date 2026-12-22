@@ -379,7 +379,9 @@ each new design database, and the fixes of the tester's build-39 log report. Eve
 [CHANGELOG.md](CHANGELOG.md). Not tried on a phone or on Windows yet.
 Build 41 is version 1.10.1-rc.1 (in progress), log fixes only after a tester's build-40 logs: the slowest CRM apply of a
 match is shown with what came before it, and the fingerprints of design databases without server cells say that they only
-count tables. No setting or default changes. Not tried on a phone or on Windows yet.
+count tables. The other fixes from that report are in too: clearer pause, resume and batching wording, the game thread marked
+in hitch dumps, the databases after a bot spawn named the player's or a bot's, and singulars for 1. No setting or default
+changes. Not tried on a phone or on Windows yet.
 
 - **Next:** LAN multiplayer, then internet multiplayer through Epic Online Services P2P with join codes, and polish
   (quieter logs, GitHub Releases with the patcher and the PC kit, made from [CHANGELOG.md](CHANGELOG.md)).

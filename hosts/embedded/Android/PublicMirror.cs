@@ -114,8 +114,9 @@ namespace McvsOffline.Embedded.Android
             int last = lastCopyTick;
             string age = last == 0 ? "no copy yet" : "last copy " + ((Environment.TickCount - last) / 1000).ToString(CultureInfo.InvariantCulture) + " s ago";
             int now = CopiesOnDemand;
-            return "active, " + copies.ToString(CultureInfo.InvariantCulture) + " files, " + age +
-                   (now > 0 ? ", " + now.ToString(CultureInfo.InvariantCulture) + " copies at an exit, a settings save or a pause" : "");
+            // Build 41 (the tester's build-40 report, 6.10): singular for 1.
+            return "active, " + copies.ToString(CultureInfo.InvariantCulture) + (copies == 1 ? " file, " : " files, ") + age +
+                   (now > 0 ? ", " + now.ToString(CultureInfo.InvariantCulture) + (now == 1 ? " copy" : " copies") + " at an exit, a settings save or a pause" : "");
         }
 
         public void Start()

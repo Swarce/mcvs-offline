@@ -59,7 +59,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(watchdog.IsPaused(out reason));
                 Volatile.Write(ref period, 1);   // match 1's GS World was created
                 Assert.True(SpinWait.SpinUntil(() => Has(notices, "[watchdog] resumed: the page's pause ended early, match 1 began (its GS World was created); " +
-                                                                  "the page's last request was "), 5000), All(notices, reports));
+                                                                  "the page's last lease renewal was "), 5000), All(notices, reports));
+                Assert.Contains(" s ago (its requests renew it, the report it sends while it hides does not; its lease would have run ",
+                                notices.First(n => n.StartsWith("[watchdog] resumed", StringComparison.Ordinal)));
                 Assert.False(watchdog.IsPaused(out reason));
                 Assert.Equal(1, watchdog.EarlyLeaseEnds);
                 Assert.Single(notices, n => n.StartsWith("[watchdog] resumed", StringComparison.Ordinal));
@@ -250,6 +252,16 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.True(SpinWait.SpinUntil(() => Has(notices, "[watchdog] frames: before the first match: "), 5000), string.Join("\n", notices));
                 string line = notices.First(n => n.StartsWith("[watchdog] frames: ", StringComparison.Ordinal));
                 Assert.Matches(@"; the watchdog was paused for \d+\.\d s of it \(share target: no frame samples, hitches or stalls then\); the next histogram starts now$", line);
+                // Build 41 (the tester's build-40 report, 6.2: the status line said "paused: no frame samples" after a match start had
+                // cleared the histogram's reason): the pause ends, a new period clears the histogram's reason, and the status window,
+                // which still holds the paused time, keeps its own.
+                watchdog.PauseFor(0, null);
+                Assert.True(SpinWait.SpinUntil(() => Has(notices, "[watchdog] resumed"), 5000), string.Join("\n", notices));
+                Volatile.Write(ref period, 2);
+                Assert.True(SpinWait.SpinUntil(() => watchdog.Describe(false).Contains("; frames after match 1: "), 5000), watchdog.Describe(false));
+                string status = watchdog.Describe(true);
+                Assert.Matches(@"; the watchdog was paused for \d+\.\d s of it \(share target: no frame samples, hitches or stalls then\)", status);
+                Assert.DoesNotContain("(paused: no frame samples", status);
             }
             finally
             {
@@ -323,7 +335,8 @@ namespace McvsOffline.Embed.Tests.Embedded
             string text = f.Describe(0, 700, "fps cap 120");
             Assert.Contains("; fps cap 120, late vs the cap (over 1.2 times its frame time) 24.4% (10 of 41)", text);
             Assert.Contains("; game-thread gate waits of 1 ms or more (per 100 ms poll, not per frame): 10 samples after a poll with one, late vs the cap 100.0%; " +
-                            "30 without, late 0.0% (30 samples before the cap was known not in the split)", text);
+                            "30 without, late 0.0% (30 samples before the cap was known not in the split; 1 sample with no gate reading, in neither " +
+                            "count (the start's first poll has none to compare with, or the read failed))", text);
 
             var none = new GameThreadWatchdog.FrameStats();
             none.Add(16.0, 0, 1);
@@ -344,6 +357,58 @@ namespace McvsOffline.Embed.Tests.Embedded
         /// The tester's run 1 spent two of its three dumps on the same spawn stall: a second hitch inside a bot spawn room gets no
         /// dump and leaves the budget to a later hitch outside one.
         /// </summary>
+        /// <summary>
+        /// Build 41 (the tester's build-40 report, 6.1: a window of 64 samples printed "30 without" and "33 samples before the cap was
+        /// known", one short): the start's first poll, before the cap was known and with no gate reading, is counted as before the cap
+        /// and named as having no gate reading. Synthetic values in the same shape.
+        /// </summary>
+        [Fact]
+        public void TheSamplesBeforeTheCapAddUpAndTheOneWithoutAGateReadingIsNamed()
+        {
+            var f = new GameThreadWatchdog.FrameStats();
+            f.Add(30.0, 0, -1);                                            // the start's first poll: no cap, no gate reading
+            for (int i = 0; i < 33; i++) f.Add(12.0, 0, i % 3 == 0 ? 1 : 0);
+            double cap = 1.2 * 1000.0 / 120;
+            for (int i = 0; i < 30; i++) f.Add(i < 6 ? 20.0 : 8.0, cap, 0);
+            string text = f.Describe(0, 700, "fps cap 120");
+            Assert.Contains("64 frame-time samples", text);
+            Assert.Contains("late vs the cap (over 1.2 times its frame time) 20.0% (6 of 30)", text);
+            Assert.Contains("0 samples after a poll with one, late vs the cap -; 30 without, late 20.0% (34 samples before the cap was known not in the split; " +
+                            "1 sample with no gate reading, in neither count (the start's first poll has none to compare with, or the read failed))", text);
+
+            // Every sample knew the cap and had a reading: nothing in parentheses.
+            var all = new GameThreadWatchdog.FrameStats();
+            for (int i = 0; i < 4; i++) all.Add(8.0, cap, i % 2);
+            Assert.EndsWith("2 without, late 0.0%; 0 hitches of 700 ms or more", all.Describe(0, 700, "fps cap 120"));
+
+            // One sample before the cap was known: singular. Without a known cap, the fallback split names the one without a reading.
+            var one = new GameThreadWatchdog.FrameStats();
+            one.Add(8.0, 0, 0);
+            one.Add(8.0, cap, 0);
+            Assert.Contains("(1 sample before the cap was known not in the split)", one.Describe(0, 700, "fps cap 120"));
+            var noCap = new GameThreadWatchdog.FrameStats();
+            noCap.Add(8.0, 0, -1);
+            noCap.Add(8.0, 0, -1);
+            noCap.Add(16.0, 0, 0);
+            Assert.Contains("1 without, late 100.0% (2 samples with no gate reading, in neither count (", noCap.Describe(0, 700, null));
+        }
+
+        /// <summary>Build 41: the status window's pause reasons, each once, at most three and then "and others".</summary>
+        [Fact]
+        public void TheWindowKeepsItsPauseReasons()
+        {
+            Assert.Null(GameThreadWatchdog.AddReason(null, null));
+            Assert.Equal("MCVS Encore page open", GameThreadWatchdog.AddReason(null, "MCVS Encore page open"));
+            Assert.Equal("MCVS Encore page open", GameThreadWatchdog.AddReason("MCVS Encore page open", "MCVS Encore page open"));
+            string two = GameThreadWatchdog.AddReason("MCVS Encore page open", "share target");
+            Assert.Equal("MCVS Encore page open; share target", two);
+            string three = GameThreadWatchdog.AddReason(two, "c");
+            Assert.Equal("MCVS Encore page open; share target; c", GameThreadWatchdog.AddReason(three, "share target"));
+            string more = GameThreadWatchdog.AddReason(three, "d");
+            Assert.Equal("MCVS Encore page open; share target; c; and others", more);
+            Assert.Equal(more, GameThreadWatchdog.AddReason(more, "e"));
+        }
+
         [Fact]
         public void OnlyOneHitchInsideASpawnRoomGetsADumpPerStart()
         {
