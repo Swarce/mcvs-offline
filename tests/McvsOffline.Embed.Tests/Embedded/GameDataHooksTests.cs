@@ -657,18 +657,60 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Contains("; the longest apply ", GameDataHooks.Describe());
                 Assert.Contains(" ms (MCVS_Meta, outside a bot room, before the first one: at the start; 0 cells, ", GameDataHooks.Describe());
 
-                // A parse (a file not kept), then a fingerprint, then an apply: the fingerprint came right before it; the database is
-                // the parse's.
+                // A parse (a file not kept), then a fingerprint, then an apply: the fingerprint came right before it. Build 41 review:
+                // the fingerprint names no database, so the parse's file is not given to an apply that may be another database's.
                 Load(new FileDatabase(), "Design/MCVS_AI.xlsx");
                 GameDataHooks.CrmDatabaseLoaded(PrintDb());
                 GameDataHooks.CrmApplyBegin();
                 System.Threading.Thread.Sleep(21);
                 GameDataHooks.CrmApplyEnd();
                 slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
-                Assert.Contains("(20 ms or more, line 2 of at most 8 per start): Design/MCVS_AI.xlsx, ", slow);
+                Assert.Contains("(20 ms or more, line 2 of at most 8 per start): a database not known, ", slow);
                 Assert.Contains("; right before it: a CRM fingerprint, which ended ", slow);
                 Assert.Contains("; the previous full apply on this thread ended ", slow);
                 Assert.Contains("; the last CRM fingerprint on this thread ended ", slow);
+
+                // Build 41 review: a Load with no Changer (no apply), then the database's first Changer: the game's setter applies it
+                // right away (no Load), and the apply is named after that database, not the file loaded last.
+                Load(new FileDatabase(), "Design/MCVS_AI.xlsx");
+                Assert.False(GameDataHooks.SameCrmChanges(new Database { File = "Design/MCVS_Global.xlsx" }, null, Make()));
+                GameDataHooks.CrmApplyBegin();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 3 of at most 8 per start): Design/MCVS_Global.xlsx, ", slow);
+                Assert.Contains("; right before it: the database's first Changer set (the game applies it right away), which ended ", slow);
+                // A first Changer without table changers: no apply follows, nothing is noted.
+                Load(new FileDatabase(), "Design/MCVS_Bots.xlsx");
+                Assert.False(GameDataHooks.SameCrmChanges(new Database { File = "Design/MCVS_Global.xlsx" }, null, new Changer()));
+                GameDataHooks.CrmApplyBegin();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 4 of at most 8 per start): Design/MCVS_Bots.xlsx, ", slow);
+                Assert.Contains("; right before it: a read from disk and parse, which ended ", slow);
+
+                // Build 41 review: a batch with no apply of its own (no CRM cells) names no database; one that applies names its own.
+                GameDataHooks.CrmBatchEnd(new Database { File = "Design/MCVS_Gameplay.xlsx" }, 3, false, false);
+                GameDataHooks.CrmApplyBegin();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 5 of at most 8 per start): a database not known, ", slow);
+                Assert.Contains("; right before it: the end of a new per-user database's batch (no apply of its own), which ended ", slow);
+                Assert.DoesNotContain("a thread dump ran during it", slow);
+
+                // Build 41 review: a thread dump capture during the apply is named in its record.
+                GameDataHooks.CrmBatchEnd(new Database(), 3, true, false);
+                GameDataHooks.CrmApplyBegin();
+                GameDataHooks.ThreadDumpBegins();
+                GameDataHooks.ThreadDumpEnds();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 6 of at most 8 per start): Design/MCVS_Meta.xlsx, ", slow);
+                Assert.Contains("; right before it: the end of a new per-user database's batch (its one apply), which ended ", slow);
+                Assert.Contains(" during it; a thread dump ran during it; right before it: ", slow);
 
                 // The index: the first lookup of a column scans, the next ones build and use its map.
                 GameDataHooks.ConfigureCrmSpeedups(false, true);
@@ -680,7 +722,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 GameDataHooks.CrmRowScanned(rows, rows[1]);
                 Assert.Equal(2, GameDataHooks.CrmRowFor(fields, rows, "Id", "c", 1));
                 Assert.Equal(0, GameDataHooks.CrmRowFor(fields, rows, "Id", "a", 1));
-                System.Threading.Thread.Sleep(45);   // the longest of the start and of the window
+                System.Threading.Thread.Sleep(60);   // the longest of the start and of the window
                 GameDataHooks.CrmApplyEnd();
                 Assert.Contains(" (a database not known, outside a bot room, before the first one: at the start; 3 cells, 5 rows walked, indexed, 2 cells by index; ",
                                 GameDataHooks.Describe());

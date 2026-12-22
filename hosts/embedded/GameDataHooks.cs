@@ -280,6 +280,13 @@ namespace McvsOffline
                 Interlocked.Increment(ref crmSets);
                 bool room = InRoomThread();
                 if (room) roomCrmSets++;
+                // Build 41 review: a database's first Changer with table changers is applied by the game's setter right away (its
+                // OnTableLoaded, no Load), so that apply is this database's.
+                if (current == null && incoming != null)
+                {
+                    IList first = Get(incoming, "TableChangers") as IList;
+                    if (first != null && first.Count > 0) NoteCrmContext(FileOf(database), AfterFirstChanger);
+                }
                 if (current == null || incoming == null || ReferenceEquals(current, incoming)) return false;
                 long started = Stopwatch.GetTimestamp();
                 IList a = Get(current, "TableChangers") as IList;
@@ -424,7 +431,6 @@ namespace McvsOffline
                 Interlocked.Increment(ref filesRestored);
                 Interlocked.Add(ref fileRestoreTicks, ticks);
                 BotRoomCrm(ticks, true);
-                NoteCrmContext(path, AfterRestore);   // build 41: the game's OnTableLoaded (its full apply) comes next
                 if (Interlocked.Increment(ref fileLines) > FileLineLimit)
                 {
                     if (InRoomThread()) roomCrmLinesDropped++;
@@ -434,6 +440,9 @@ namespace McvsOffline
                     Info("crm tables: " + path + " restored from memory (" + CountOf(count, "table") + ", " +
                          CountOf(kept.RowCount, "row") + ") in " + Ms(ticks) + ", no read from disk");
                 }
+                // Build 41: the game's OnTableLoaded (its full apply) comes next. Build 41 review: noted after the line, so the gap to
+                // the apply does not hold the line's write.
+                NoteCrmContext(path, AfterRestore);
                 return true;
             }
             catch (Exception)
@@ -453,6 +462,7 @@ namespace McvsOffline
             long started = loadStarted;
             bool fresh = loadFresh;
             loadStarted = 0;
+            string parsed = null;
             try
             {
                 if (started == 0 || database == null || string.IsNullOrEmpty(path)) return;
@@ -460,7 +470,7 @@ namespace McvsOffline
                 Interlocked.Increment(ref filesParsed);
                 Interlocked.Add(ref fileParseTicks, ticks);
                 BotRoomCrm(ticks, false);
-                NoteCrmContext(path, AfterParse);   // build 41: the game's OnTableLoaded (its full apply) comes next
+                parsed = path;
                 string kept = null;
                 if (fresh)
                 {
@@ -502,6 +512,12 @@ namespace McvsOffline
             }
             catch (Exception)
             {
+            }
+            finally
+            {
+                // Build 41: the game's OnTableLoaded (its full apply) comes next. Build 41 review: noted after the line (the gap to the
+                // apply does not hold its write), and also when the keeping failed.
+                if (parsed != null) NoteCrmContext(parsed, AfterParse);
             }
         }
 
@@ -652,6 +668,11 @@ namespace McvsOffline
         [ThreadStatic] private static int applyGen0, applyGen1, applyGen2;
         [ThreadStatic] private static string ctxFile, ctxEvent;
         [ThreadStatic] private static long ctxEventEnd, lastApplyEnd, lastPrintEnd;
+        // Build 41 review (the tester's build-40 L2: Mono's dump caught the game thread inside an apply, and the capture runs GCs of its
+        // own): thread dumps begun and running (the host brackets each capture), read at the apply's begin and end.
+        [ThreadStatic] private static int applyDumps0;
+        [ThreadStatic] private static bool applyDumpRunning0;
+        private static int dumpsStarted, dumpsRunning;
         // The generations whose counts are read (gen0 to gen2 at most; Mono's SGen has gen0 and gen1).
         private static readonly int GcGenerations = Math.Min(2, Math.Max(0, GC.MaxGeneration));
         private static readonly object applyGate = new object();
@@ -669,7 +690,11 @@ namespace McvsOffline
 
         // The context's words (CRM work right before an apply).
         private const string AfterRestore = "a restore from memory", AfterParse = "a read from disk and parse", AfterBatch = "the end of a new per-user database's batch (its one apply)",
-                             AfterPrint = "a CRM fingerprint", AfterApply = "another full apply";
+                             AfterPrint = "a CRM fingerprint", AfterApply = "another full apply",
+                             // Build 41 review: the game's Changer setter applies right away when a database gets its first Changer (no
+                             // Load); a batch whose stored sets had no CRM cells has no apply of its own.
+                             AfterFirstChanger = "the database's first Changer set (the game applies it right away)",
+                             AfterBatchNoApply = "the end of a new per-user database's batch (no apply of its own)";
 
         /// <summary>Build 41: one full apply, as the room line, the status line and the slow-apply line describe it.</summary>
         internal sealed class ApplyRecord
@@ -679,16 +704,20 @@ namespace McvsOffline
             public string File;    // the database's file ("Design/MCVS_Meta.xlsx"); null: not known
             public string Where;   // "CloseRoom 1, bot 1", "CloseRoom 1, outside the bots", "outside a bot room, …"
             public string InRoom;  // inside a room: "bot 1" or "outside the bots"; null outside one
+            public bool Dump;      // build 41 review: a thread dump capture began or ran during it
 
             /// <summary>"MCVS_Meta" (the kind), or "a database not known".</summary>
             public string Kind { get { return File == null ? "a database not known" : KindOf(File); } }
 
-            /// <summary>"1594 cells, 3051 rows walked, indexed, 1560 cells by index; GC gen0 +1, gen1 +1 during it".</summary>
+            /// <summary>
+            /// "1594 cells, 3051 rows walked, indexed, 1560 cells by index; GC gen0 +1, gen1 +1 during it"; build 41 review: then
+            /// "; a thread dump ran during it" when one did (its pauses and its own GCs are then in the apply's time).
+            /// </summary>
             public string Detail()
             {
-                return CountOf(Cells, "cell") + ", " + Rows.ToString(CultureInfo.InvariantCulture) + " rows walked, " +
+                return CountOf(Cells, "cell") + ", " + CountOf(Rows, "row") + " walked, " +
                        (Indexed > 0 ? "indexed, " + CountOf(Indexed, "cell") + " by index" : Cells > 0 ? "scanned, no cell by index" : "no cell looked up") +
-                       "; " + GcText(Gen0, Gen1, Gen2);
+                       "; " + GcText(Gen0, Gen1, Gen2) + (Dump ? "; a thread dump ran during it" : "");
             }
         }
 
@@ -759,7 +788,8 @@ namespace McvsOffline
                     roomNewDatabases++;
                     // Build 41 (the tester's build-40 report, 6.9): kept for the room's end, which reads their credentials (one list
                     // add here; nothing is read inside the room).
-                    if (database != null && roomDatabases.Count < RoomDatabaseLimit) roomDatabases.Add(database);
+                    // Build 41 review: weak references (a room that never ends keeps no bot database alive after the game unloads it).
+                    if (database != null && roomDatabases.Count < RoomDatabaseLimit) roomDatabases.Add(new WeakReference(database));
                 }
                 if (!crmBatchOn || database == null) return false;
                 Delegate list = handlers as Delegate;
@@ -828,7 +858,6 @@ namespace McvsOffline
                 Interlocked.Increment(ref crmBatches);
                 Interlocked.Add(ref crmBatchDeferred, sets);
                 if (stopped) Interlocked.Increment(ref crmBatchStopped);
-                NoteCrmContext(FileOf(database), AfterBatch);   // build 41: the batch's one apply comes next (when one is due)
                 if (InRoomThread())
                 {
                     roomBatches++;
@@ -847,6 +876,11 @@ namespace McvsOffline
                     // "not written" summary; outside a room, on the status line's "lines not written".
                     roomCrmLinesDropped++;
                 }
+                // Build 41: the batch's one apply comes next (McvsFlushBatch applies only when a stored set would have reloaded). Build
+                // 41 review: a batch with no apply of its own names no database for the next apply, and the context is noted after
+                // the line (the gap to the apply does not hold its write).
+                if (reload) NoteCrmContext(FileOf(database), AfterBatch);
+                else NoteCrmContext(null, AfterBatchNoApply);
             }
             catch (Exception)
             {
@@ -912,8 +946,11 @@ namespace McvsOffline
                 string file = Get(database, "File") as string;
                 long ended = Stopwatch.GetTimestamp();
                 long ticks = ended - started;
-                // Build 41: for the slow-apply line (what came before an apply, and when this thread's last fingerprint ended).
+                // Build 41: for the slow-apply line (what came before an apply, and when this thread's last fingerprint ended). Build
+                // 41 review: a fingerprint names no database for the next apply (the game's apply that could follow is another
+                // database's, and the hooks before it name it).
                 lastPrintEnd = ended;
+                ctxFile = null;
                 ctxEvent = AfterPrint;
                 ctxEventEnd = ended;
                 Interlocked.Increment(ref crmPrints);
@@ -941,6 +978,8 @@ namespace McvsOffline
                      print.Describe() + "; " + Ms(ticks) + "; " + CrmBatchKey + " " + (crmBatchOn ? "true" : "false") + ", " + CrmIndexedKey + " " +
                      (crmIndexedOn ? "true" : "false") + ")");
                 budgeted = false;
+                // Build 41 review: outside a room the fingerprint ends after its line (the gap to a later apply does not hold its write).
+                lastPrintEnd = ctxEventEnd = Stopwatch.GetTimestamp();
             }
             catch (Exception)
             {
@@ -956,7 +995,7 @@ namespace McvsOffline
         private static readonly object ownerGate = new object();
         private static readonly Dictionary<string, bool> playerCredentials = new Dictionary<string, bool>(StringComparer.Ordinal);   // under ownerGate
         private static readonly Dictionary<string, bool> botCredentials = new Dictionary<string, bool>(StringComparer.Ordinal);      // under ownerGate
-        private static readonly List<object> roomDatabases = new List<object>();   // the room's thread: its new per-user databases
+        private static readonly List<WeakReference> roomDatabases = new List<WeakReference>();   // the room's thread: its new per-user databases
         internal const int RoomDatabaseLimit = 64;          // per room (7 bots make about 21)
         private const int OwnerCredentialLimit = 256;       // per set
         private static volatile Tuple<Type, FieldInfo> perUserMap;   // the database type it was found for, and the field (null: none)
@@ -1023,12 +1062,19 @@ namespace McvsOffline
             if (roomDatabases.Count == 0) return;
             try
             {
-                IDictionary map = PerUserMap(roomDatabases[0]);
+                var live = new List<object>(roomDatabases.Count);
+                foreach (WeakReference reference in roomDatabases)
+                {
+                    object target = reference.Target;
+                    if (target != null) live.Add(target);
+                }
+                if (live.Count == 0) return;
+                IDictionary map = PerUserMap(live[0]);
                 if (map == null) return;
                 var found = new List<string>();
                 foreach (DictionaryEntry entry in map)
                 {
-                    foreach (object database in roomDatabases)
+                    foreach (object database in live)
                     {
                         if (!ReferenceEquals(entry.Value, database)) continue;
                         string credential = CredentialOfKey(entry.Key as string);
@@ -1236,6 +1282,8 @@ namespace McvsOffline
                 applyGen0 = GC.CollectionCount(0);
                 applyGen1 = GcGenerations >= 1 ? GC.CollectionCount(1) : 0;
                 applyGen2 = GcGenerations >= 2 ? GC.CollectionCount(2) : 0;
+                applyDumps0 = Volatile.Read(ref dumpsStarted);
+                applyDumpRunning0 = Volatile.Read(ref dumpsRunning) > 0;
             }
             catch (Exception)
             {
@@ -1279,7 +1327,10 @@ namespace McvsOffline
         /// <summary>
         /// Build 41: an apply that just ended: its record goes to the room's, the status window's and the start's longest when it is
         /// longer (a record is made only then), and an apply of <see cref="SlowApplyMs"/> or more gets a line (at most
-        /// <see cref="SlowApplyLineLimit"/> per start, then one line says so). The thread's context is used up.
+        /// <see cref="SlowApplyLineLimit"/> per start, then one line says so). The thread's context is used up. Build 41 review: past
+        /// the limit, an apply that is the start's new longest still gets a line (the 96 ms apply after L2's room came after 25 applies
+        /// of about 15-21 ms); inside a room the lines wait for the room's end (<see cref="FinishRoom"/>), so their cost is not in the
+        /// room's times.
         /// </summary>
         private static void NoteApply(long now, long ticks, bool room)
         {
@@ -1289,6 +1340,7 @@ namespace McvsOffline
             long cells = Interlocked.Read(ref crmCells) - applyCells0;
             long rows = Interlocked.Read(ref crmRowsWalked) - applyRows0;
             long indexed = Interlocked.Read(ref crmIndexLookups) - applyIndexed0;
+            bool dump = applyDumpRunning0 || Volatile.Read(ref dumpsRunning) > 0 || Volatile.Read(ref dumpsStarted) != applyDumps0;
             string file = ctxFile, before = ctxEvent;
             long beforeEnd = ctxEventEnd, previousEnd = lastApplyEnd, printEnd = lastPrintEnd;
             ctxFile = null;
@@ -1298,39 +1350,96 @@ namespace McvsOffline
             ApplyRecord record = null;
             if (room && (roomLongest == null || ticks > roomLongest.Ticks))
             {
-                record = MakeApplyRecord(ticks, cells, rows, indexed, gen0, gen1, gen2, file, true);
+                record = MakeApplyRecord(ticks, cells, rows, indexed, gen0, gen1, gen2, file, true, dump);
                 roomLongest = record;
             }
+            bool startRecord = false;
             lock (applyGate)
             {
                 windowApplies++;
                 if (windowLongest == null || ticks > windowLongest.Ticks)
-                    windowLongest = record ?? (record = MakeApplyRecord(ticks, cells, rows, indexed, gen0, gen1, gen2, file, room));
+                    windowLongest = record ?? (record = MakeApplyRecord(ticks, cells, rows, indexed, gen0, gen1, gen2, file, room, dump));
                 if (startLongest == null || ticks > startLongest.Ticks)
-                    startLongest = record ?? (record = MakeApplyRecord(ticks, cells, rows, indexed, gen0, gen1, gen2, file, room));
+                {
+                    startLongest = record ?? (record = MakeApplyRecord(ticks, cells, rows, indexed, gen0, gen1, gen2, file, room, dump));
+                    startRecord = true;
+                }
             }
             if (ticks * 1000.0 / Stopwatch.Frequency < SlowApplyMs) return;
             Interlocked.Increment(ref slowApplies);
             int n = Interlocked.Increment(ref slowApplyLines);
-            if (n > SlowApplyLineLimit + 1) return;
-            if (n == SlowApplyLineLimit + 1)
+            bool past = n > SlowApplyLineLimit;
+            if (n == SlowApplyLineLimit + 1) WriteSlowApply(room, new SlowApply());   // the limit's one line
+            if (past && !startRecord) return;
+            if (record == null) record = MakeApplyRecord(ticks, cells, rows, indexed, gen0, gen1, gen2, file, room, dump);
+            WriteSlowApply(room, new SlowApply
             {
-                Info("crm tables: more than " + SlowApplyLineLimit.ToString(CultureInfo.InvariantCulture) + " full CRM applies of " +
-                     SlowApplyMs.ToString("0", CultureInfo.InvariantCulture) + " ms or more this start: no more lines (the status line's 'crm applies' part has their count and the longest)");
-                return;
-            }
-            if (record == null) record = MakeApplyRecord(ticks, cells, rows, indexed, gen0, gen1, gen2, file, room);
-            Info(SlowApplyLine(record, n, before, before == null ? 0 : now - ticks - beforeEnd, previousEnd == 0 ? -1 : now - ticks - previousEnd,
-                               printEnd == 0 ? -1 : now - ticks - printEnd, RoomThreadLabel()));
+                Record = record, N = past ? 0 : n, Before = before, BeforeGap = before == null ? 0 : now - ticks - beforeEnd,
+                PreviousGap = previousEnd == 0 ? -1 : now - ticks - previousEnd, PrintGap = printEnd == 0 ? -1 : now - ticks - printEnd,
+            });
         }
 
-        private static ApplyRecord MakeApplyRecord(long ticks, long cells, long rows, long indexed, int gen0, int gen1, int gen2, string file, bool room)
+        /// <summary>Build 41 review: a slow-apply line waiting for its room's end (<see cref="Record"/> null: the limit's one line).</summary>
+        internal sealed class SlowApply
         {
-            var r = new ApplyRecord { Ticks = ticks, Cells = cells, Rows = rows, Indexed = indexed, Gen0 = gen0, Gen1 = gen1, Gen2 = gen2, File = file };
+            public ApplyRecord Record;
+            public int N;   // its number among the start's lines; 0: past the limit, the start's longest so far
+            public string Before;
+            public long BeforeGap, PreviousGap, PrintGap;
+        }
+
+        // The room's thread: its slow-apply lines, written after the room's line (at most this many; more are written at once).
+        private static readonly List<SlowApply> roomSlowApplies = new List<SlowApply>();
+        internal const int RoomSlowApplyLimit = 2 * SlowApplyLineLimit;
+
+        private static void WriteSlowApply(bool room, SlowApply entry)
+        {
+            if (room && roomSlowApplies.Count < RoomSlowApplyLimit)
+            {
+                roomSlowApplies.Add(entry);
+                return;
+            }
+            Info(SlowApplyText(entry, false));
+        }
+
+        private static string SlowApplyText(SlowApply entry, bool afterRoom)
+        {
+            if (entry.Record == null)
+            {
+                return "crm tables: more than " + SlowApplyLineLimit.ToString(CultureInfo.InvariantCulture) + " full CRM applies of " +
+                       SlowApplyMs.ToString("0", CultureInfo.InvariantCulture) + " ms or more this start: no more lines but for a new longest of the start " +
+                       "(the status line's 'crm applies' part has their count and the longest)";
+            }
+            string line = SlowApplyLine(entry.Record, entry.N, entry.Before, entry.BeforeGap, entry.PreviousGap, entry.PrintGap, RoomThreadLabel());
+            return afterRoom ? line + "; written after the room's line (its time is not in the room's)" : line;
+        }
+
+        /// <summary>Build 41 review: the room's slow-apply lines, after its line (the room's thread, at its end).</summary>
+        private static void FlushRoomSlowApplies()
+        {
+            if (roomSlowApplies.Count == 0) return;
+            try
+            {
+                foreach (SlowApply entry in roomSlowApplies) Info(SlowApplyText(entry, true));
+            }
+            finally
+            {
+                roomSlowApplies.Clear();
+            }
+        }
+
+        private static ApplyRecord MakeApplyRecord(long ticks, long cells, long rows, long indexed, int gen0, int gen1, int gen2, string file, bool room, bool dump)
+        {
+            var r = new ApplyRecord { Ticks = ticks, Cells = cells, Rows = rows, Indexed = indexed, Gen0 = gen0, Gen1 = gen1, Gen2 = gen2, File = file, Dump = dump };
             if (room)
             {
                 r.InRoom = roomBotDepth > 0 ? "bot " + roomBots.ToString(CultureInfo.InvariantCulture) : "outside the bots";
                 r.Where = "CloseRoom " + roomNumber.ToString(CultureInfo.InvariantCulture) + ", " + r.InRoom;
+            }
+            else if (roomActive)
+            {
+                // Build 41 review: a room runs on another thread meanwhile.
+                r.Where = "outside a bot room, on another thread while CloseRoom " + roomNumber.ToString(CultureInfo.InvariantCulture) + " runs";
             }
             else
             {
@@ -1348,8 +1457,10 @@ namespace McvsOffline
         /// </summary>
         internal static string SlowApplyLine(ApplyRecord r, int n, string before, long beforeGap, long previousGap, long printGap, string thread)
         {
-            return "crm tables: a full CRM apply took " + Ms(r.Ticks) + " (" + SlowApplyMs.ToString("0", CultureInfo.InvariantCulture) + " ms or more, line " +
-                   n.ToString(CultureInfo.InvariantCulture) + " of at most " + SlowApplyLineLimit.ToString(CultureInfo.InvariantCulture) + " per start): " +
+            // Build 41 review: n 0 is a line past the limit, written because the apply is the start's longest so far.
+            return "crm tables: a full CRM apply took " + Ms(r.Ticks) + " (" + SlowApplyMs.ToString("0", CultureInfo.InvariantCulture) + " ms or more, " +
+                   (n > 0 ? "line " + n.ToString(CultureInfo.InvariantCulture) + " of at most " + SlowApplyLineLimit.ToString(CultureInfo.InvariantCulture) + " per start"
+                          : "past the " + SlowApplyLineLimit.ToString(CultureInfo.InvariantCulture) + " lines per start: the start's longest so far") + "): " +
                    (r.File ?? "a database not known") + ", " + r.Where + ", on thread " + thread + "; " + r.Detail() + "; right before it: " +
                    (before == null ? "no CRM work on this thread yet" : before + ", which ended " + Ms(beforeGap) + " before it") + "; " +
                    (previousGap < 0 ? "no earlier full apply on this thread" : "the previous full apply on this thread ended " + Ms(previousGap) + " before it") + "; " +
@@ -1376,6 +1487,22 @@ namespace McvsOffline
             ctxFile = file;
             ctxEvent = what;
             ctxEventEnd = Stopwatch.GetTimestamp();
+        }
+
+        /// <summary>
+        /// Build 41 review (the host, around each thread dump capture: the tester's build-40 L2 had Mono's dump catch the game thread
+        /// inside a full apply): a capture begins; the apply records of applies it overlaps say so. Pair with <see cref="ThreadDumpEnds"/>.
+        /// </summary>
+        public static void ThreadDumpBegins()
+        {
+            Interlocked.Increment(ref dumpsStarted);
+            Interlocked.Increment(ref dumpsRunning);
+        }
+
+        /// <summary>Build 41 review: the capture <see cref="ThreadDumpBegins"/> announced ended.</summary>
+        public static void ThreadDumpEnds()
+        {
+            Interlocked.Decrement(ref dumpsRunning);
         }
 
         /// <summary>The patched <c>Table.ApplyCRMTableChanges</c>: its first instruction (a table apply begins; the index maps of this thread start empty).</summary>
@@ -1587,8 +1714,12 @@ namespace McvsOffline
                    Interlocked.Read(ref crmIndexLookups).ToString(CultureInfo.InvariantCulture) + " cells by index (" +
                    Interlocked.Read(ref crmIndexBuilds).ToString(CultureInfo.InvariantCulture) + " index maps)" +
                    (longest == null ? "" : "; the longest apply " + ApplyRecordText(longest)) + "; since the last status line: " +
-                   (window == 0 || windowRecord == null ? "no full apply" : CountOf(window, "full apply", "full applies") + ", the longest " + ApplyRecordText(windowRecord)) +
-                   "; " + Interlocked.CompareExchange(ref slowApplies, 0, 0).ToString(CultureInfo.InvariantCulture) + " of " +
+                   // Build 41 review: the window's longest that is the start's is not written twice (status lines are long already).
+                   (window == 0 || windowRecord == null ? "no full apply"
+                    : CountOf(window, "full apply", "full applies") + (ReferenceEquals(windowRecord, longest) ? ", the longest is the start's"
+                                                                                                              : ", the longest " + ApplyRecordText(windowRecord))) +
+                   // Build 41 review: the count is the start's, not the window's.
+                   "; this start: " + Interlocked.CompareExchange(ref slowApplies, 0, 0).ToString(CultureInfo.InvariantCulture) + " of " +
                    SlowApplyMs.ToString("0", CultureInfo.InvariantCulture) + " ms or more; changer sets applied " +
                    Interlocked.CompareExchange(ref crmSets, 0, 0).ToString(CultureInfo.InvariantCulture) + "; new per-user databases " +
                    Interlocked.CompareExchange(ref crmNewDatabases, 0, 0).ToString(CultureInfo.InvariantCulture) + ", batches " + BatchCounts(refusal) + "; " + CrmBatchKey + " " + (crmBatchOn ? "true" : "false") + ", " +
@@ -2981,6 +3112,7 @@ namespace McvsOffline
                 botCredentials.Clear();
             }
             roomDatabases.Clear();
+            roomSlowApplies.Clear();
             applyStarted = 0;
             lock (applyGate)
             {
@@ -3389,6 +3521,7 @@ namespace McvsOffline
             roomApplyTicks = roomCells = roomRowsWalked = roomIndexLookups = 0;
             roomLongest = null;
             roomDatabases.Clear();
+            roomSlowApplies.Clear();   // build 41 review: an earlier room's were written at its end (FinishRoom runs before a new room)
             roomPrintKinds.Clear();
             roomPrintTexts.Clear();
             roomPrintCountOnly.Clear();
@@ -3459,7 +3592,11 @@ namespace McvsOffline
             long total = end - roomStart;
             Interlocked.Add(ref botRoomTicks, total);
             MaxLong(ref botLongestRoomTicks, total);
-            if (Interlocked.Increment(ref botRoomLines) > BotRoomLineLimit) return;
+            if (Interlocked.Increment(ref botRoomLines) > BotRoomLineLimit)
+            {
+                FlushRoomSlowApplies();
+                return;
+            }
             int gc0 = GC.CollectionCount(0) - roomGc0, max = GC.MaxGeneration;
             int gcMax = max > 0 ? GC.CollectionCount(max) - roomGcMax : 0;
             long botsTotal = 0;
@@ -3499,6 +3636,8 @@ namespace McvsOffline
                      roomCrmRestores.ToString(CultureInfo.InvariantCulture) + " (" + Ms(roomCrmRestoreTicks) + "), CRM file parses " +
                      roomCrmParses.ToString(CultureInfo.InvariantCulture) + " (" + Ms(roomCrmParseTicks) + "); " + RoomCrmPart());
             }
+            // Build 41 review: the room's slow-apply lines, after its line (their cost is not in the room's times).
+            FlushRoomSlowApplies();
         }
 
         /// <summary>

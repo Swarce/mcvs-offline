@@ -172,7 +172,10 @@ Recommended extra patches (all optional, `--patch`; the default set is `nativeon
   is marked `table count only` (its own group on the room line, counted apart on the status line). Build 41: each full apply's
   record (its time, the database named by the restore, parse or batch right before it on the same thread, where it ran, its
   cells and rows, indexed or scanned, the GC count change), read outside the timed bracket; the longest per room, per status
-  window and per start, and a line per apply of 20 ms or more (at most 8 per start). Log: the `bots: CloseRoom` line's `CRM applies N full (…;
+  window and per start, and a line per apply of 20 ms or more (at most 8 per start; past that, only a new longest of the
+  start; inside a room written after the room's line, so its cost is not in the room's times). Build 41 review: a database's
+  first Changer (the game's setter applies it right away, no Load) names that database; a fingerprint or a batch with no
+  apply of its own names none; an apply that a thread dump capture overlapped says so. Log: the `bots: CloseRoom` line's `CRM applies N full (…;
   cells, rows walked, cells by index), the longest … (…), changer sets …, new per-user databases … (batched …, not batched …), per bot …`
   (build 41: `(batching off)` with the switch off); build 41: a fingerprint line after a room says `the player's (…)` or `a
   bot's (…)` by the game's key of the database (`PerUserDatabase.databases`, read by reflection; the credential is never

@@ -15,14 +15,15 @@ setting, no default and no game patch changes. Not tried on a phone or on Window
 ### Fixed
 - Match logs now show the slowest CRM apply of each bot spawn and of the session: its time, its database, which bot, how
   many cells it looked up, whether it used the index, and the garbage collections during it. An apply of 20 ms or more gets
-  a line of its own, with what ran right before it (at most 8 per start). A tester's build-40 logs each had one such apply
-  that the old lines could not explain.
+  a line of its own, with what ran right before it (at most 8 per start, and after that only a new slowest one). A
+  tester's build-40 logs each had one such apply that the old lines could not explain. Inside a bot spawn these lines are
+  written after the spawn's own line, so they do not add to its times, and an apply that a thread dump ran into says so.
 - The CRM fingerprint lines of databases without server cells now say "table count only ..., nothing to compare". The bot
   spawn line lists them apart, and the status line counts how many were compared by content. The fingerprint values are
   unchanged, so they still compare with build 40's.
 - The status line's fingerprint cells are the total, no longer shown as if they were the longest one's.
 - The frame lines' count of samples taken before the FPS cap was known was one short: the first sample of a start has no
-  gate reading and was in no count. It is now counted, and named as having no gate reading.
+  gate reading and was in no count. It is now counted, and the line says how many of those samples had no gate reading.
 - The status line kept the paused time of the MCVS Encore page but lost its reason after a match start ("paused: no frame
   samples"). It now keeps the page as the reason.
 - The page's early resume line said "the page's last request was N s ago", but it measured the last lease renewal, which the

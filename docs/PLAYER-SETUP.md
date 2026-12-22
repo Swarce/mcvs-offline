@@ -329,7 +329,8 @@ screen stalls: [INSTALL-OFFLINE.md](INSTALL-OFFLINE.md).
 
 Later updates of the offline build install over the existing one, keeping everything, as long as you use the same key:
 `adb install -r mcvs-offline.apk`. A build handed out ready-made is named by its version, for example
-`mcvs-encore-1.10.0.apk` (the page and the log say "MCVS Encore 1.10.0 (build 40)"); it installs over an earlier build only
+`mcvs-encore-1.10.1-rc.1.apk` (the page and the log say "MCVS Encore 1.10.1-rc.1 (build 41)"; build 40's was
+`mcvs-encore-1.10.0.apk`); it installs over an earlier build only
 when both are signed with the same key. What each
 version changed: [CHANGELOG.md](../CHANGELOG.md).
 

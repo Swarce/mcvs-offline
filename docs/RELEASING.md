@@ -91,7 +91,7 @@ new setting and no default change.
   code is otherwise the same.
 - No release tags (`vX.Y.Z`) are pushed yet; the stray `test` tag on the remote is not a release. Whether to tag the
   releases already on main (v1.0.0 for build 29 to v1.2.0 for build 32) is the owner's call. Builds 33 to 41 are on
-  stacked branches (PRs #23 to #29, `wip/b40` and `wip/b41`); merge them with merge commits, not squash, so the commits they were
+  stacked branches (PRs #23 to #30 and `wip/b41`); merge them with merge commits, not squash, so the commits they were
   built from stay in main's history and can be tagged.
 
 ## Names of the deliverables

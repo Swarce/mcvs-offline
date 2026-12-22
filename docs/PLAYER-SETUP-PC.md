@@ -20,12 +20,12 @@ version has its own guide: [PLAYER-SETUP.md](PLAYER-SETUP.md).
 * Modern Combat Versus installed from Steam and started once (Steam's first start installs .NET Framework 4.5.2 or
   later, which the game needs; Windows 10/11 already have 4.8).
 * The kit: one file, `McvsOffline.PcKit.exe` (about 35 MB), handed out in a zip named by its version, for example
-  `mcvs-encore-pc-kit-1.10.0.zip`. No .NET install, nothing else to download.
+  `mcvs-encore-pc-kit-1.10.1-rc.1.zip` (build 41; build 40's was `mcvs-encore-pc-kit-1.10.0.zip`). No .NET install, nothing else to download.
 * Close the game before you install or uninstall.
 
 ## 2. Get the kit
 
-1. Download the kit's zip (for example `mcvs-encore-pc-kit-1.10.0.zip`) and unzip `McvsOffline.PcKit.exe` into any folder,
+1. Download the kit's zip (for example `mcvs-encore-pc-kit-1.10.1-rc.1.zip`) and unzip `McvsOffline.PcKit.exe` into any folder,
    for example `Downloads`. Its SHA-256 is
    `9f7302dde8bc829df1346989a81d1d947ad2e99b7a20d220dabb29dbcdf56089` (PowerShell:
    `Get-FileHash .\McvsOffline.PcKit.exe`).

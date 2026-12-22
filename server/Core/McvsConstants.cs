@@ -6,9 +6,9 @@ namespace McvsOffline.Server.Core
 {
     /// <summary>
     /// The version of MCVS Encore (docs/RELEASING.md). Since build 40 it follows Semantic Versioning 2.0.0: <see cref="Semantic"/>
-    /// ("1.10.0"; build 29 was 1.0.0, the owner's "Use 1.10.0"). The build number (<see cref="Build"/>) stays: one per build handed
-    /// to a device test, shown next to the version. People see <see cref="Display"/> ("MCVS Encore 1.10.0 (build 40)"); machine
-    /// fields carry <see cref="Current"/> ("1.10.0+40", the build as SemVer build metadata). Older builds wrote other labels:
+    /// ("1.10.1-rc.1" now, build 40 was "1.10.0"; build 29 was 1.0.0, the owner's "Use 1.10.0"). The build number (<see cref="Build"/>)
+    /// stays: one per build handed to a device test, shown next to the version. People see <see cref="Display"/> ("MCVS Encore
+    /// 1.10.1-rc.1 (build 41)"); machine fields carry <see cref="Current"/> ("1.10.1-rc.1+41", the build as SemVer build metadata). Older builds wrote other labels:
     /// "0.1.0-dev" up to build 36, the bare build number ("37") in builds 37 to 39. Saves, install manifests and logs written then
     /// still carry them, and every reader accepts all three (<see cref="Describe"/>, <see cref="TryParse"/>); a known old build is
     /// shown with its version (<see cref="OfBuild"/>: "37" reads "1.7.0 (build 37)"). The assembly version is not this: it never
@@ -36,13 +36,13 @@ namespace McvsOffline.Server.Core
         public const string Build = "41";
 
         /// <summary>
-        /// The machine version, "1.10.0+40" (GET /, the Server header, the status API's <c>version</c>, save bundles'
+        /// The machine version, "1.10.1-rc.1+41" (build 40: "1.10.0+40") (GET /, the Server header, the status API's <c>version</c>, save bundles'
         /// <c>server.version</c>, the PC install manifest). The embedded build cannot carry AssemblyVersion attributes (trimmed
         /// mscorlib), so it lives here; the PC installer reads it from the server DLL with Cecil, so it stays a constant.
         /// </summary>
         public const string Current = Semantic + "+" + Build;
 
-        /// <summary>The name people see: "MCVS Encore 1.10.0 (build 40)" (page header, About, the log's start lines, the PC kit).</summary>
+        /// <summary>The name people see: "MCVS Encore 1.10.1-rc.1 (build 41)" (page header, About, the log's start lines, the PC kit).</summary>
         public const string Display = "MCVS Encore " + Semantic + " (build " + Build + ")";
 
         /// <summary>The version label of old builds (0.1 up to build 36), as old saves, manifests and logs carry it.</summary>

@@ -1285,6 +1285,23 @@ namespace McvsOffline.Embedded
         }
 
         /// <summary>
+        /// Build 41 review (the tester's build-40 L2: Mono's dump caught the game thread inside a full CRM apply, and the capture runs
+        /// GCs of its own): a thread dump capture, bracketed so an apply it overlaps says "a thread dump ran during it".
+        /// </summary>
+        internal static void DuringDump(Action capture)
+        {
+            GameDataHooks.ThreadDumpBegins();
+            try
+            {
+                capture();
+            }
+            finally
+            {
+                GameDataHooks.ThreadDumpEnds();
+            }
+        }
+
+        /// <summary>
         /// Build 40 (the tester's build-39 report, 6.3): after a hitch's managed dump that began inside a bot spawn room, whether
         /// Mono's own dump ran inside that room. Build 40 review: measured against Mono's dump's own window (<paramref name="times"/>:
         /// from its request to the poll that saw it complete), not from before the native view to after the extract was written;
@@ -1383,14 +1400,14 @@ namespace McvsOffline.Embedded
                         string logsDir = Paths.LogsDir;
                         if (Settings.GetBool("diagnostics.threadDump", true))
                         {
-                            threadDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
+                            threadDump = (tid, comm) => DuringDump(() => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
                                 Path.Combine(logsDir, "threaddump-" + DumpFileStamp(DateTime.UtcNow) + ".txt"),
-                                10000, s => dumpLog.Warn(WithoutTag(s, "[threaddump] ")));
+                                10000, s => dumpLog.Warn(WithoutTag(s, "[threaddump] "))));
                         }
                         // A hitch (build 30) is no problem: the native view only (no Mono managed dump, which suspends every managed
                         // thread and would lengthen the player's hitch; no file, so nothing in Downloads), at INFO.
-                        hitchDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm), null, 0,
-                            s => dumpLog.Info(WithoutTag(s, "[threaddump] ")));
+                        hitchDump = (tid, comm) => DuringDump(() => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm), null, 0,
+                            s => dumpLog.Info(WithoutTag(s, "[threaddump] "))));
                         // Build 32: the owner's build-31 log had one managed dump (a STALL's) for 14 hitches, so most hitches were
                         // told apart only by the server's requests. Mono's dump finished within ~55 ms there (it said "after 4 ms": the
                         // time before the last 50 ms poll): the first hitches of a start get
@@ -1406,9 +1423,9 @@ namespace McvsOffline.Embedded
                             int roomsBefore = GameDataHooks.SpawnRoomsFinished;
                             bool inRoom = GameDataHooks.SpawnRoomActive;
                             var times = new ThreadDump.ManagedDumpTimes();
-                            ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
+                            DuringDump(() => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
                                 Path.Combine(logsDir, "threaddump-hitch-" + DumpFileStamp(DateTime.UtcNow) + ".txt"),
-                                3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative, times);
+                                3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative, times));
                             string roomLine = HitchDumpRoomLine(inRoom, roomsBefore, GameDataHooks.SpawnRoomsFinished, GameDataHooks.SpawnRoomFinishedAt, times);
                             if (roomLine != null) dumpLog.Info(roomLine);
                         };

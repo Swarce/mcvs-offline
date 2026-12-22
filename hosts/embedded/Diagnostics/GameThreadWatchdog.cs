@@ -1459,19 +1459,35 @@ namespace McvsOffline.Embedded.Diagnostics
                 // sample that knew it, the split of all samples against the 13.3 ms fallback, named as such.
                 // Build 41 (the tester's build-40 report, 6.1: "33 samples before the cap was known" in a window of 64 = 30 + 33 + 1):
                 // the samples before the cap was known are Samples - CapSamples, and the ones with no gate reading (the start's first
-                // poll has none to compare with, or the read failed) are named apart, as they are in neither count.
+                // poll has none to compare with, or the read failed) are named. Build 41 review: the ones before the cap are one count
+                // (those with no reading named among them: 30 + 34 = 64, not 30 + 34 + 1); only the ones after the cap was known with
+                // no reading are apart (in the cap's "of N", in neither part of the split).
                 int fallback = FbWaitSamples + FbNoWaitSamples;
                 int beforeCap = n - CapSamples;
+                int noReadingBefore = beforeCap - fallback;
+                int noReadingAfter = CapSamples - (WaitSamples + NoWaitSamples);
                 int noReading = n - (WaitSamples + NoWaitSamples + fallback);
                 if (CapSamples > 0 && WaitSamples + NoWaitSamples > 0)
                 {
                     AppendSplit(sb, "the cap", WaitSamples, WaitLate, NoWaitSamples, NoWaitLate);
-                    if (beforeCap > 0 || noReading > 0)
+                    if (beforeCap > 0 || noReadingAfter > 0)
                     {
                         sb.Append(" (");
-                        if (beforeCap > 0) sb.Append(CountOf(beforeCap, "sample", "samples")).Append(" before the cap was known not in the split");
-                        if (beforeCap > 0 && noReading > 0) sb.Append("; ");
-                        if (noReading > 0) AppendNoReading(sb, noReading);
+                        if (beforeCap > 0)
+                        {
+                            sb.Append(CountOf(beforeCap, "sample", "samples")).Append(" before the cap was known not in the split");
+                            if (noReadingBefore > 0)
+                            {
+                                sb.Append(", ").Append(noReadingBefore.ToString(CultureInfo.InvariantCulture)).Append(beforeCap == 1 ? " with" : " of them with")
+                                  .Append(" no gate reading: ").Append(NoReadingWhy);
+                            }
+                        }
+                        if (beforeCap > 0 && noReadingAfter > 0) sb.Append("; ");
+                        if (noReadingAfter > 0)
+                        {
+                            sb.Append(CountOf(noReadingAfter, "sample", "samples")).Append(" after the cap was known with no gate reading, in neither count (")
+                              .Append(NoReadingWhy).Append(')');
+                        }
                         sb.Append(')');
                     }
                 }
@@ -1490,11 +1506,16 @@ namespace McvsOffline.Embedded.Diagnostics
                 return sb.ToString();
             }
 
+            /// <summary>
+            /// Build 41 review: why a sample has no gate reading. The start's first poll can come after the cap was known too (the cap
+            /// is read in the same poll, right before the sample), so both reasons stay in every case.
+            /// </summary>
+            private const string NoReadingWhy = "the start's first poll has none to compare with, or the read failed";
+
             /// <summary>Build 41: "1 sample with no gate reading, in neither count (the start's first poll has none to compare with, or the read failed)".</summary>
             private static void AppendNoReading(StringBuilder sb, int noReading)
             {
-                sb.Append(CountOf(noReading, "sample", "samples"))
-                  .Append(" with no gate reading, in neither count (the start's first poll has none to compare with, or the read failed)");
+                sb.Append(CountOf(noReading, "sample", "samples")).Append(" with no gate reading, in neither count (").Append(NoReadingWhy).Append(')');
             }
 
             private static void AppendSplit(StringBuilder sb, string limit, int wait, int waitLate, int noWait, int noWaitLate)

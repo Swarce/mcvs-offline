@@ -335,8 +335,8 @@ namespace McvsOffline.Embed.Tests.Embedded
             string text = f.Describe(0, 700, "fps cap 120");
             Assert.Contains("; fps cap 120, late vs the cap (over 1.2 times its frame time) 24.4% (10 of 41)", text);
             Assert.Contains("; game-thread gate waits of 1 ms or more (per 100 ms poll, not per frame): 10 samples after a poll with one, late vs the cap 100.0%; " +
-                            "30 without, late 0.0% (30 samples before the cap was known not in the split; 1 sample with no gate reading, in neither " +
-                            "count (the start's first poll has none to compare with, or the read failed))", text);
+                            "30 without, late 0.0% (30 samples before the cap was known not in the split; 1 sample after the cap was known with no gate " +
+                            "reading, in neither count (the start's first poll has none to compare with, or the read failed))", text);
 
             var none = new GameThreadWatchdog.FrameStats();
             none.Add(16.0, 0, 1);
@@ -373,8 +373,9 @@ namespace McvsOffline.Embed.Tests.Embedded
             string text = f.Describe(0, 700, "fps cap 120");
             Assert.Contains("64 frame-time samples", text);
             Assert.Contains("late vs the cap (over 1.2 times its frame time) 20.0% (6 of 30)", text);
-            Assert.Contains("0 samples after a poll with one, late vs the cap -; 30 without, late 20.0% (34 samples before the cap was known not in the split; " +
-                            "1 sample with no gate reading, in neither count (the start's first poll has none to compare with, or the read failed))", text);
+            // Build 41 review: 30 + 34 = 64; the one with no reading is among the 34, not a third count.
+            Assert.Contains("0 samples after a poll with one, late vs the cap -; 30 without, late 20.0% (34 samples before the cap was known not in the split, " +
+                            "1 of them with no gate reading: the start's first poll has none to compare with, or the read failed); 0 hitches", text);
 
             // Every sample knew the cap and had a reading: nothing in parentheses.
             var all = new GameThreadWatchdog.FrameStats();
@@ -386,6 +387,10 @@ namespace McvsOffline.Embed.Tests.Embedded
             one.Add(8.0, 0, 0);
             one.Add(8.0, cap, 0);
             Assert.Contains("(1 sample before the cap was known not in the split)", one.Describe(0, 700, "fps cap 120"));
+            var oneNone = new GameThreadWatchdog.FrameStats();
+            oneNone.Add(8.0, 0, -1);
+            oneNone.Add(8.0, cap, 0);
+            Assert.Contains("(1 sample before the cap was known not in the split, 1 with no gate reading: the start's first poll", oneNone.Describe(0, 700, "fps cap 120"));
             var noCap = new GameThreadWatchdog.FrameStats();
             noCap.Add(8.0, 0, -1);
             noCap.Add(8.0, 0, -1);
