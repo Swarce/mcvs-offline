@@ -21,8 +21,9 @@
     <!-- The version (docs/RELEASING.md). McvsVersion is the Semantic Version's MAJOR.MINOR.PATCH (SemVer 2.0.0; build 29 was 1.0.0),
          McvsPrerelease the pre-release of a release candidate ("rc.1", empty for a release) and McvsBuild the build number, bumped
          for every build handed to a device test. They must equal McvsVersion.Core, .Prerelease and .Build in
-         server/Core/McvsConstants.cs (a test checks all three). The tools' informational version is "1.10.0+40" (a release
-         candidate "1.11.0-rc.1+41": the build as SemVer build metadata, no git commit after it) and their file version 1.10.0.40
+         server/Core/McvsConstants.cs (a test checks all three). The tools' informational version is "1.10.1-rc.1+41" now (the
+         build as SemVer build metadata, no git commit after it; a release such as build 40 gives "1.10.0+40") and their file
+         version 1.10.1.41 (1.10.0.40 for build 40)
          (MAJOR.MINOR.PATCH.BUILD only, as a Windows file version must be four numbers).
          The assembly version never changes: Version 0.1.0 gives the tools (the PC kit, the patcher, the net8 server library)
          0.1.0.0, pinned below so that McvsVersion cannot move it. The two server DLLs that ship (Android's embedded one and the
@@ -30,9 +31,9 @@
          McvsOffline.Server, Version=0.0.0.0. -->
     <Version>0.1.0</Version>
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <McvsVersion>1.10.0</McvsVersion>
-    <McvsPrerelease></McvsPrerelease>
-    <McvsBuild>40</McvsBuild>
+    <McvsVersion>1.10.1</McvsVersion>
+    <McvsPrerelease>rc.1</McvsPrerelease>
+    <McvsBuild>41</McvsBuild>
     <McvsSemantic>$(McvsVersion)</McvsSemantic>
     <McvsSemantic Condition="'$(McvsPrerelease)' != ''">$(McvsVersion)-$(McvsPrerelease)</McvsSemantic>
     <InformationalVersion>$(McvsSemantic)+$(McvsBuild)</InformationalVersion>

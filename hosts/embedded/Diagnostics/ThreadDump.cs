@@ -140,6 +140,11 @@ namespace McvsOffline.Embedded.Diagnostics
             public long Started;
             /// <summary>The poll that saw it complete, or the end of the poll.</summary>
             public long Ended;
+            /// <summary>
+            /// Build 41 (the tester's build-40 report, 6.7): whether the filtered extract had the game thread's block (under
+            /// <c>GameApplication._UpdateWorlds</c>); null when no filtered extract was written.
+            /// </summary>
+            public bool? GameThreadRecognised;
         }
 
         // ------------------------------------------------------------------------------------------------ native view
@@ -468,7 +473,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 Emit(emit, "[threaddump] cannot read " + path + ": " + ex.Message);
             }
             if (string.IsNullOrEmpty(text)) return;
-            EmitDump(text, path, emit, managedThreads, finished);
+            EmitDump(text, path, emit, managedThreads, finished, times);
         }
 
         /// <summary>
@@ -484,6 +489,12 @@ namespace McvsOffline.Embedded.Diagnostics
         /// <summary>As above; <paramref name="complete"/> false: Mono's dump did not complete (the closing line says so).</summary>
         internal static int EmitDump(string text, string path, Action<string> emit, Func<string, bool> managedThreads, bool complete)
         {
+            return EmitDump(text, path, emit, managedThreads, complete, null);
+        }
+
+        /// <summary>As above; build 41: <paramref name="times"/> (may be null) gets whether the game thread's block was recognised.</summary>
+        internal static int EmitDump(string text, string path, Action<string> emit, Func<string, bool> managedThreads, bool complete, ManagedDumpTimes times)
+        {
             if (string.IsNullOrEmpty(text)) return 0;
             var thread = new List<string>();
             var skippedNames = new Dictionary<string, int[]>(StringComparer.Ordinal);   // name -> { blocks, blocks with no managed frame }
@@ -493,9 +504,12 @@ namespace McvsOffline.Embedded.Diagnostics
             Action take = () =>
             {
                 if (thread.Count == 0) return;
-                if (EmitThread(emit, thread, managedThreads))
+                // Build 41 (the tester's build-40 report, 6.7: both blocks of the extract were "<unnamed thread>", and nothing said which
+                // was the game thread's): the block the closing line recognises is marked "(the game thread)".
+                bool game = IsThreadBlock(thread) && IsGameThreadBlock(thread);
+                if (EmitThread(emit, thread, managedThreads, game))
                 {
-                    if (IsGameThreadBlock(thread)) gameThreadShown = true;
+                    if (game) gameThreadShown = true;
                 }
                 else if (IsThreadBlock(thread))
                 {
@@ -522,6 +536,7 @@ namespace McvsOffline.Embedded.Diagnostics
                 if (line.Length > 0) thread.Add(line);
             }
             take();
+            if (managedThreads != null && times != null) times.GameThreadRecognised = gameThreadShown;
             if (managedThreads != null)
                 Emit(emit, "[threaddump] " + Str(skipped) + (skipped == 1 ? " other thread block is" : " other thread blocks are") + " only in " + path +
                            SkippedPart(skippedNames, order, gameThreadShown, complete) + "\n");
@@ -564,7 +579,12 @@ namespace McvsOffline.Embedded.Diagnostics
                       .Append(rest == 1 ? " block)" : " blocks)");
                 }
             }
-            if (!gameThreadShown)
+            if (gameThreadShown)
+            {
+                // Build 41 (the tester's build-40 report, 6.7): the closing line says so when it was recognised too.
+                sb.Append("; the game thread's block was recognised: the one marked '(the game thread)' above (under GameApplication._UpdateWorlds)");
+            }
+            else
             {
                 // Build 40 review: the cause is inferred, not known: Mono's dump may not have completed or reached the thread, Mono may
                 // leave out a thread it could not suspend, or the game thread may be under another native entry (then its block is
@@ -576,6 +596,16 @@ namespace McvsOffline.Embedded.Diagnostics
                   .Append(" (Mono names threads only, not their ids; an unnamed one is among the '<unnamed thread>' blocks of the file)");
             }
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Build 41: "\"&lt;unnamed thread&gt;\" (the game thread)  at …": the label after the thread's quoted name, so the line still
+        /// starts with the name.
+        /// </summary>
+        private static string GameThreadLabel(string line0)
+        {
+            int end = line0.IndexOf('"', 1);
+            return end > 0 ? line0.Substring(0, end + 1) + " (the game thread)" + line0.Substring(end + 1) : "(the game thread) " + line0;
         }
 
         /// <summary>"\"Thread-29\"  at …" → "'Thread-29'".</summary>
@@ -619,12 +649,13 @@ namespace McvsOffline.Embedded.Diagnostics
         }
 
         /// <summary>Emits one thread's lines (in entries of at most ~2800 chars) when <paramref name="filter"/> takes it.</summary>
-        private static bool EmitThread(Action<string> emit, List<string> lines, Func<string, bool> filter)
+        private static bool EmitThread(Action<string> emit, List<string> lines, Func<string, bool> filter, bool gameThread)
         {
             if (filter != null && !filter(string.Join("\n", lines.ToArray()))) return false;
             var block = new StringBuilder();
-            foreach (string line in lines)
+            for (int i = 0; i < lines.Count; i++)
             {
+                string line = i == 0 && gameThread ? GameThreadLabel(lines[0]) : lines[i];
                 if (block.Length + line.Length > 2800)
                 {
                     Emit(emit, block.ToString());

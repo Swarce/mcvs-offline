@@ -280,7 +280,7 @@ namespace McvsOffline.Embedded
                 sb.Append(MatchClock.Describe()).Append('\n');
                 sb.Append(GameHooks.DescribePhysics());
                 sb.Append('\n').Append(GameHooks.DescribeBots());
-                sb.Append('\n').Append(GameDataHooks.Describe());
+                sb.Append('\n').Append(GameDataHooks.DescribeStatus(statusLine));
                 sb.Append('\n').Append(BotMercHooks.Describe());
                 sb.Append('\n').Append(BotPersonaHooks.Describe());
                 sb.Append('\n').Append(BotEmoteHooks.Describe());
@@ -978,6 +978,7 @@ namespace McvsOffline.Embedded
                            (indexedApply ? "a CRM apply finds its rows through a map; " : "") + "needs patch 'crmtables' of build 39 or later"
                          : "the game's CRM sequence and row scan; every CRM apply is timed on the 'bots: CloseRoom' line") +
                      (crmDefaultsOn ? "; both on by default on Android since build 40" : "; both off by default here, untested on PC") +
+                     CrmStoredPart(batchNewDatabase, indexedApply, crmDefaultsOn) +
                      "; CRM fingerprints: the player's new databases always, the bots' " +
                      (GameDataHooks.CrmFingerprintBots ? "too (the diagnostics mode)" : "only in the diagnostics mode") + ")");
             bool distinctOperators = Settings.GetBool(BotMercHooks.DistinctKey, true);
@@ -1221,7 +1222,7 @@ namespace McvsOffline.Embedded
         /// <summary>The status line's "diagnostics:" part.</summary>
         internal string DescribeDiagnosticsMode()
         {
-            string dumps = HitchDumpsThisStart.ToString(CultureInfo.InvariantCulture) + " hitch dumps per start" +
+            string dumps = HitchDumpsThisStart.ToString(CultureInfo.InvariantCulture) + (HitchDumpsThisStart == 1 ? " hitch dump per start" : " hitch dumps per start") +
                            (isWindows ? " (no thread dumps on PC)" : diagnostics == null ? " (no thread dumps on this platform)" : "");
             if (DiagnosticsModeStart <= 0) return "mode off; " + dumps;
             return "mode on, start " + DiagnosticsModeStart.ToString(CultureInfo.InvariantCulture) + " of " +
@@ -1284,6 +1285,23 @@ namespace McvsOffline.Embedded
         }
 
         /// <summary>
+        /// Build 41 review (the tester's build-40 L2: Mono's dump caught the game thread inside a full CRM apply, and the capture runs
+        /// GCs of its own): a thread dump capture, bracketed so an apply it overlaps says "a thread dump ran during it".
+        /// </summary>
+        internal static void DuringDump(Action capture)
+        {
+            GameDataHooks.ThreadDumpBegins();
+            try
+            {
+                capture();
+            }
+            finally
+            {
+                GameDataHooks.ThreadDumpEnds();
+            }
+        }
+
+        /// <summary>
         /// Build 40 (the tester's build-39 report, 6.3): after a hitch's managed dump that began inside a bot spawn room, whether
         /// Mono's own dump ran inside that room. Build 40 review: measured against Mono's dump's own window (<paramref name="times"/>:
         /// from its request to the poll that saw it complete), not from before the native view to after the extract was written;
@@ -1297,7 +1315,7 @@ namespace McvsOffline.Embedded
             if (ended <= 0)
             {
                 return "the managed dump above ran inside a bot spawn room: its CloseRoom was still running when Mono's dump " +
-                       (times.Finished ? "completed" : "was given up (NOT complete)") + "; the game thread's block shows the room's code if it had managed frames then";
+                       (times.Finished ? "completed" : "was given up (NOT complete)") + "; " + GameBlockPart(times, "shows the room's code if it had managed frames then");
             }
             if (ended > 1)
             {
@@ -1308,17 +1326,30 @@ namespace McvsOffline.Embedded
             if (lastRoomEndedAt > 0 && lastRoomEndedAt < times.Started)
             {
                 return "the managed dump above began in a bot spawn room, but the room ended " + Rel(lastRoomEndedAt, times.Started) + " Mono's dump began (during the " +
-                       "native view; its 'bots: CloseRoom' line is above): the game thread's block shows it after the room";
+                       "native view; its 'bots: CloseRoom' line is above): " + GameBlockPart(times, "shows it after the room");
             }
             if (lastRoomEndedAt > times.Ended)
             {
                 return "the managed dump above ran inside a bot spawn room: the room ended " + Rel(lastRoomEndedAt, times.Ended) + " Mono's dump's poll " +
-                       (times.Finished ? "saw it complete" : "gave up") + " (while the extract was written); the game thread's block shows the room's code if it had " +
-                       "managed frames then";
+                       (times.Finished ? "saw it complete" : "gave up") + " (while the extract was written); " +
+                       GameBlockPart(times, "shows the room's code if it had managed frames then");
             }
             return "the managed dump above began in a bot spawn room, and the room ended " + Rel(lastRoomEndedAt, times.Started) + " Mono's dump began and " +
                    Rel(lastRoomEndedAt, times.Ended) + " its poll " + (times.Finished ? "saw it complete" : "gave up") +
                    " (its 'bots: CloseRoom' line is above): the game thread may have left the room's code before Mono's dump reached it";
+        }
+
+        /// <summary>
+        /// Build 41 (the tester's build-40 report, 6.7: the line said "the game thread's block shows …" while both blocks were
+        /// "&lt;unnamed thread&gt;"): "the game thread's block (marked '(the game thread)' above) shows …" when the extract recognised it,
+        /// "the game thread's block was not recognised in the extract (see the line above)" when it did not, the old words when not known.
+        /// </summary>
+        private static string GameBlockPart(ThreadDump.ManagedDumpTimes times, string shows)
+        {
+            bool? seen = times == null ? null : times.GameThreadRecognised;
+            if (seen == true) return "the game thread's block (marked '(the game thread)' above) " + shows;
+            if (seen == false) return "the game thread's block was not recognised in the extract (see the line above), so it cannot show the room's code";
+            return "the game thread's block " + shows;
         }
 
         /// <summary>"3.0 ms after" or "2.5 ms before" (<paramref name="at"/> against <paramref name="mark"/>, Stopwatch timestamps).</summary>
@@ -1369,14 +1400,14 @@ namespace McvsOffline.Embedded
                         string logsDir = Paths.LogsDir;
                         if (Settings.GetBool("diagnostics.threadDump", true))
                         {
-                            threadDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
+                            threadDump = (tid, comm) => DuringDump(() => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
                                 Path.Combine(logsDir, "threaddump-" + DumpFileStamp(DateTime.UtcNow) + ".txt"),
-                                10000, s => dumpLog.Warn(WithoutTag(s, "[threaddump] ")));
+                                10000, s => dumpLog.Warn(WithoutTag(s, "[threaddump] "))));
                         }
                         // A hitch (build 30) is no problem: the native view only (no Mono managed dump, which suspends every managed
                         // thread and would lengthen the player's hitch; no file, so nothing in Downloads), at INFO.
-                        hitchDump = (tid, comm) => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm), null, 0,
-                            s => dumpLog.Info(WithoutTag(s, "[threaddump] ")));
+                        hitchDump = (tid, comm) => DuringDump(() => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm), null, 0,
+                            s => dumpLog.Info(WithoutTag(s, "[threaddump] "))));
                         // Build 32: the owner's build-31 log had one managed dump (a STALL's) for 14 hitches, so most hitches were
                         // told apart only by the server's requests. Mono's dump finished within ~55 ms there (it said "after 4 ms": the
                         // time before the last 50 ms poll): the first hitches of a start get
@@ -1392,9 +1423,9 @@ namespace McvsOffline.Embedded
                             int roomsBefore = GameDataHooks.SpawnRoomsFinished;
                             bool inRoom = GameDataHooks.SpawnRoomActive;
                             var times = new ThreadDump.ManagedDumpTimes();
-                            ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
+                            DuringDump(() => ThreadDump.Capture(tid, ThreadDump.Related(tid, comm),
                                 Path.Combine(logsDir, "threaddump-hitch-" + DumpFileStamp(DateTime.UtcNow) + ".txt"),
-                                3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative, times);
+                                3000, s => dumpLog.Info(WithoutTag(s, "[threaddump] ")), ThreadDump.EnteredFromNative, times));
                             string roomLine = HitchDumpRoomLine(inRoom, roomsBefore, GameDataHooks.SpawnRoomsFinished, GameDataHooks.SpawnRoomFinishedAt, times);
                             if (roomLine != null) dumpLog.Info(roomLine);
                         };
@@ -1771,6 +1802,25 @@ namespace McvsOffline.Embedded
         }
 
         /// <summary>
+        /// Build 41 (the tester's build-40 report, 6.11: the line did not say whether a value was stored or the default): "; stored:
+        /// batchNewDatabase true (the platform default), indexedApply false (not the platform default, true)", or "not stored (the
+        /// platform default)" for a key settings.json does not have.
+        /// </summary>
+        private string CrmStoredPart(bool batch, bool index, bool defaultOn)
+        {
+            return "; stored: " + CrmStored(GameDataHooks.CrmBatchKey, "batchNewDatabase", batch, defaultOn) + ", " +
+                   CrmStored(GameDataHooks.CrmIndexedKey, "indexedApply", index, defaultOn);
+        }
+
+        private string CrmStored(string key, string name, bool value, bool defaultOn)
+        {
+            object stored = Settings.Get(key);
+            if (stored == null) return name + " not stored (the platform default, " + (defaultOn ? "true" : "false") + ")";
+            if (!(stored is bool)) return name + " " + (value ? "true" : "false") + " (stored as a value that is not true or false, read as " + (value ? "true" : "false") + ")";
+            return name + " " + (value ? "true" : "false") + (value == defaultOn ? " (the platform default)" : " (not the platform default, " + (defaultOn ? "true" : "false") + ")");
+        }
+
+        /// <summary>
         /// Build 40, Android: a stored <c>false</c> of <see cref="GameDataHooks.CrmBatchKey"/> or <see cref="GameDataHooks.CrmIndexedKey"/>
         /// without the marker <see cref="GameDataHooks.CrmDefaultsVersionKey"/> (build 39 wrote false with its default) is turned on
         /// once, with one line; the marker is then written, so a later false (turned off on the page) stays. A stored true, a
@@ -1791,7 +1841,7 @@ namespace McvsOffline.Embedded
             if (turned.Count > 0)
             {
                 Log.Info("settings: " + string.Join(" and ", turned.ToArray()) + " turned on once (build 40: on by default on Android, the owner's " +
-                         "decision after a tester's build-39 comparison on a phone; build 39 stored false with its default). To keep " +
+                         "decision after a tester's build-39 comparison on a phone; an earlier build stored false with its default). To keep " +
                          (turned.Count == 1 ? "it" : "them") + " off, turn " + (turned.Count == 1 ? "it" : "them") +
                          " off again in Settings, Bot behaviour, Match loading: that stays.");
             }

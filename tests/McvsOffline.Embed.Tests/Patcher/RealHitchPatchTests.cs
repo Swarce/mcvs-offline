@@ -240,7 +240,8 @@ namespace McvsOffline.Embed.Tests.Patcher
             // One database: its first parse is not kept (only the second parse by a new database is), so every read is a parse.
             Assert.Equal(withHooks.Reads, lines.Count(l => l.StartsWith("crm tables: " + file + " read from disk and parsed in ", StringComparison.Ordinal)));
             Assert.DoesNotContain(lines, l => l.Contains("restored from memory") || l.Contains("kept in memory"));
-            Assert.Equal(6 + withHooks.Reads, lines.Count);
+            // Build 41: an apply of 20 ms or more (the first ones, with the JIT, on a busy machine) gets a line of its own: not counted.
+            Assert.Equal(6 + withHooks.Reads, lines.Count(l => !l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal)));
         }
 
         // ------------------------------------------------------------------------------------------------ crmtables: Database.Load

@@ -317,6 +317,9 @@ namespace Gameloft.Engine
                         if (database == null) throw new InvalidOperationException("GetDatabase failed before the database was stored", ex.InnerException);
                     }
                     foreach (Delegate d in delegates) e.Loaded.RemoveEventHandler(null, d);
+                    // Build 41 (the tester's build-40 report, 6.9): the hook finds the game's key of the database (path@credential) in the
+                    // real engine's map, by reflection, as it does after a bot room to tell the player's databases from the bots'.
+                    Assert.Equal(file + "@bot:" + b, McvsOffline.GameDataHooks.PerUserKeyOf(database));
                     run.Snapshots.Add(e.Snap(database));
                     object current = e.Changer.GetValue(database);
                     run.Changers.Add(current == null ? "null" : changers.Where(kv => ReferenceEquals(kv.Value, current)).Select(kv => kv.Key).DefaultIfEmpty("other").First());

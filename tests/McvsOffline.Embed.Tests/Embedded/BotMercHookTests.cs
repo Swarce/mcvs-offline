@@ -750,7 +750,7 @@ namespace Game
             string line = lines.Single(l => l.StartsWith("bots: operators match", StringComparison.Ordinal));
             output.WriteLine(line);
             Assert.Contains("same-team duplicates 2 bots (chance 1 per bot, granted 1)", line);
-            Assert.Contains("realized so far 1 of 1 matches (100.0 %)", line);
+            Assert.Contains("realized so far 1 of 1 match (100.0 %)", line);
             Assert.Contains("Arc [player merc 1, 2, 2, 0]", line);
             // Build 37: the grant is logged when it is decided: team and merc only.
             Assert.Equal("bots: operators: the same-team duplicate of match 1 is granted: a bot of Arc may play merc 2, which a teammate bot plays " +

@@ -61,6 +61,9 @@ namespace McvsOffline.Tests
             Assert.Equal("1.0.0 (build 29)", McvsVersion.DescribeBuild("29"));
             Assert.Equal("0.1.0 (build 1)", McvsVersion.DescribeBuild("1"));
             Assert.Equal("build 41", McvsVersion.Describe("41"));
+            // Build 41: build 40 is in the table too (its version is known from the build number alone where only that is stored).
+            Assert.Equal("1.10.0 (build 40)", McvsVersion.Describe("40"));
+            Assert.Equal("1.10.1-rc.1 (build 41)", McvsVersion.Describe("1.10.1-rc.1+41"));
             Assert.Equal("build 0", McvsVersion.Describe("0"));
             Assert.Equal("build 037", McvsVersion.Describe("037"));
             Assert.Equal("0.1.0-dev", McvsVersion.Describe("0.1.0-dev"));
@@ -97,8 +100,9 @@ namespace McvsOffline.Tests
         }
 
         /// <summary>
-        /// The versions of builds 1 to 39 (they carried none) are CHANGELOG.md's: every "## [version] - build N" heading up to build
-        /// 39 gives McvsVersion.OfBuild and the patcher's copy the same version; builds 40 and later carry their own.
+        /// The versions of builds 1 to 39 (they carried none) and of build 40 (listed for the places that store only a build number)
+        /// are CHANGELOG.md's: every "## [version] - build N" heading up to build 40 gives McvsVersion.OfBuild and the patcher's copy
+        /// the same version; later builds carry their own.
         /// </summary>
         [Fact]
         public void OldBuildsReadWithTheirChangelogVersion()
@@ -106,7 +110,7 @@ namespace McvsOffline.Tests
             string changelog = File.ReadAllText(Path.Combine(ContentTestSupport.RepoRoot, "CHANGELOG.md"));
             var headings = Regex.Matches(changelog, @"^## \[([^\]]+)\] - build ([0-9]+)\b", RegexOptions.Multiline)
                 .Cast<Match>().ToDictionary(m => int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), m => m.Groups[1].Value);
-            for (int n = 1; n <= 39; n++)
+            for (int n = 1; n <= 40; n++)
             {
                 string build = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 Assert.True(headings.ContainsKey(n), "CHANGELOG.md has no heading for build " + build);
@@ -115,11 +119,12 @@ namespace McvsOffline.Tests
                 Assert.Equal(McvsVersion.DescribeBuild(build), PcReportText.BuildText(build));
             }
             Assert.Equal(McvsVersion.Semantic, headings[int.Parse(McvsVersion.Build, System.Globalization.CultureInfo.InvariantCulture)]);
-            foreach (string other in new[] { "0", "40", "41", "100", "037", "", null, "x" })
+            foreach (string other in new[] { "0", "41", "100", "037", "", null, "x" })
             {
                 Assert.Null(McvsVersion.OfBuild(other));
             }
-            Assert.Equal("build 40", PcReportText.BuildText("40"));
+            Assert.Equal("1.10.0 (build 40)", PcReportText.BuildText("40"));
+            Assert.Equal("build 41", PcReportText.BuildText("41"));
         }
 
         [Theory]

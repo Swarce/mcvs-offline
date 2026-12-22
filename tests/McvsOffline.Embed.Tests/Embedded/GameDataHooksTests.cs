@@ -319,7 +319,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 string status = GameDataHooks.Describe();
                 Assert.Contains("; database files 4 parsed (", status);
                 Assert.Contains(" 3 restored from memory (", status);
-                Assert.Contains(" 1 files kept; crm applies: 0 full (", status);
+                Assert.Contains(" 1 file kept; crm applies: 0 full (", status);
 
                 // Game_DataChanged: nothing kept is used again, and the counts start over.
                 GameDataHooks.ForgetDatabaseFiles();
@@ -327,7 +327,7 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.False(Load(new FileDatabase()));
                 Assert.False(Load(new FileDatabase()));
                 Assert.True(Load(new FileDatabase()));
-                Assert.Contains(" 1 files kept (1 forgotten: data changed); crm applies: ", GameDataHooks.Describe());
+                Assert.Contains(" 1 file kept (1 forgotten: data changed); crm applies: ", GameDataHooks.Describe());
             }
             finally
             {
@@ -628,6 +628,125 @@ namespace McvsOffline.Embed.Tests.Embedded
             }
         }
 
+        /// <summary>
+        /// Build 41 (the tester's build-40 report, section 4): an apply's record says which database it was for (the restore, the parse
+        /// or the batch right before it names it), what came right before it (a restore, a parse, a fingerprint, another apply), how
+        /// many cells it looked up and whether by index; the measurement stays inside the same bracket (the counts and the GC reads
+        /// are outside the timed part).
+        /// </summary>
+        [Fact]
+        public void AnAppliesRecordNamesItsDatabaseWhatCameBeforeAndItsIndexUse()
+        {
+            GameDataHooks.Reset();
+            var lines = new List<string>();
+            GameDataHooks.Configure(lines.Add);
+            try
+            {
+                // A restore from memory, then the game's apply (20 ms or more: a line). Two parses by new databases keep the file.
+                Load(new FileDatabase());
+                Load(new FileDatabase());
+                Assert.True(Load(new FileDatabase()));
+                GameDataHooks.CrmApplyBegin();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                string slow = lines.Single(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 1 of at most 8 per start): Design/MCVS_Meta.xlsx, outside a bot room, before the first one: at the start, on thread ", slow);
+                Assert.Contains("; 0 cells, 0 rows walked, no cell looked up; ", slow);
+                Assert.Contains("; right before it: a restore from memory, which ended ", slow);
+                Assert.Contains("; no earlier full apply on this thread; no CRM fingerprint on this thread yet (", slow);
+                Assert.Contains("; the longest apply ", GameDataHooks.Describe());
+                Assert.Contains(" ms (MCVS_Meta, outside a bot room, before the first one: at the start; 0 cells, ", GameDataHooks.Describe());
+
+                // A parse (a file not kept), then a fingerprint, then an apply: the fingerprint came right before it. Build 41 review:
+                // the fingerprint names no database, so the parse's file is not given to an apply that may be another database's.
+                Load(new FileDatabase(), "Design/MCVS_AI.xlsx");
+                GameDataHooks.CrmDatabaseLoaded(PrintDb());
+                GameDataHooks.CrmApplyBegin();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 2 of at most 8 per start): a database not known, ", slow);
+                Assert.Contains("; right before it: a CRM fingerprint, which ended ", slow);
+                Assert.Contains("; the previous full apply on this thread ended ", slow);
+                Assert.Contains("; the last CRM fingerprint on this thread ended ", slow);
+
+                // Build 41 review: a Load with no Changer (no apply), then the database's first Changer: the game's setter applies it
+                // right away (no Load), and the apply is named after that database, not the file loaded last.
+                Load(new FileDatabase(), "Design/MCVS_AI.xlsx");
+                Assert.False(GameDataHooks.SameCrmChanges(new Database { File = "Design/MCVS_Global.xlsx" }, null, Make()));
+                GameDataHooks.CrmApplyBegin();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 3 of at most 8 per start): Design/MCVS_Global.xlsx, ", slow);
+                Assert.Contains("; right before it: the database's first Changer set (the game applies it right away), which ended ", slow);
+                // A first Changer without table changers: no apply follows, nothing is noted.
+                Load(new FileDatabase(), "Design/MCVS_Bots.xlsx");
+                Assert.False(GameDataHooks.SameCrmChanges(new Database { File = "Design/MCVS_Global.xlsx" }, null, new Changer()));
+                GameDataHooks.CrmApplyBegin();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 4 of at most 8 per start): Design/MCVS_Bots.xlsx, ", slow);
+                Assert.Contains("; right before it: a read from disk and parse, which ended ", slow);
+
+                // Build 41 review: a batch with no apply of its own (no CRM cells) names no database; one that applies names its own.
+                GameDataHooks.CrmBatchEnd(new Database { File = "Design/MCVS_Gameplay.xlsx" }, 3, false, false);
+                GameDataHooks.CrmApplyBegin();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 5 of at most 8 per start): a database not known, ", slow);
+                Assert.Contains("; right before it: the end of a new per-user database's batch (no apply of its own), which ended ", slow);
+                Assert.DoesNotContain("a thread dump ran during it", slow);
+
+                // Build 41 review: a thread dump capture during the apply is named in its record.
+                GameDataHooks.CrmBatchEnd(new Database(), 3, true, false);
+                GameDataHooks.CrmApplyBegin();
+                GameDataHooks.ThreadDumpBegins();
+                GameDataHooks.ThreadDumpEnds();
+                System.Threading.Thread.Sleep(21);
+                GameDataHooks.CrmApplyEnd();
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("(20 ms or more, line 6 of at most 8 per start): Design/MCVS_Meta.xlsx, ", slow);
+                Assert.Contains("; right before it: the end of a new per-user database's batch (its one apply), which ended ", slow);
+                Assert.Contains(" during it; a thread dump ran during it; right before it: ", slow);
+
+                // The index: the first lookup of a column scans, the next ones build and use its map.
+                GameDataHooks.ConfigureCrmSpeedups(false, true);
+                string[] fields = { "Id", "Value" };
+                object[][] rows = { new object[] { "a", 1L }, new object[] { "b", 2L }, new object[] { "c", 3L } };
+                GameDataHooks.CrmApplyBegin();
+                GameDataHooks.CrmTableApplyBegin();
+                Assert.Equal(-2, GameDataHooks.CrmRowFor(fields, rows, "Id", "b", 1));
+                GameDataHooks.CrmRowScanned(rows, rows[1]);
+                Assert.Equal(2, GameDataHooks.CrmRowFor(fields, rows, "Id", "c", 1));
+                Assert.Equal(0, GameDataHooks.CrmRowFor(fields, rows, "Id", "a", 1));
+                System.Threading.Thread.Sleep(60);   // the longest of the start and of the window
+                GameDataHooks.CrmApplyEnd();
+                Assert.Contains(" (a database not known, outside a bot room, before the first one: at the start; 3 cells, 5 rows walked, indexed, 2 cells by index; ",
+                                GameDataHooks.Describe());
+                slow = lines.Last(l => l.StartsWith("crm tables: a full CRM apply took ", StringComparison.Ordinal));
+                Assert.Contains("; right before it: another full apply, which ended ", slow);
+                Assert.Contains("(embedded.crm.batchNewDatabase false, embedded.crm.indexedApply true)", slow);
+            }
+            finally
+            {
+                GameDataHooks.Configure(null);
+                GameDataHooks.Reset();
+            }
+        }
+
+        /// <summary>Build 41: the GC part of an apply's record names the generations the runtime has (up to gen2), or no GC at all.</summary>
+        [Fact]
+        public void TheGcPartNamesTheGenerations()
+        {
+            Assert.Equal("no GC during it", GameDataHooks.GcText(0, 0, 0));
+            string text = GameDataHooks.GcText(1, 1, 0);
+            Assert.StartsWith(GC.MaxGeneration >= 1 ? "GC gen0 +1, gen1 +1" : "GC gen0 +1", text);
+            Assert.EndsWith(GC.MaxGeneration >= 2 ? ", gen2 +0 during it" : " during it", text);
+        }
+
         /// <summary>Look-alikes of the game's DatabaseLoaded subscribers (the hook goes by the full name and the method name).</summary>
         public sealed class Args
         {
@@ -746,7 +865,15 @@ namespace McvsOffline.Embed.Tests.Embedded
             // Without a changer: the table count only.
             PrintDatabase none = PrintDb();
             none.Changer = null;
-            Assert.Equal("no CRM cells: 3 tables", GameDataHooks.CrmFingerprint(none).Describe());
+            // Build 41: said so (nothing to compare), and marked.
+            Assert.Equal("table count only (no CRM cells: 3 tables), nothing to compare", GameDataHooks.CrmFingerprint(none).Describe());
+            Assert.True(GameDataHooks.CrmFingerprint(none).TableCountOnly);
+            Assert.False(print.TableCountOnly);
+            // A changer whose named tables are all missing names them: hashed by those names, not by the table count only.
+            PrintDatabase allMissing = PrintDb();
+            allMissing.Tables.Remove("Weapons");
+            allMissing.Tables.Remove("Bots");
+            Assert.False(GameDataHooks.CrmFingerprint(allMissing).TableCountOnly);
             // Build 40 review: plurals.
             PrintDatabase one = PrintDb();
             one.Changer.TableChangers.RemoveAt(1);
@@ -785,8 +912,9 @@ namespace McvsOffline.Embed.Tests.Embedded
                 Assert.Equal(GameDataHooks.CrmFingerprintLineLimit, lines.Count);
                 // Build 40 review: past the line limit nothing is hashed any more (the budget is checked first); counted.
                 Assert.Equal(GameDataHooks.CrmFingerprintLineLimit, GameDataHooks.CrmFingerprintCount);
+                // Build 41: compared by content against table count only; the cells are the total (not inside "longest").
                 Assert.Matches(new Regex(@"; crm fingerprints: 16 \(16 outside bot rooms, 0 in them, 5 outside bot rooms not hashed: past the 16-line limit\), " +
-                                         @"\d+\.\d ms in all \(longest \d+\.\d ms, 176 cells\)"), GameDataHooks.Describe());
+                                         @"16 compared by content, 0 by table count only, \d+\.\d ms in all, 176 cells \(longest \d+\.\d ms\)"), GameDataHooks.Describe());
                 Assert.Contains("crm fingerprint 5 (at most 16)", GameDataHooks.Describe());
             }
             finally

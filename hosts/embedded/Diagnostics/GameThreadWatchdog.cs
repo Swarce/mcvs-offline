@@ -124,6 +124,9 @@ namespace McvsOffline.Embedded.Diagnostics
         private int frameHitchBase;                      // hitches when the current histogram started
         private int windowHitchBase;                     // hitches when the status window started (under frameWindowGate)
         private int windowPausedMs;                      // paused time in the status window (under frameWindowGate)
+        // Build 41 (the tester's build-40 report, 6.2: the status line said "paused: no frame samples" while the frames line named the
+        // page): the reasons of the pauses counted in the status window, kept apart from the frame histogram's (under frameWindowGate).
+        private string windowPauseReason;
         private double capLimitMs;                       // build 39: 1.2 times the FPS cap's frame time (0: not known), watchdog thread
         private string capText;                          // "fps cap 120" (null: not known), watchdog thread
         private int capReadAt;                           // when the cap was last read (Environment.TickCount)
@@ -621,7 +624,11 @@ namespace McvsOffline.Embedded.Diagnostics
                             int slice = unchecked(pausedNow - lastPausedPoll);
                             framePausedMs += slice;
                             framePauseReason = pauseText;
-                            lock (frameWindowGate) windowPausedMs += slice;
+                            lock (frameWindowGate)
+                            {
+                                windowPausedMs += slice;
+                                windowPauseReason = AddReason(windowPauseReason, pauseText);
+                            }
                         }
                         lastPausedPoll = pausedNow;
                         // Build 39: the period goes on while paused (a match that begins under a lease is its own period).
@@ -943,8 +950,11 @@ namespace McvsOffline.Embedded.Diagnostics
             if (!EndPauseIf(page, out sinceGrant)) return null;
             Interlocked.Increment(ref earlyLeaseEnds);
             leaseRunning = false;
-            return "[watchdog] resumed: the page's pause ended early, " + why + "; the page's last request was " +
-                   (sinceGrant / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s ago (its lease would have run " +
+            // Build 41 (the tester's build-40 report, 6.3: "the page's last request was 6.9 s ago" 3.0 s after the page's report): the
+            // time is since the last lease grant, and the report the page sends while it hides does not renew the lease (build 38).
+            return "[watchdog] resumed: the page's pause ended early, " + why + "; the page's last lease renewal was " +
+                   (sinceGrant / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) +
+                   " s ago (its requests renew it, the report it sends while it hides does not; its lease would have run " +
                    (NotNegative(PageLeaseRemaining(sinceGrant)) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s more)";
         }
 
@@ -1301,6 +1311,7 @@ namespace McvsOffline.Embedded.Diagnostics
         {
             FrameStats copy;
             int hitchBase, paused;
+            string reason;
             lock (frameWindowGate)
             {
                 copy = windowFrames.Copy();
@@ -1309,10 +1320,27 @@ namespace McvsOffline.Embedded.Diagnostics
                 windowHitchBase = hitches;
                 paused = windowPausedMs;
                 windowPausedMs = 0;
+                reason = windowPauseReason;
+                windowPauseReason = null;
             }
             string where = frameMatch <= 0 ? "" : MatchClock.IsMatch(frameMatch) ? " (now in " + MatchClock.Name(frameMatch) + ")" : " (now " + MatchClock.Name(frameMatch) + ")";
-            if (copy.Samples <= 0) return paused >= 100 ? "; frames since the last status line" + where + ": none sampled" + PausedPart(paused, framePauseReason) : "";
-            return "; frames since the last status line" + where + ": " + copy.Describe(hitches - hitchBase, HitchMs, capText) + PausedPart(paused, framePauseReason);
+            if (copy.Samples <= 0) return paused >= 100 ? "; frames since the last status line" + where + ": none sampled" + PausedPart(paused, reason) : "";
+            return "; frames since the last status line" + where + ": " + copy.Describe(hitches - hitchBase, HitchMs, capText) + PausedPart(paused, reason);
+        }
+
+        /// <summary>
+        /// Build 41: the window's pause reasons, each once in the order seen ("MCVS Encore page open", then "…; another reason"), at most
+        /// three, then "and others".
+        /// </summary>
+        internal static string AddReason(string reasons, string reason)
+        {
+            if (string.IsNullOrEmpty(reason)) return reasons;
+            if (string.IsNullOrEmpty(reasons)) return reason;
+            foreach (string r in reasons.Split(new[] { "; " }, StringSplitOptions.None))
+            {
+                if (string.Equals(r, reason, StringComparison.Ordinal) || r == "and others") return reasons;
+            }
+            return reasons.Split(new[] { "; " }, StringSplitOptions.None).Length >= 3 ? reasons + "; and others" : reasons + "; " + reason;
         }
 
         /// <summary>"412 frame-time samples (...): mean 9.1 ms, longest 52.0 ms; over 10.0 ms 4.4% (18), ...; 1 hitch of 700 ms or more".</summary>
@@ -1429,23 +1457,65 @@ namespace McvsOffline.Embedded.Diagnostics
                 // Build 40 (the tester's build-39 report, 6.1): the split counts the samples that knew the cap (its counts add up to the
                 // cap's "of N", but for polls whose wait was not known), and names the ones before the cap was known; without any
                 // sample that knew it, the split of all samples against the 13.3 ms fallback, named as such.
+                // Build 41 (the tester's build-40 report, 6.1: "33 samples before the cap was known" in a window of 64 = 30 + 33 + 1):
+                // the samples before the cap was known are Samples - CapSamples, and the ones with no gate reading (the start's first
+                // poll has none to compare with, or the read failed) are named. Build 41 review: the ones before the cap are one count
+                // (those with no reading named among them: 30 + 34 = 64, not 30 + 34 + 1); only the ones after the cap was known with
+                // no reading are apart (in the cap's "of N", in neither part of the split).
                 int fallback = FbWaitSamples + FbNoWaitSamples;
+                int beforeCap = n - CapSamples;
+                int noReadingBefore = beforeCap - fallback;
+                int noReadingAfter = CapSamples - (WaitSamples + NoWaitSamples);
+                int noReading = n - (WaitSamples + NoWaitSamples + fallback);
                 if (CapSamples > 0 && WaitSamples + NoWaitSamples > 0)
                 {
                     AppendSplit(sb, "the cap", WaitSamples, WaitLate, NoWaitSamples, NoWaitLate);
-                    if (fallback > 0)
+                    if (beforeCap > 0 || noReadingAfter > 0)
                     {
-                        sb.Append(" (").Append(fallback.ToString(CultureInfo.InvariantCulture))
-                          .Append(fallback == 1 ? " sample" : " samples").Append(" before the cap was known not in the split)");
+                        sb.Append(" (");
+                        if (beforeCap > 0)
+                        {
+                            sb.Append(CountOf(beforeCap, "sample", "samples")).Append(" before the cap was known not in the split");
+                            if (noReadingBefore > 0)
+                            {
+                                sb.Append(", ").Append(noReadingBefore.ToString(CultureInfo.InvariantCulture)).Append(beforeCap == 1 ? " with" : " of them with")
+                                  .Append(" no gate reading: ").Append(NoReadingWhy);
+                            }
+                        }
+                        if (beforeCap > 0 && noReadingAfter > 0) sb.Append("; ");
+                        if (noReadingAfter > 0)
+                        {
+                            sb.Append(CountOf(noReadingAfter, "sample", "samples")).Append(" after the cap was known with no gate reading, in neither count (")
+                              .Append(NoReadingWhy).Append(')');
+                        }
+                        sb.Append(')');
                     }
                 }
                 else if (CapSamples <= 0 && fallback > 0)
                 {
                     AppendSplit(sb, "13.3 ms (1.2 times 90 FPS, used without a known cap)", FbWaitSamples, FbWaitLate, FbNoWaitSamples, FbNoWaitLate);
+                    if (noReading > 0)
+                    {
+                        sb.Append(" (");
+                        AppendNoReading(sb, noReading);
+                        sb.Append(')');
+                    }
                 }
                 sb.Append("; ").Append(hitchCount.ToString(CultureInfo.InvariantCulture)).Append(hitchCount == 1 ? " hitch" : " hitches")
                   .Append(" of ").Append(hitchMs.ToString(CultureInfo.InvariantCulture)).Append(" ms or more");
                 return sb.ToString();
+            }
+
+            /// <summary>
+            /// Build 41 review: why a sample has no gate reading. The start's first poll can come after the cap was known too (the cap
+            /// is read in the same poll, right before the sample), so both reasons stay in every case.
+            /// </summary>
+            private const string NoReadingWhy = "the start's first poll has none to compare with, or the read failed";
+
+            /// <summary>Build 41: "1 sample with no gate reading, in neither count (the start's first poll has none to compare with, or the read failed)".</summary>
+            private static void AppendNoReading(StringBuilder sb, int noReading)
+            {
+                sb.Append(CountOf(noReading, "sample", "samples")).Append(" with no gate reading, in neither count (").Append(NoReadingWhy).Append(')');
             }
 
             private static void AppendSplit(StringBuilder sb, string limit, int wait, int waitLate, int noWait, int noWaitLate)
@@ -1462,6 +1532,12 @@ namespace McvsOffline.Embedded.Diagnostics
             {
                 return whole <= 0 ? "-" : (part * 100.0 / whole).ToString("0.0", CultureInfo.InvariantCulture) + "%";
             }
+        }
+
+        /// <summary>Build 41: "1 sample", "2 samples" (the same rule as GameDataHooks' CountOf).</summary>
+        private static string CountOf(long n, string one, string many = null)
+        {
+            return n.ToString(CultureInfo.InvariantCulture) + " " + (n == 1 ? one : many ?? one + "s");
         }
 
         /// <summary>

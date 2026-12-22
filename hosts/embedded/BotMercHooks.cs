@@ -901,10 +901,11 @@ namespace McvsOffline
               .Append(" bots (an operator no other player plays; snapshot at +")
               .Append((m.LookedAt > m.Started ? (m.LookedAt - m.Started) / (double)Stopwatch.Frequency : 0).ToString("0.0", CultureInfo.InvariantCulture))
               .Append(m.FinalLook ? " s, at the match end)" : " s, the last look a hook took)");
-            sb.Append("; same-team duplicates ").Append(duplicates.ToString(CultureInfo.InvariantCulture)).Append(" bots (chance ")
+            // Build 41 (the tester's build-40 report, 6.10: "0 of 1 matches"): singular for 1.
+            sb.Append("; same-team duplicates ").Append(duplicates.ToString(CultureInfo.InvariantCulture)).Append(duplicates == 1 ? " bot (chance " : " bots (chance ")
               .Append(DuplicateChance.ToString("0.###", CultureInfo.InvariantCulture)).Append(" per bot, granted ")
               .Append(m.DuplicateGranted ? "1" : "0").Append("); realized so far ").Append(realized.ToString(CultureInfo.InvariantCulture))
-              .Append(" of ").Append(matchesLogged.ToString(CultureInfo.InvariantCulture)).Append(" matches (")
+              .Append(" of ").Append(matchesLogged.ToString(CultureInfo.InvariantCulture)).Append(matchesLogged == 1 ? " match (" : " matches (")
               .Append((100.0 * realized / Math.Max(1, matchesLogged)).ToString("0.0", CultureInfo.InvariantCulture)).Append(" %)");
             sb.Append("; pool ").Append(m.PoolMax == 0 ? "not seen" : (m.PoolMin == m.PoolMax ? m.PoolMax.ToString(CultureInfo.InvariantCulture)
                                                                          : m.PoolMin.ToString(CultureInfo.InvariantCulture) + "-" + m.PoolMax.ToString(CultureInfo.InvariantCulture)))

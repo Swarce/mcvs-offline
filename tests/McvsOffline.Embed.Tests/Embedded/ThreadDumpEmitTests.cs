@@ -51,12 +51,14 @@ namespace McvsOffline.Embed.Tests.Embedded
             // The game thread's long block is split into entries of at most ~2800 characters, in order, header first.
             int gameEntries = lines.Count - 2;   // the render thread's one entry and the closing line
             Assert.True(gameEntries >= 2, string.Join("\n---\n", lines));
-            Assert.StartsWith("[threaddump] \"Thread-29\"", lines[0]);
+            Assert.StartsWith("[threaddump] \"Thread-29\" (the game thread)  at Gameloft.Templates.TName.op_Equality", lines[0]);
             Assert.All(lines.Take(gameEntries), l => Assert.True(l.Length <= 2800 + 200, l.Length.ToString()));
             Assert.Contains("_UpdateWorlds", lines[gameEntries - 1]);
             Assert.Equal(60, lines.Take(gameEntries).Sum(l => CountOf(l, "JsonTemplateReader.ReadNode")));
-            Assert.StartsWith("[threaddump] \"RenderThread\"", lines[gameEntries]);
-            Assert.Equal("[threaddump] 2 other thread blocks are only in " + Path + "; by name: 'mcvs-status' 1, '<unnamed thread>' 1", lines.Last());
+            Assert.StartsWith("[threaddump] \"RenderThread\"  at", lines[gameEntries]);
+            Assert.Single(lines, l => l.Contains("(the game thread)  at"));
+            Assert.Equal("[threaddump] 2 other thread blocks are only in " + Path + "; by name: 'mcvs-status' 1, '<unnamed thread>' 1; the game thread's block was " +
+                         "recognised: the one marked '(the game thread)' above (under GameApplication._UpdateWorlds)", lines.Last());
         }
 
         /// <summary>
@@ -89,6 +91,41 @@ namespace McvsOffline.Embed.Tests.Embedded
             lines.Clear();
             ThreadDump.EmitDump(sb.ToString(), Path, lines.Add, ThreadDump.EnteredFromNative, false);
             Assert.Contains("(inferred), or Mono's dump did not reach it (the dump is NOT complete) (Mono names threads only", lines.Last());
+        }
+
+        /// <summary>
+        /// Build 41 (the tester's build-40 report, 6.7: both extracted blocks were "&lt;unnamed thread&gt;" and nothing said which was the
+        /// game thread's): the block under <c>GameApplication._UpdateWorlds</c> is marked, the closing line says it was recognised, and
+        /// the dump's times carry it for the room line. Synthetic blocks.
+        /// </summary>
+        [Fact]
+        public void TwoUnnamedBlocksTheGameThreadsIsMarkedAndRecognised()
+        {
+            var sb = new StringBuilder();
+            sb.Append("\"<unnamed thread>\"  at <unknown> <0xffffffff>\n  at (wrapper managed-to-native) System.Threading.WaitHandle.Wait_internal (intptr*,int,bool,int) <0x00007>\n");
+            sb.Append("  at (wrapper native-to-managed) Some.Native.Entry () <0x1>\n\n");
+            sb.Append("\"<unnamed thread>\"  at Gameloft.Engine.Database/Table.GetRowByFieldValue<T_REF> (int,T_REF) [0x00014] in <a1>:0\n");
+            sb.Append("  at Gameloft.Engine.GameApplication.UpdateWorlds (double,double) [0x000a5] in <a1>:0\n");
+            sb.Append("  at (wrapper native-to-managed) Gameloft.Engine.GameApplication._UpdateWorlds (double,double) <0x00053>\n\n");
+            sb.Append("\"mcvs-http-1\"  at X.Run () [0x0] in <1>:0\n");
+            var lines = new List<string>();
+            var times = new ThreadDump.ManagedDumpTimes();
+            Assert.Equal(1, ThreadDump.EmitDump(sb.ToString(), Path, lines.Add, ThreadDump.EnteredFromNative, true, times));
+            Assert.Equal(3, lines.Count);
+            Assert.StartsWith("[threaddump] \"<unnamed thread>\"  at <unknown>", lines[0]);
+            Assert.DoesNotContain("(the game thread)", lines[0]);
+            Assert.StartsWith("[threaddump] \"<unnamed thread>\" (the game thread)  at Gameloft.Engine.Database/Table.GetRowByFieldValue", lines[1]);
+            Assert.EndsWith("; the game thread's block was recognised: the one marked '(the game thread)' above (under GameApplication._UpdateWorlds)", lines[2]);
+            Assert.True(times.GameThreadRecognised);
+
+            // Without the game thread's block: not recognised, and the times say so.
+            var missing = new ThreadDump.ManagedDumpTimes();
+            lines.Clear();
+            ThreadDump.EmitDump("\"<unnamed thread>\"  at <unknown> <0xffffffff>\n  at (wrapper native-to-managed) Some.Native.Entry () <0x1>\n", Path, lines.Add,
+                                ThreadDump.EnteredFromNative, true, missing);
+            Assert.False(missing.GameThreadRecognised);
+            Assert.DoesNotContain(lines, l => l.Contains("(the game thread)"));
+            Assert.Contains("the game thread's block was not recognised in this extract", lines.Last());
         }
 
         [Fact]
